@@ -153,6 +153,40 @@ export class RateLimitUnavailableError extends Error {
   }
 }
 
+/**
+ * Upper bound on any single Redis call. A stalled Redis must never decide a
+ * request: the Upstash SDK's own timeout resolves limit() as
+ * { success: true, reason: 'timeout' } ("allowed"), so it is switched off
+ * (timeout: 0) and every call is bounded here instead, failing with
+ * RateLimitUnavailableError. Fail-closed policies then answer 503.
+ * Override with RATE_LIMIT_TIMEOUT_MS: whole milliseconds, clamped to
+ * 100-10000. Anything malformed falls back to the default rather than being
+ * half-parsed ('1.5e3' must not become a 1 ms timeout).
+ */
+const DEFAULT_REDIS_TIMEOUT_MS = 1500;
+
+export function resolveRedisTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.RATE_LIMIT_TIMEOUT_MS ?? '').trim();
+  if (!/^\d+$/.test(raw)) return DEFAULT_REDIS_TIMEOUT_MS;
+  return Math.min(10_000, Math.max(100, Number(raw)));
+}
+
+async function withRedisTimeout<T>(operation: string, work: Promise<T>, env: NodeJS.ProcessEnv): Promise<T> {
+  const ms = resolveRedisTimeoutMs(env);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new RateLimitUnavailableError(`Redis did not answer ${operation} within ${ms} ms.`)),
+      ms
+    );
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 let cachedRedis: Redis | null = null;
 let cachedRedisSignature = '';
 const cachedLimiters = new Map<string, Ratelimit>();
@@ -193,11 +227,17 @@ function getUpstashBackend(env: NodeJS.ProcessEnv = process.env): DistributedRat
           redis,
           limiter: Ratelimit.slidingWindow(policy.limit, policy.windowSpec),
           prefix: policy.prefix,
+          // The SDK's timeout fails OPEN; bounded by withRedisTimeout instead.
+          timeout: 0,
         });
         cachedLimiters.set(policy.prefix, limiter);
       }
 
-      const result = await limiter.limit(identifier);
+      const result = await withRedisTimeout(`rate limit ${policy.name}`, limiter.limit(identifier), env);
+      // Defence in depth: an SDK-level timeout is never an "allowed".
+      if (result.reason === 'timeout') {
+        throw new RateLimitUnavailableError(`Rate limit ${policy.name} timed out in the SDK.`);
+      }
       return {
         allowed: result.success,
         limit: result.limit,
@@ -206,14 +246,14 @@ function getUpstashBackend(env: NodeJS.ProcessEnv = process.env): DistributedRat
       };
     },
     async setKey(key: string, value: string, ttlSeconds: number): Promise<void> {
-      await redis.set(key, value, { ex: Math.max(1, Math.ceil(ttlSeconds)) });
+      await withRedisTimeout('SET', redis.set(key, value, { ex: Math.max(1, Math.ceil(ttlSeconds)) }), env);
     },
     async getKey(key: string): Promise<string | null> {
-      const value = await redis.get<string>(key);
+      const value = await withRedisTimeout('GET', redis.get<string>(key), env);
       return value ?? null;
     },
     async consumeKey(key: string): Promise<string | null> {
-      const value = await redis.getdel<string>(key);
+      const value = await withRedisTimeout('GETDEL', redis.getdel<string>(key), env);
       return value ?? null;
     },
   };

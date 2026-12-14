@@ -1,5 +1,44 @@
 # TaxSense engineering changelog
 
+## Phase 2: K1 rate limits fail closed on a Redis stall (2026-12-15, not committed)
+
+**Bug.** `@upstash/ratelimit` 2.2.4 resolves a stalled `limit()` after 5 s as `{ success: true, reason: 'timeout' }`, and `services/rateLimit.ts` treated that as "allowed". A Redis stall therefore switched off every fail-closed limit (auth, OIDC nonce, guest bootstrap, AI quotas). Single-use key calls (OIDC nonce GETDEL, guest revocation) had no time limit at all.
+
+**Fix** (`services/rateLimit.ts`, +44/−4):
+- the SDK's fail-open timer is disabled (`timeout: 0`);
+- every Redis call is bounded by `withRedisTimeout`, which fails with `RateLimitUnavailableError`, so fail-closed policies answer 503;
+- an SDK `reason: 'timeout'` is also treated as unavailable;
+- the bound is `RATE_LIMIT_TIMEOUT_MS`: whole milliseconds, 100–10000, default 1500; malformed values use the default.
+
+**Proof.**
+- **Unit tests** (real SDK and adapter; only the network client is replaced): 8 tests in `src/services/rateLimitStall.test.ts`. 7 failed before the fix (requests allowed after 5,001 ms; key calls hanging) and pass after it. One more confirms that late failures cause no unhandled rejection.
+- **Configuration:** 10 tests in `src/services/rateLimitTimeoutConfig.test.ts`, which failed before the parser existed.
+- **Integration** (`tests/integration/rateLimit.test.ts`, 4 tests, real Upstash in the `tstest:` namespace, 0 keys left):
+  - a **real network stall** with no mocks: **the old code allowed the request after 5,045 ms; the fixed code answers 503 within 300 ms**;
+  - the normal allow, allow, 429 sequence still works;
+  - single-use keys still work;
+  - a wrong token fails closed for all operations.
+- **Totals:** unit 168/168, integration 74/74, tsc 0 errors, build and class check pass.
+
+**Known limitation and follow-up K1-FU1 (from review K1-F2; deferred by decision on 2026-12-15, behaviour unchanged).**
+After the bound expires and the app has answered 503, the abandoned Redis request keeps running in the background. So do the `@upstash/redis` retries: up to 5, about 4.3 s of backoff in total. Consequences:
+- a late `GETDEL` can still use up an OIDC sign-in nonce after the 503. This is safe (it fails closed, with no replay), but the user has to restart sign-in;
+- a late `limit()` can still count against the caller's quota;
+- on a long-running Express server, abandoned requests hold sockets until they finish.
+
+Follow-up options, each a decision because it changes behaviour when Redis is healthy:
+- (a) cancel each call on timeout, through a per-call abort signal;
+- (b) lower `@upstash/redis` retries so that retrying fits inside the bound.
+
+Tracked as open in PRODUCTION_READINESS_CHECKLIST.md.
+
+| Task | Assigned to | Outcome | Recovery | Files | Tests | Review |
+|---|---|---|---|---|---|---|
+| K1 fix (test-first) | Claude directly (shared security core) | Done | n/a | `services/rateLimit.ts`, `.env.example`, 3 test files | 168 unit, 74 integration | Gemini xhigh K1-R |
+| K1-R review | Gemini xhigh | 5 findings | First run failed (my command error, empty prompt); re-run succeeded | none | n/a | Claude verified each finding by experiment or SDK source |
+
+Skill loaded and followed: `superpowers:test-driven-development` (red, then green, for every new behaviour; the integration regression tests are labelled as written after the fix).
+
 ## Phase 1.5: approval package (2026-12-15)
 
 - Two commits prepared, not made: A (earlier auth and security work), B (Phase 1). Tree IDs and file lists are in PHASE_1_5_APPROVAL.md.

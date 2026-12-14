@@ -12,7 +12,8 @@ As of 2026-12-14, end of Phase 1.
 ## Security
 | Item | Status |
 |---|---|
-| Rate limits fail closed on a Redis stall (K1) | open |
+| Rate limits fail closed on a Redis stall (K1) | integration (real network stall and real Upstash; not yet on staging) |
+| K1-FU1: abandoned Redis requests and retries keep running after a timeout (known limitation; can use up an OIDC nonce after a 503) | open (follow-up; decision deferred 2026-12-15) |
 | No high or critical CVEs (K2) | open |
 | Per-route body limits (K6) | open |
 | Rate limit applied before the database (B-08) | open |
