@@ -36,7 +36,7 @@ describe('Session Storage Privacy & Migration Adapter', () => {
     mockLocalStore = {};
     vi.clearAllMocks();
 
-    vi.stubGlobal('window', {});
+    vi.stubGlobal('window', { location: { search: '' } });
     vi.stubGlobal('sessionStorage', mockSessionStorage);
     vi.stubGlobal('localStorage', mockLocalStorage);
   });
@@ -115,5 +115,72 @@ describe('Session Storage Privacy & Migration Adapter', () => {
     sessionCacheStorage.removeItem('tax_key');
     expect(mockSessionStore['tax_key']).toBeUndefined();
     expect(mockLocalStore['tax_key']).toBeUndefined();
+  });
+
+  it('real useTaxStore isolates guest vs authenticated storage and never persists Google PII to browser storage', async () => {
+    const { useTaxStore } = await import('./useTaxStore');
+
+    useTaxStore.getState().startGuestWorkspace();
+    useTaxStore.getState().setIncomeProfile({ grossSalary: 1250000, pan: 'GUEST1234A' });
+    expect(mockSessionStore['taxsense_session_cache']).toContain('1250000');
+    expect(mockSessionStore['taxsense_session_cache']).not.toContain('"authMode"');
+    expect(mockSessionStore['taxsense_session_cache']).not.toContain('"user"');
+    expect(mockLocalStore['taxsense_session_cache']).toBeUndefined();
+
+    // Switching to Google user clears guest cache and keeps PII out of sessionStorage/localStorage
+    useTaxStore.getState().hydrateCloudWorkspace(null, {
+      uid: 'usr-123',
+      name: 'Verified Taxpayer',
+      email: 'verified@example.com',
+      photoURL: '',
+      providerId: 'google.com',
+      createdAt: new Date().toISOString(),
+    });
+
+    expect(mockSessionStore['taxsense_session_cache']).toBeUndefined();
+    expect(mockLocalStore['taxsense_session_cache']).toBeUndefined();
+    expect(useTaxStore.getState().incomeProfile.grossSalary).toBe(0);
+    expect(useTaxStore.getState().incomeProfile.pan).toBe('');
+
+    // Editing authenticated state in memory never writes PII back into sessionStorage/localStorage
+    useTaxStore.getState().setIncomeProfile({ grossSalary: 2400000, pan: 'CLOUD9999Z' });
+    expect(mockSessionStore['taxsense_session_cache']).toBeUndefined();
+    expect(mockLocalStore['taxsense_session_cache']).toBeUndefined();
+
+    useTaxStore.getState().purgeSession();
+  });
+
+  it('clearSession resets filingHistory along with user-specific state to prevent cross-session leakage', async () => {
+    const { useTaxStore } = await import('./useTaxStore');
+
+    useTaxStore.getState().setUser({
+      uid: 'usr-prior',
+      name: 'Prior Taxpayer',
+      email: 'prior@example.com',
+      providerId: 'google.com',
+      createdAt: new Date().toISOString(),
+    });
+    useTaxStore.getState().setAuthMode('GOOGLE');
+    useTaxStore.getState().setIncomeProfile({ grossSalary: 1900000, pan: 'PRIOR1234X' });
+    useTaxStore.getState().addFilingHistory({
+      id: 'TXS-999999',
+      date: '10 Jul 2026',
+      grossSalary: 1900000,
+      totalDeductions: 150000,
+      netTaxPaid: 145000,
+      recommendedRegime: 'OLD',
+      formType: 'ITR-1',
+    });
+    expect(useTaxStore.getState().filingHistory.length).toBeGreaterThan(0);
+
+    useTaxStore.getState().clearSession();
+
+    const cleared = useTaxStore.getState();
+    expect(cleared.user).toBeNull();
+    expect(cleared.authMode).toBeNull();
+    expect(cleared.filingHistory).toEqual([]);
+    expect(cleared.uploadedFiles).toEqual([]);
+    expect(cleared.incomeProfile.grossSalary).toBe(0);
+    expect(cleared.incomeProfile.pan).toBe('');
   });
 });

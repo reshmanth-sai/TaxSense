@@ -1,46 +1,28 @@
 import { Type } from '@google/genai';
 import { generateContentWithRetryAndFallback, mapError } from '../services/ai/googleClient.js';
-import { enforceRateLimit, enforceSameOrigin, API_RATE_LIMIT, AI_RATE_LIMIT } from '../services/rateLimit.js';
-import crypto from 'crypto';
+import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 
 // A real Form 16 is 5-15k characters; this is generous headroom, not a
 // budget for arbitrary prompt bodies against the Gemini quota.
 const MAX_TEXT_CHARS = 100_000;
 
-function sendResponse(res: any, statusCode: number, data: any) {
-  try {
-    if (typeof res.status === 'function' && typeof res.json === 'function') {
-      return res.status(statusCode).json(data);
-    }
-  } catch {}
-  try {
-    res.statusCode = statusCode;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify(data));
-  } catch (err) {
-    console.error('sendResponse error:', err);
-  }
-}
-
 export default async function handler(req: any, res: any) {
-  const requestId = (req.headers && req.headers['x-request-id']) || crypto.randomUUID();
-  const correlationId = (req.headers && req.headers['x-correlation-id']) || requestId;
-
   try {
-    if (req.method !== 'POST') {
-      return sendResponse(res, 405, { error: 'Method Not Allowed' });
-    }
+    const gate = await runApiSecurityGate(req, res, {
+      allowedMethods: ['POST'],
+      requireSession: 'any',
+      rateLimitCategory: 'ai',
+    });
+    if (!gate.ok) return;
 
-    if (enforceSameOrigin(req, res)) return;
-    if (enforceRateLimit(req, res, 'api', API_RATE_LIMIT)) return;
-    if (enforceRateLimit(req, res, 'ai', AI_RATE_LIMIT)) return;
+    const { requestId, correlationId } = gate;
 
     const { text } = req.body || {};
     if (!text || typeof text !== 'string') {
-      return sendResponse(res, 400, { error: 'Text content from Form 16 is required.' });
+      return sendJson(res, 400, { error: 'Text content from Form 16 is required.' });
     }
     if (text.length > MAX_TEXT_CHARS) {
-      return sendResponse(res, 413, { error: `Form 16 text is too long (max ${MAX_TEXT_CHARS.toLocaleString()} characters).` });
+      return sendJson(res, 413, { error: `Form 16 text is too long (max ${MAX_TEXT_CHARS.toLocaleString()} characters).` });
     }
 
     const response = await generateContentWithRetryAndFallback({
@@ -126,9 +108,9 @@ export default async function handler(req: any, res: any) {
     if (safeData.deduction80TTA != null) safeData.deduction80TTA = Math.min(safeData.deduction80TTA, 10000);
     if (safeData.section24b != null) safeData.section24b = Math.min(safeData.section24b, 200000);
 
-    return sendResponse(res, 200, { success: true, data: safeData });
+    return sendJson(res, 200, { success: true, data: safeData });
   } catch (error: any) {
     const appErr = mapError(error);
-    return sendResponse(res, appErr.status || 500, { error: appErr.message });
+    return sendJson(res, appErr.status || 500, { error: appErr.message });
   }
 }

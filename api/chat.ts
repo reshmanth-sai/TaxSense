@@ -1,8 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { generateContentStreamWithLogging, mapError, DEFAULT_GEMINI_MODEL } from '../services/ai/googleClient.js';
 import { buildSystemPrompt, validateChatContext } from '../services/ai/promptBuilder.js';
-import { enforceRateLimit, enforceSameOrigin, API_RATE_LIMIT, AI_RATE_LIMIT } from '../services/rateLimit.js';
-import crypto from 'crypto';
+import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 
 // Bounds on what a single request may send to Gemini. The client trims its
 // own history, so hitting these means a caller is bypassing the UI.
@@ -10,26 +9,25 @@ const MAX_MESSAGES = 30;
 const MAX_MESSAGE_CHARS = 4_000;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const requestId = (req.headers['x-request-id'] as string) || crypto.randomUUID();
-  const correlationId = (req.headers['x-correlation-id'] as string) || requestId;
-
   try {
-    if (req.method !== 'POST') {
-      res.status(405).json({ error: 'Method Not Allowed' });
-      return;
-    }
+    const gate = await runApiSecurityGate(req as any, res as any, {
+      allowedMethods: ['POST'],
+      requireSession: 'any',
+      rateLimitCategory: 'ai',
+    });
+    if (!gate.ok) return;
 
-    if (enforceSameOrigin(req, res)) return;
-    if (enforceRateLimit(req, res, 'api', API_RATE_LIMIT)) return;
-    if (enforceRateLimit(req, res, 'ai', AI_RATE_LIMIT)) return;
+    const { requestId, correlationId } = gate;
 
-    // Set streaming headers
+    // Set streaming headers only after auth, CSRF, and rate limits succeed
     res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Cache-Control', 'no-cache, no-store, no-transform, private');
+    res.setHeader('Pragma', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders();
 
-    const { messages, context } = req.body;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { messages, context } = body as any;
 
     if (!messages || !Array.isArray(messages)) {
       res.write(`data: ${JSON.stringify({ error: 'Conversation messages array is required.' })}\n\n`);
@@ -100,7 +98,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   } catch (error: any) {
     const appErr = mapError(error);
-    res.write(`data: ${JSON.stringify({ error: appErr.message })}\n\n`);
-    res.end();
+    if (res.headersSent) {
+      res.write(`data: ${JSON.stringify({ error: appErr.message })}\n\n`);
+      res.write(`data: [DONE]\n\n`);
+      res.end();
+    } else {
+      sendJson(res as any, appErr.status || 500, {
+        error: appErr.message,
+        status: appErr.status || 500,
+      });
+    }
   }
 }

@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { 
   ShieldCheck, Shield, Lock, Cloud, FolderOpen, MessageSquare, ArrowRight, Check, Zap, Timer, Info, Sparkles
 } from 'lucide-react';
 import { useSidebarStore } from './sidebar/useSidebarStore';
+import { GoogleAuthService } from '../services/GoogleAuthService';
 
 interface WorkspaceSelectionProps {
   googleGsiState: 'loading' | 'ready' | 'success' | 'failed';
@@ -126,8 +127,8 @@ const SECURE_FEATURES: Feature[] = [
     iconClass: 'group-hover/item:-translate-y-0.5 transition-transform duration-300',
     hoverColorClass: 'group-hover/item:text-blue-500 dark:group-hover/item:text-[#60A5FA]',
     hoverContainerClass: 'group-hover/item:bg-blue-500/10 group-hover/item:border-blue-500/30 dark:group-hover/item:bg-blue-500/20 dark:group-hover/item:border-blue-400/30',
-    title: 'Saved in this browser',
-    description: 'Your workspace survives closing the tab -- on this device',
+    title: 'Saved to your account',
+    description: 'Your workspace syncs across sessions while signed in',
   },
   {
     icon: FolderOpen,
@@ -157,6 +158,16 @@ export default function WorkspaceSelection({
 }: WorkspaceSelectionProps) {
   const prefersReducedMotion = useReducedMotion();
   const theme = useSidebarStore((state) => state.theme);
+  const googleButtonRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
+    if (googleGsiState !== 'ready' || !clientId || !googleButtonRef.current) {
+      return;
+    }
+    const resolvedTheme = theme === 'light' ? 'light' : 'dark';
+    GoogleAuthService.renderSignInButton(googleButtonRef.current, clientId, resolvedTheme).catch(() => {});
+  }, [googleGsiState, theme]);
 
   const [shieldActive, setShieldActive] = useState(false);
   const [badgeActive, setBadgeActive] = useState(false);
@@ -478,12 +489,7 @@ export default function WorkspaceSelection({
 
             {/* SECURE WORKSPACE CARD (Continue Securely) */}
             <div
-              onClick={onGoogleSignIn}
-              role="button"
-              tabIndex={0}
-              aria-label="Continue Securely with Google: keep your workspace saved in this browser."
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onGoogleSignIn(); }}
-              className="p-8 rounded-[24px] flex flex-col justify-between text-left cursor-pointer select-none relative overflow-hidden group h-full focus-visible:ring-2 focus-visible:ring-[#00f0ff] focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 focus-visible:outline-none glass-card-secure"
+              className="p-8 rounded-[24px] flex flex-col justify-between text-left select-none relative overflow-hidden group h-full glass-card-secure"
             >
               {/* Recommended Badge with Sparkle Accent */}
               <div 
@@ -507,7 +513,7 @@ export default function WorkspaceSelection({
                     Continue Securely
                   </h3>
                   <p className="text-sm text-slate-650 dark:text-slate-400 leading-normal">
-                    Keep your workspace saved in this browser between visits.
+                    Keep your workspace saved securely in your account between visits.
                   </p>
                 </div>
 
@@ -521,6 +527,13 @@ export default function WorkspaceSelection({
 
               {/* Primary Google CTA */}
               <div className="mt-8 flex flex-col items-center w-full">
+                {googleGsiState === 'ready' && !isAuthenticating ? (
+                  <div
+                    ref={googleButtonRef}
+                    className="w-full min-h-[44px] flex items-center justify-center rounded-xl overflow-hidden"
+                    aria-label="Sign in with Google"
+                  />
+                ) : (
                 <button
                   type="button"
                   disabled={googleGsiState === 'loading' || isAuthenticating || googleGsiState === 'success'}
@@ -571,6 +584,7 @@ export default function WorkspaceSelection({
                     </>
                   )}
                 </button>
+                )}
                 
                 <span className="text-2xs font-mono mt-2.5 text-slate-500 dark:text-[#a1a1aa]">
                   Sign-in takes about 10 seconds.

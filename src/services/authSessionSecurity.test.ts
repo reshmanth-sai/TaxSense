@@ -1,0 +1,1083 @@
+import crypto from 'node:crypto';
+import { generateKeyPair, SignJWT, exportJWK, createLocalJWKSet } from 'jose';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { AuthRepository } from '../../services/db/authRepository';
+import { resetDbClientForTests, setDbExecutorForTests, SqlExecutor } from '../../services/db/neonClient';
+import {
+  resetRateLimitCacheForTests,
+  setRateLimitBackendForTests,
+  DistributedRateLimitBackend,
+} from '../../services/rateLimit';
+import {
+  setGoogleKeyResolverForTests,
+  verifyGoogleIdToken,
+} from '../../services/security/googleOidc';
+import {
+  clearSessionCookies,
+  parseCookies,
+  setAuthenticatedSessionCookies,
+  setGuestSessionCookies,
+} from '../../services/security/session';
+import { googleAuthHandler } from '../../api/auth/google';
+import { oidcNonceHandler } from '../../api/auth/nonce';
+import { logoutHandler } from '../../api/auth/logout';
+import { sessionHandler } from '../../api/session';
+import { guestSessionHandler } from '../../api/session/guest';
+import { workspaceHandler } from '../../api/workspace';
+import { sanitizeWorkspacePayload, WorkspaceValidationError } from '../../services/db/authRepository';
+import { RateLimitUnavailableError } from '../../services/rateLimit';
+import chatHandler from '../../api/chat';
+import extractHandler from '../../api/extract';
+import extractPdfHandler from '../../api/extract-pdf';
+import { runMigrations, splitSqlStatements } from '../../db/migrate';
+
+function createStatefulDbMock(): {
+  executor: SqlExecutor;
+  users: Map<string, any>;
+  sessions: Map<string, any>;
+  workspaces: Map<string, any>;
+} {
+  const users = new Map<string, any>();
+  const sessions = new Map<string, any>();
+  const workspaces = new Map<string, any>();
+
+  const executor: SqlExecutor = {
+    async query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
+      if (sql.includes('INSERT INTO users')) {
+        const [googleSub, email, displayName, avatarUrl] = params as string[];
+        let existing = [...users.values()].find((u) => u.google_sub === googleSub);
+        if (!existing) {
+          existing = {
+            id: crypto.randomUUID(),
+            google_sub: googleSub,
+            email,
+            display_name: displayName,
+            avatar_url: avatarUrl,
+          };
+          users.set(existing.id, existing);
+        } else {
+          existing.email = email;
+          existing.display_name = displayName;
+          existing.avatar_url = avatarUrl;
+        }
+        return [existing] as T[];
+      }
+
+      if (sql.includes('INSERT INTO user_sessions')) {
+        const [userId, tokenHash, expiresAt, userAgentHash] = params as string[];
+        const row = {
+          id: crypto.randomUUID(),
+          user_id: userId,
+          token_hash: tokenHash,
+          expires_at: expiresAt,
+          revoked_at: null,
+          last_seen_at: null as string | null,
+          user_agent_hash: userAgentHash,
+        };
+        sessions.set(row.id, row);
+        return [{ id: row.id, expires_at: row.expires_at }] as T[];
+      }
+
+      if (sql.includes('FROM user_sessions s') && sql.includes('INNER JOIN users u')) {
+        const [tokenHash, nowIso] = params as string[];
+        const session = [...sessions.values()].find(
+          (s) =>
+            s.token_hash === tokenHash &&
+            s.revoked_at === null &&
+            new Date(s.expires_at).getTime() > new Date(nowIso).getTime()
+        );
+        if (!session) return [] as T[];
+        const user = users.get(session.user_id);
+        if (!user) return [] as T[];
+        return [
+          {
+            session_id: session.id,
+            user_id: user.id,
+            expires_at: session.expires_at,
+            last_seen_at: session.last_seen_at,
+            google_sub: user.google_sub,
+            email: user.email,
+            display_name: user.display_name,
+            avatar_url: user.avatar_url,
+          },
+        ] as T[];
+      }
+
+      if (sql.startsWith('UPDATE user_sessions SET last_seen_at')) {
+        const session = sessions.get(String(params[0]));
+        if (session && session.revoked_at === null) {
+          session.last_seen_at = new Date().toISOString();
+        }
+        return [] as T[];
+      }
+
+      if (sql.includes('UPDATE user_sessions') && sql.includes('SET revoked_at = NOW()')) {
+        const [sessionId, userId] = params as string[];
+        const session = sessions.get(sessionId);
+        if (!session || session.user_id !== userId || session.revoked_at !== null) {
+          return [] as T[];
+        }
+        session.revoked_at = new Date().toISOString();
+        return [{ id: session.id }] as T[];
+      }
+
+      if (sql.includes('FROM tax_workspaces')) {
+        const [userId, assessmentYear] = params as string[];
+        const ws = workspaces.get(`${userId}:${assessmentYear}`);
+        return (ws ? [ws] : []) as T[];
+      }
+
+      if (sql.includes('INSERT INTO tax_workspaces')) {
+        const [userId, assessmentYear, jsonStr] = params as string[];
+        const row = {
+          id: workspaces.get(`${userId}:${assessmentYear}`)?.id || crypto.randomUUID(),
+          user_id: userId,
+          assessment_year: assessmentYear,
+          workspace_data: JSON.parse(jsonStr),
+          updated_at: new Date().toISOString(),
+        };
+        workspaces.set(`${userId}:${assessmentYear}`, row);
+        return [row] as T[];
+      }
+
+      if (sql.includes('DELETE FROM tax_workspaces')) {
+        const [userId, assessmentYear] = params as string[];
+        const key = `${userId}:${assessmentYear}`;
+        const existing = workspaces.get(key);
+        if (!existing) return [] as T[];
+        workspaces.delete(key);
+        return [{ id: existing.id }] as T[];
+      }
+
+      return [] as T[];
+    },
+  };
+
+  return { executor, users, sessions, workspaces };
+}
+
+function createInMemoryRedisBackend(): DistributedRateLimitBackend {
+  const counts = new Map<string, number>();
+  const kv = new Map<string, string>();
+  return {
+    async limit(policy, identifier) {
+      const k = `${policy.prefix}:${identifier}`;
+      const next = (counts.get(k) || 0) + 1;
+      counts.set(k, next);
+      return {
+        allowed: next <= policy.limit,
+        limit: policy.limit,
+        remaining: Math.max(0, policy.limit - next),
+        resetMs: Date.now() + policy.windowSeconds * 1000,
+      };
+    },
+    async setKey(key, value) {
+      kv.set(key, value);
+    },
+    async getKey(key) {
+      return kv.get(key) ?? null;
+    },
+    async consumeKey(key) {
+      const existing = kv.get(key) ?? null;
+      kv.delete(key);
+      return existing;
+    },
+  };
+}
+
+function createMockRes() {
+  const headers: Record<string, any> = {};
+  const chunks: string[] = [];
+  let flushCalled = false;
+  const res: any = {
+    statusCode: 200,
+    headers,
+    chunks,
+    get flushCalled() {
+      return flushCalled;
+    },
+    body: null,
+    setHeader: vi.fn((k: string, v: any) => {
+      headers[k] = v;
+    }),
+    getHeader: vi.fn((k: string) => headers[k]),
+    flushHeaders: vi.fn(() => {
+      flushCalled = true;
+    }),
+    write: vi.fn((chunk: string) => {
+      chunks.push(chunk);
+    }),
+    end: vi.fn((chunk?: string) => {
+      if (chunk) chunks.push(chunk);
+    }),
+    status: vi.fn((code: number) => {
+      res.statusCode = code;
+      return {
+        json: vi.fn((body: any) => {
+          res.body = body;
+        }),
+      };
+    }),
+  };
+  return res;
+}
+
+function extractCookiesFromSetCookie(res: any): { cookieHeader: string; csrfToken: string } {
+  const setCookies = (res.headers['Set-Cookie'] || []) as string[];
+  const list = Array.isArray(setCookies) ? setCookies : [setCookies];
+  const pairs: string[] = [];
+  let csrfToken = '';
+
+  for (const raw of list) {
+    const firstPart = raw.split(';')[0];
+    pairs.push(firstPart);
+    if (firstPart.startsWith('taxsense_csrf=')) {
+      csrfToken = decodeURIComponent(firstPart.slice('taxsense_csrf='.length));
+    }
+  }
+  return { cookieHeader: pairs.join('; '), csrfToken };
+}
+
+describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace Security', () => {
+  const originalEnv = { ...process.env };
+  const TEST_CLIENT_ID = 'test-google-client-id.apps.googleusercontent.com';
+  const TEST_SECRET = '0123456789abcdef0123456789abcdef-super-secret';
+  const ORIGIN = 'https://taxsense.example.in';
+
+  let mockDb: ReturnType<typeof createStatefulDbMock>;
+  let authRepo: AuthRepository;
+  let privateKey: Awaited<ReturnType<typeof generateKeyPair>>['privateKey'];
+  let jwkSet: ReturnType<typeof createLocalJWKSet>;
+
+  beforeEach(async () => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'production',
+      APP_URL: ORIGIN,
+      GOOGLE_CLIENT_ID: TEST_CLIENT_ID,
+      SESSION_SECRET: TEST_SECRET,
+      UPSTASH_REDIS_REST_URL: 'https://mock-upstash.example.com',
+      UPSTASH_REDIS_REST_TOKEN: 'mock-token',
+      DATABASE_URL: 'postgresql://mock:mock@mock/neondb?sslmode=require',
+    };
+
+    mockDb = createStatefulDbMock();
+    setDbExecutorForTests(mockDb.executor);
+    authRepo = new AuthRepository(mockDb.executor);
+    setRateLimitBackendForTests(createInMemoryRedisBackend());
+
+    const pair = await generateKeyPair('RS256');
+    privateKey = pair.privateKey;
+    const publicJwk = await exportJWK(pair.publicKey);
+    publicJwk.kid = 'test-key-1';
+    publicJwk.alg = 'RS256';
+    publicJwk.use = 'sig';
+    jwkSet = createLocalJWKSet({ keys: [publicJwk] });
+    setGoogleKeyResolverForTests(jwkSet);
+  });
+
+  afterEach(() => {
+    setGoogleKeyResolverForTests(null);
+    resetDbClientForTests();
+    resetRateLimitCacheForTests();
+    process.env = { ...originalEnv };
+  });
+
+  async function signGoogleToken(overrides: Record<string, any> = {}, keyOverride = privateKey) {
+    const builder = new SignJWT({
+      email: 'alice@example.com',
+      email_verified: true,
+      name: 'Alice Taxpayer',
+      picture: 'https://lh3.googleusercontent.com/avatar.png',
+      ...overrides,
+    })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test-key-1' })
+      .setIssuer(overrides.iss ?? 'https://accounts.google.com')
+      .setAudience(overrides.aud ?? TEST_CLIENT_ID)
+      .setSubject(overrides.sub ?? 'google-sub-alice-1')
+      .setIssuedAt();
+
+    if (overrides.exp !== undefined) {
+      builder.setExpirationTime(overrides.exp);
+    } else {
+      builder.setExpirationTime('10m');
+    }
+
+    return builder.sign(keyOverride);
+  }
+
+  async function issueOidcChallenge(origin = ORIGIN): Promise<{ nonce: string; cookieHeader: string }> {
+    const res = createMockRes();
+    await oidcNonceHandler({ method: 'GET', headers: { origin } }, res);
+    expect(res.statusCode).toBe(200);
+    expect(typeof res.body?.nonce).toBe('string');
+    const cookies = extractCookiesFromSetCookie(res);
+    return { nonce: res.body.nonce, cookieHeader: cookies.cookieHeader };
+  }
+
+  it('rejects unauthenticated requests to protected AI and workspace routes with 401', async () => {
+    const reqChat: any = {
+      method: 'POST',
+      headers: { origin: ORIGIN },
+      body: { messages: [{ role: 'user', content: 'hi' }], context: {} },
+    };
+    const resChat = createMockRes();
+    await chatHandler(reqChat, resChat);
+    expect(resChat.statusCode).toBe(401);
+    expect(resChat.flushCalled).toBe(false); // Never leaks 200 SSE headers before auth!
+
+    const resExtract = createMockRes();
+    await extractHandler({ method: 'POST', headers: { origin: ORIGIN }, body: { text: 'Form 16' } }, resExtract);
+    expect(resExtract.statusCode).toBe(401);
+
+    const resPdf = createMockRes();
+    await extractPdfHandler({ method: 'POST', headers: { origin: ORIGIN }, body: { fileBase64: 'JVBERi0=' } }, resPdf);
+    expect(resPdf.statusCode).toBe(401);
+
+    const resWs = createMockRes();
+    await workspaceHandler({ method: 'GET', headers: {}, query: {} }, resWs, authRepo);
+    expect(resWs.statusCode).toBe(401);
+  });
+
+  it('verifies Google OIDC token claims strictly and rejects forged, expired, wrong-aud, or unverified emails', async () => {
+    const attackerKeys = await generateKeyPair('RS256');
+    const forgedJwt = await signGoogleToken({}, attackerKeys.privateKey);
+    await expect(verifyGoogleIdToken(forgedJwt)).rejects.toThrow();
+
+    const wrongAudJwt = await signGoogleToken({ aud: 'wrong-client.apps.googleusercontent.com' });
+    await expect(verifyGoogleIdToken(wrongAudJwt)).rejects.toThrow();
+
+    const wrongIssJwt = await signGoogleToken({ iss: 'https://evil-idp.example.com' });
+    await expect(verifyGoogleIdToken(wrongIssJwt)).rejects.toThrow();
+
+    const expiredJwt = await signGoogleToken({ exp: Math.floor(Date.now() / 1000) - 600 });
+    await expect(verifyGoogleIdToken(expiredJwt)).rejects.toThrow();
+
+    const unverifiedEmailJwt = await signGoogleToken({ email_verified: false });
+    await expect(verifyGoogleIdToken(unverifiedEmailJwt)).rejects.toThrow();
+
+    const challenge = await issueOidcChallenge();
+    const resForged = createMockRes();
+    await googleAuthHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: challenge.cookieHeader },
+        body: { credential: forgedJwt },
+      },
+      resForged,
+      { authRepo }
+    );
+    expect(resForged.statusCode).toBe(401);
+    expect(mockDb.users.size).toBe(0);
+  });
+
+  it('authenticates valid Google OIDC credential, issues HttpOnly+CSRF cookies, and isolates User A vs User B data', async () => {
+    // 1. Login User A with request-bound single-use OIDC nonce
+    const challengeA = await issueOidcChallenge();
+    const tokenA = await signGoogleToken({
+      sub: 'sub-A',
+      email: 'userA@example.com',
+      name: 'User A',
+      nonce: challengeA.nonce,
+    });
+    const loginResA = createMockRes();
+    await googleAuthHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, 'user-agent': 'vitest', cookie: challengeA.cookieHeader },
+        body: { credential: tokenA },
+      },
+      loginResA,
+      { authRepo }
+    );
+    expect(loginResA.statusCode).toBe(200);
+    expect(loginResA.body.authMode).toBe('GOOGLE');
+    expect(loginResA.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
+    const setCookies = loginResA.headers['Set-Cookie'] as string[];
+    expect(setCookies.some((c) => c.includes('taxsense_session=') && c.includes('HttpOnly') && c.includes('SameSite=Lax') && c.includes('Secure'))).toBe(true);
+
+    const authA = extractCookiesFromSetCookie(loginResA);
+
+    // 2. Save User A workspace (stripping rawForm16Text cleanly)
+    const putResA = createMockRes();
+    await workspaceHandler(
+      {
+        method: 'PUT',
+        headers: { origin: ORIGIN, cookie: authA.cookieHeader, 'x-csrf-token': authA.csrfToken },
+        query: { ay: '2026-27' },
+        body: {
+          assessmentYear: '2026-27',
+          workspace: {
+            incomeProfile: { grossSalary: 1800000, pan: 'AAAAA1111A' },
+            rawForm16Text: 'SECRET_RAW_OCR_SHOULD_NOT_BE_STORED',
+          },
+        },
+      },
+      putResA,
+      authRepo
+    );
+    expect(putResA.statusCode).toBe(200);
+    expect(putResA.body.workspace.rawForm16Text).toBeUndefined();
+
+    // 3. Login User B with its own fresh nonce challenge
+    const challengeB = await issueOidcChallenge();
+    const tokenB = await signGoogleToken({
+      sub: 'sub-B',
+      email: 'userB@example.com',
+      name: 'User B',
+      nonce: challengeB.nonce,
+    });
+    const loginResB = createMockRes();
+    await googleAuthHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: challengeB.cookieHeader },
+        body: { credential: tokenB },
+      },
+      loginResB,
+      { authRepo }
+    );
+    expect(loginResB.statusCode).toBe(200);
+    const authB = extractCookiesFromSetCookie(loginResB);
+
+    // 4. User B reads own workspace -> null (never sees User A's workspace)
+    const getResB = createMockRes();
+    await workspaceHandler(
+      { method: 'GET', headers: { cookie: authB.cookieHeader }, query: { ay: '2026-27' } },
+      getResB,
+      authRepo
+    );
+    expect(getResB.statusCode).toBe(200);
+    expect(getResB.body.workspace).toBeNull();
+
+    // 5. User B tries passing User A's userId in query/body -> 403 rejected!
+    const idorRes = createMockRes();
+    await workspaceHandler(
+      {
+        method: 'GET',
+        headers: { cookie: authB.cookieHeader },
+        query: { ay: '2026-27', userId: loginResA.body.user.uid },
+      },
+      idorRes,
+      authRepo
+    );
+    expect(idorRes.statusCode).toBe(403);
+  });
+
+  it('rejects tampered, expired, and CSRF-mismatched session cookies', async () => {
+    const challenge = await issueOidcChallenge();
+    const token = await signGoogleToken({ nonce: challenge.nonce });
+    const loginRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: challenge.cookieHeader }, body: { credential: token } },
+      loginRes,
+      { authRepo }
+    );
+    const auth = extractCookiesFromSetCookie(loginRes);
+
+    // Tampered session cookie value
+    const tamperedCookie = auth.cookieHeader.replace(/taxsense_session=[^;]+/, 'taxsense_session=v1.ZmFrZQ.badSig');
+    const tamperedRes = createMockRes();
+    await workspaceHandler(
+      { method: 'GET', headers: { cookie: tamperedCookie }, query: {} },
+      tamperedRes,
+      authRepo
+    );
+    expect(tamperedRes.statusCode).toBe(401);
+
+    // Missing CSRF header on mutation
+    const missingCsrfRes = createMockRes();
+    await workspaceHandler(
+      {
+        method: 'PUT',
+        headers: { origin: ORIGIN, cookie: auth.cookieHeader },
+        body: { workspace: { formType: 'ITR-1' } },
+      },
+      missingCsrfRes,
+      authRepo
+    );
+    expect(missingCsrfRes.statusCode).toBe(403);
+    expect(missingCsrfRes.body.code).toBe('CSRF_INVALID');
+
+    // Forged / mismatched CSRF token bound to another session
+    const guestRes = createMockRes();
+    await guestSessionHandler({ method: 'POST', headers: { origin: ORIGIN } }, guestRes);
+    const guestAuth = extractCookiesFromSetCookie(guestRes);
+
+    const swappedCsrfRes = createMockRes();
+    await workspaceHandler(
+      {
+        method: 'PUT',
+        headers: { origin: ORIGIN, cookie: auth.cookieHeader, 'x-csrf-token': guestAuth.csrfToken },
+        body: { workspace: { formType: 'ITR-1' } },
+      },
+      swappedCsrfRes,
+      authRepo
+    );
+    expect(swappedCsrfRes.statusCode).toBe(403);
+
+    // Expired DB session row
+    for (const s of mockDb.sessions.values()) {
+      s.expires_at = new Date(Date.now() - 10_000).toISOString();
+    }
+    const expiredRes = createMockRes();
+    await workspaceHandler(
+      { method: 'GET', headers: { cookie: auth.cookieHeader }, query: {} },
+      expiredRes,
+      authRepo
+    );
+    expect(expiredRes.statusCode).toBe(401);
+  });
+
+  it('enforces strict guest isolation (cannot access /api/workspace) and revokes sessions on logout', async () => {
+    // 1. Start guest session
+    const guestStartRes = createMockRes();
+    await guestSessionHandler({ method: 'POST', headers: { origin: ORIGIN } }, guestStartRes);
+    expect(guestStartRes.statusCode).toBe(201);
+    expect(guestStartRes.body.authMode).toBe('GUEST');
+    const guest = extractCookiesFromSetCookie(guestStartRes);
+
+    // 2. Guest cannot read or mutate cloud workspaces
+    const guestWsRes = createMockRes();
+    await workspaceHandler(
+      { method: 'GET', headers: { cookie: guest.cookieHeader }, query: {} },
+      guestWsRes,
+      authRepo
+    );
+    expect(guestWsRes.statusCode).toBe(403);
+    expect(guestWsRes.body.code).toBe('GUEST_FORBIDDEN');
+
+    // 3. Logout revokes guest sid in Redis and clears cookies
+    const guestLogoutRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: guest.cookieHeader, 'x-csrf-token': guest.csrfToken } },
+      guestLogoutRes,
+      authRepo
+    );
+    expect(guestLogoutRes.statusCode).toBe(200);
+    expect(
+      (guestLogoutRes.headers['Set-Cookie'] as string[]).some((c) => c.includes('Max-Age=0'))
+    ).toBe(true);
+
+    // 4. Replaying old guest cookie fails after logout
+    const replayGuestRes = createMockRes();
+    await sessionHandler({ method: 'GET', headers: { cookie: guest.cookieHeader } }, replayGuestRes, authRepo);
+    expect(replayGuestRes.statusCode).toBe(200);
+    expect(replayGuestRes.body.authMode).toBeNull();
+
+    // 5. User logout revokes Neon session and prevents cookie reuse
+    const challenge = await issueOidcChallenge();
+    const token = await signGoogleToken({ nonce: challenge.nonce });
+    const loginRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: challenge.cookieHeader }, body: { credential: token } },
+      loginRes,
+      { authRepo }
+    );
+    const userAuth = extractCookiesFromSetCookie(loginRes);
+
+    const userLogoutRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: userAuth.cookieHeader, 'x-csrf-token': userAuth.csrfToken } },
+      userLogoutRes,
+      authRepo
+    );
+    expect(userLogoutRes.statusCode).toBe(200);
+
+    const replayUserRes = createMockRes();
+    await workspaceHandler(
+      { method: 'GET', headers: { cookie: userAuth.cookieHeader }, query: {} },
+      replayUserRes,
+      authRepo
+    );
+    expect(replayUserRes.statusCode).toBe(401);
+  });
+
+  it('fails closed (503) when SESSION_SECRET, DATABASE_URL, or GOOGLE_CLIENT_ID is missing', async () => {
+    delete process.env.SESSION_SECRET;
+    const noSecretRes = createMockRes();
+    await guestSessionHandler({ method: 'POST', headers: { origin: ORIGIN } }, noSecretRes);
+    expect(noSecretRes.statusCode).toBe(503);
+
+    process.env.SESSION_SECRET = TEST_SECRET;
+    delete process.env.GOOGLE_CLIENT_ID;
+    delete process.env.VITE_GOOGLE_CLIENT_ID;
+    const token = await signGoogleToken();
+    const noClientRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN }, body: { credential: token } },
+      noClientRes,
+      { authRepo }
+    );
+    expect(noClientRes.statusCode).toBe(503);
+
+    process.env.GOOGLE_CLIENT_ID = TEST_CLIENT_ID;
+    const dbChallenge = await issueOidcChallenge();
+    const boundToken = await signGoogleToken({ nonce: dbChallenge.nonce });
+    setDbExecutorForTests(null);
+    delete process.env.DATABASE_URL;
+    const noDbRes = createMockRes();
+    await googleAuthHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: dbChallenge.cookieHeader },
+        body: { credential: boundToken },
+      },
+      noDbRes
+    );
+    expect(noDbRes.statusCode).toBe(503);
+  });
+
+  it('produces valid cookie expiration metadata via helpers', () => {
+    const res = createMockRes();
+    const g = setGuestSessionCookies({ headers: {} }, res);
+    expect(g.sid.length).toBeGreaterThan(10);
+
+    const res2 = createMockRes();
+    const u = setAuthenticatedSessionCookies(
+      { headers: {} },
+      res2,
+      { sessionId: 'sess-1', userId: 'usr-1', rawTokenSecret: 'tok-1' }
+    );
+    expect(u.csrfToken).toContain('.');
+
+    const res3 = createMockRes();
+    clearSessionCookies({ headers: {} }, res3);
+    expect((res3.headers['Set-Cookie'] as string[]).length).toBe(2);
+    expect(parseCookies('a=1; b=hello%20world')).toEqual({ a: '1', b: 'hello world' });
+  });
+
+  it('splits and applies SQL migrations cleanly and idempotently', async () => {
+    const appliedVersions = new Set<string>();
+    const executedSql: string[] = [];
+
+    const migrationDb: SqlExecutor = {
+      async query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
+        executedSql.push(sql);
+        if (sql.startsWith('SELECT version FROM schema_migrations')) {
+          return [...appliedVersions].map((v) => ({ version: v })) as T[];
+        }
+        if (sql.startsWith('INSERT INTO schema_migrations')) {
+          appliedVersions.add(String(params[0]));
+        }
+        return [] as T[];
+      },
+    };
+
+    expect(splitSqlStatements("-- comment\nSELECT 'a;b'; CREATE TABLE x (id INT);")).toEqual([
+      "SELECT 'a;b'",
+      'CREATE TABLE x (id INT)',
+    ]);
+
+    const firstRun = await runMigrations(undefined, migrationDb);
+    expect(firstRun.applied).toContain('001_initial_auth_and_workspaces.sql');
+    expect(executedSql.some((s) => s.includes('CREATE TABLE IF NOT EXISTS user_sessions'))).toBe(true);
+
+    const secondRun = await runMigrations(undefined, migrationDb);
+    expect(appliedVersions.size).toBe(1);
+    expect(secondRun.applied).toEqual([]);
+    expect(secondRun.skipped).toContain('001_initial_auth_and_workspaces.sql');
+  });
+
+  it('allows valid guest session with matching CSRF token through AI gate (reaches input validation rather than 401/403) and fails closed if Redis drops', async () => {
+    const guestStartRes = createMockRes();
+    await guestSessionHandler({ method: 'POST', headers: { origin: ORIGIN } }, guestStartRes);
+    const guest = extractCookiesFromSetCookie(guestStartRes);
+
+    // Valid guest + valid CSRF passes auth & rate limit, reaching payload validation (400 empty text)
+    const extractRes = createMockRes();
+    await extractHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: guest.cookieHeader, 'x-csrf-token': guest.csrfToken },
+        body: { text: '' },
+      },
+      extractRes
+    );
+    expect(extractRes.statusCode).toBe(400);
+
+    // Same valid guest + CSRF passes auth & rate limit on /api/chat and reaches SSE validation
+    const chatRes = createMockRes();
+    await chatHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: guest.cookieHeader, 'x-csrf-token': guest.csrfToken },
+        body: { messages: 'bad-type', context: {} },
+      } as any,
+      chatRes
+    );
+    expect(chatRes.flushCalled).toBe(true);
+    expect(chatRes.chunks.join('')).toContain('Conversation messages array is required');
+
+    // Dropping Redis triggers fail-closed 503 BEFORE flushHeaders or extraction!
+    setRateLimitBackendForTests({
+      async limit() {
+        throw new Error('Redis connection reset');
+      },
+      async setKey() {},
+      async getKey() {
+        throw new Error('Redis connection reset');
+      },
+    });
+    const redisDownRes = createMockRes();
+    await chatHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: guest.cookieHeader, 'x-csrf-token': guest.csrfToken },
+        body: { messages: [{ role: 'user', content: 'hi' }], context: {} },
+      } as any,
+      redisDownRes
+    );
+    expect(redisDownRes.statusCode).toBe(503);
+    expect(redisDownRes.flushCalled).toBe(false);
+    expect(redisDownRes.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
+  });
+
+  it('prevents Google OIDC credential replay and Login CSRF via single-use request-bound nonce validation', async () => {
+    // 1. Missing nonce cookie -> 401
+    const rawToken = await signGoogleToken({ nonce: 'arbitrary-unissued-nonce' });
+    const missingCookieRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN }, body: { credential: rawToken } },
+      missingCookieRes,
+      { authRepo }
+    );
+    expect(missingCookieRes.statusCode).toBe(401);
+    expect(missingCookieRes.body.code).toBe('OIDC_NONCE_MISSING');
+
+    // 2. Cross-session mismatch (Login CSRF attempt: challenge A cookie with token carrying challenge B nonce)
+    const challengeA = await issueOidcChallenge();
+    const challengeB = await issueOidcChallenge();
+    const mismatchedToken = await signGoogleToken({ nonce: challengeB.nonce });
+    const csrfMismatchRes = createMockRes();
+    await googleAuthHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: challengeA.cookieHeader },
+        body: { credential: mismatchedToken },
+      },
+      csrfMismatchRes,
+      { authRepo }
+    );
+    expect(csrfMismatchRes.statusCode).toBe(401);
+    expect(csrfMismatchRes.body.code).toBe('INVALID_OIDC_CREDENTIAL');
+
+    // 3. Valid nonce succeeds once, then exact replay with same token + cookie is blocked (401 OIDC_NONCE_REPLAY)
+    const validChallenge = await issueOidcChallenge();
+    const validToken = await signGoogleToken({ nonce: validChallenge.nonce });
+    const firstRes = createMockRes();
+    await googleAuthHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: validChallenge.cookieHeader },
+        body: { credential: validToken },
+      },
+      firstRes,
+      { authRepo }
+    );
+    expect(firstRes.statusCode).toBe(200);
+
+    const replayRes = createMockRes();
+    await googleAuthHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: validChallenge.cookieHeader },
+        body: { credential: validToken },
+      },
+      replayRes,
+      { authRepo }
+    );
+    expect(replayRes.statusCode).toBe(401);
+    expect(replayRes.body.code).toBe('OIDC_NONCE_REPLAY');
+
+    // 4. Redis down fails closed with 503 on nonce minting and token consumption
+    setRateLimitBackendForTests({
+      async limit() {
+        return { allowed: true, limit: 30, remaining: 29, resetMs: Date.now() + 60_000 };
+      },
+      async setKey() {
+        throw new Error('Redis write failure');
+      },
+      async getKey() {
+        return null;
+      },
+      async consumeKey() {
+        throw new Error('Redis read/del failure');
+      },
+    });
+    const nonceFailRes = createMockRes();
+    await oidcNonceHandler({ method: 'GET', headers: { origin: ORIGIN } }, nonceFailRes);
+    expect(nonceFailRes.statusCode).toBe(503);
+  });
+
+  it('enforces distributed rate limits on GET /api/session and POST /api/auth/logout plus strict no-store headers', async () => {
+    // Exhaust SESSION_READ_RATE_LIMIT (60 req/60s)
+    for (let i = 0; i < 60; i++) {
+      const okRes = createMockRes();
+      await sessionHandler({ method: 'GET', headers: { origin: ORIGIN } }, okRes, authRepo);
+      expect(okRes.statusCode).toBe(200);
+      expect(okRes.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
+      expect(okRes.headers['Pragma']).toBe('no-cache');
+    }
+
+    const limitedSessionRes = createMockRes();
+    await sessionHandler({ method: 'GET', headers: { origin: ORIGIN } }, limitedSessionRes, authRepo);
+    expect(limitedSessionRes.statusCode).toBe(429);
+    expect(Number(limitedSessionRes.headers['Retry-After'])).toBeGreaterThanOrEqual(1);
+    expect(limitedSessionRes.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
+
+    // Exhaust LOGOUT_RATE_LIMIT (30 req/60s) from another IP
+    for (let i = 0; i < 30; i++) {
+      const logoutOk = createMockRes();
+      await logoutHandler(
+        { method: 'POST', headers: { origin: ORIGIN, 'x-real-ip': '198.51.100.77' } },
+        logoutOk,
+        authRepo
+      );
+      expect(logoutOk.statusCode).toBe(200);
+      expect(logoutOk.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
+    }
+
+    const limitedLogoutRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, 'x-real-ip': '198.51.100.77' } },
+      limitedLogoutRes,
+      authRepo
+    );
+    expect(limitedLogoutRes.statusCode).toBe(429);
+    expect(limitedLogoutRes.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
+  });
+
+  it('recursively removes rawForm16Text, rejects arbitrary/oversized structures, and preserves valid nested workspace fields', async () => {
+    const validRichWorkspace = {
+      incomeProfile: {
+        grossSalary: 2400000,
+        basicSalary: 960000,
+        hraReceived: 360000,
+        tdsDeducted: 210000,
+        standardDeduction: 75000,
+        otherIncome: 45000,
+        employerName: 'Acme FinTech',
+        employeeName: 'Alice Taxpayer',
+        pan: 'ABCDE1234F',
+        assessmentYear: 'AY 2026-27',
+        rawForm16Text: 'NESTED_RAW_OCR_MUST_BE_REMOVED',
+      },
+      confirmedDeductions: {
+        '80C': 150000,
+        '80D': 25000,
+        'HRA exemption': 180000,
+        '80CCD(1B)': 50000,
+        section24b: 0,
+        hraExemption: 180000,
+      },
+      chatHistory: [
+        { role: 'user', content: 'Which regime saves more?' },
+        { role: 'assistant', content: 'Old regime saves ₹18,400 due to 80C + HRA.' },
+      ],
+      uploadedFiles: [
+        {
+          id: 'file-1',
+          name: 'Form16.pdf',
+          size: '210 KB',
+          employer: 'Acme FinTech',
+          financialYear: 'FY 2025-26',
+          pages: 4,
+          uploadTime: 'Jul 5, 10:15',
+          status: 'Verified',
+          confidence: 98,
+        },
+      ],
+      filingHistory: [
+        {
+          id: 'TXS-123456',
+          date: '15 Jul 2026',
+          grossSalary: 2400000,
+          totalDeductions: 405000,
+          netTaxPaid: 195000,
+          recommendedRegime: 'OLD',
+          formType: 'ITR-1',
+          taxData: {
+            assessmentYear: '2026-27',
+            grossSalary: 2400000,
+            hraExemption: 180000,
+            ltaExemption: 0,
+            standardDeductionOld: 50000,
+            standardDeductionNew: 75000,
+            otherIncome: 45000,
+            deduction80C: 150000,
+            deduction80D: 25000,
+            deduction80TTA: 10000,
+            deduction80G: 0,
+            section24b: 0,
+            tdsDeducted: 210000,
+            rawForm16Text: 'DEEPLY_NESTED_OCR_MUST_BE_REMOVED',
+          },
+        },
+      ],
+      taxProfiles: [
+        {
+          id: 'self',
+          name: 'Alice',
+          relation: 'Self',
+          pan: 'ABCDE1234F',
+          incomeProfile: { grossSalary: 2400000, basicSalary: 960000 },
+          confirmedDeductions: { '80C': 150000, '80D': 25000, 'HRA exemption': 180000, '80CCD(1B)': 0 },
+          uploadedFiles: [],
+          rawForm16Text: 'PROFILE_OCR_MUST_BE_REMOVED',
+        },
+      ],
+      activeProfileId: 'self',
+      formType: 'ITR-1',
+      multiHouse: false,
+      foreignAssets: false,
+      rawForm16Text: 'TOP_LEVEL_OCR_MUST_BE_REMOVED',
+    };
+
+    const sanitized = sanitizeWorkspacePayload(validRichWorkspace);
+    expect(JSON.stringify(sanitized)).not.toContain('OCR_MUST_BE_REMOVED');
+    expect((sanitized.incomeProfile as any).pan).toBe('ABCDE1234F');
+    expect((sanitized.filingHistory as any)[0].taxData.deduction80TTA).toBe(10000);
+    expect((sanitized.uploadedFiles as any)[0].pages).toBe(4);
+
+    // Unsupported nested properties must be rejected cleanly (not silently ignored)
+    expect(() =>
+      sanitizeWorkspacePayload({
+        incomeProfile: { grossSalary: 100000, arbitraryScript: '<script>alert(1)</script>' },
+      })
+    ).toThrow(WorkspaceValidationError);
+
+    expect(() =>
+      sanitizeWorkspacePayload({
+        unsupportedTopKey: { anything: true },
+      })
+    ).toThrow(WorkspaceValidationError);
+
+    // Oversized strings and >512 KB payloads are rejected
+    expect(() =>
+      sanitizeWorkspacePayload({
+        incomeProfile: { grossSalary: 100000, employerName: 'A'.repeat(500) },
+      })
+    ).toThrow(WorkspaceValidationError);
+
+    const challenge = await issueOidcChallenge();
+    const token = await signGoogleToken({ nonce: challenge.nonce });
+    const loginRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: challenge.cookieHeader }, body: { credential: token } },
+      loginRes,
+      { authRepo }
+    );
+    const auth = extractCookiesFromSetCookie(loginRes);
+
+    const badPutRes = createMockRes();
+    await workspaceHandler(
+      {
+        method: 'PUT',
+        headers: { origin: ORIGIN, cookie: auth.cookieHeader, 'x-csrf-token': auth.csrfToken },
+        query: { ay: '2026-27' },
+        body: {
+          assessmentYear: '2026-27',
+          workspace: { incomeProfile: { grossSalary: 1000, unexpectedField: 'bad' } },
+        },
+      },
+      badPutRes,
+      authRepo
+    );
+    expect(badPutRes.statusCode).toBe(400);
+    expect(badPutRes.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
+  });
+
+  it('throttles last_seen_at writes within 5 minutes and supports transactional SQL migrations', async () => {
+    const updateCalls: string[] = [];
+    const throttledDb: SqlExecutor = {
+      async query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
+        if (sql.includes('FROM user_sessions s') && sql.includes('INNER JOIN users u')) {
+          return [
+            {
+              session_id: 'sess-throttle-1',
+              user_id: 'usr-throttle-1',
+              expires_at: new Date(Date.now() + 3600_000).toISOString(),
+              last_seen_at: new Date(Date.now() - 10_000).toISOString(), // 10s ago -> skip update
+              google_sub: 'sub-t',
+              email: 't@example.com',
+              display_name: 'Throttle User',
+              avatar_url: null,
+            },
+          ] as T[];
+        }
+        if (sql.startsWith('UPDATE user_sessions SET last_seen_at')) {
+          updateCalls.push(sql);
+        }
+        return [] as T[];
+      },
+    };
+
+    const repoThrottled = new AuthRepository(throttledDb);
+    await repoThrottled.findActiveUserSession('tok-hash-1', new Date());
+    expect(updateCalls.length).toBe(0);
+
+    // Transactional migration executor test
+    let txCalls = 0;
+    const txApplied = new Set<string>();
+    const txDb: SqlExecutor = {
+      async query<T = any>(sql: string): Promise<T[]> {
+        if (sql.startsWith('SELECT version FROM schema_migrations')) {
+          return [...txApplied].map((v) => ({ version: v })) as T[];
+        }
+        return [] as T[];
+      },
+      async transaction(statements) {
+        txCalls++;
+        const insertStmt = statements.find((s) => s.sql.includes('INSERT INTO schema_migrations'));
+        expect(insertStmt).toBeDefined();
+        expect(statements.length).toBeGreaterThan(1);
+        txApplied.add(String(insertStmt!.params![0]));
+        return statements.map(() => []);
+      },
+    };
+
+    const resTx = await runMigrations(undefined, txDb);
+    expect(txCalls).toBe(1);
+    expect(resTx.applied).toContain('001_initial_auth_and_workspaces.sql');
+  });
+
+  it('guards SSE error handling in api/chat when headers have not yet been sent vs after flush', async () => {
+    // Error before flushHeaders -> JSON response (never raw SSE "data:" text)
+    setRateLimitBackendForTests({
+      async limit() {
+        return { allowed: true, limit: 15, remaining: 14, resetMs: Date.now() + 60_000 };
+      },
+      async setKey() {},
+      async getKey() {
+        return null;
+      },
+      async consumeKey() {
+        return null;
+      },
+    });
+
+    const throwingRes: any = createMockRes();
+    throwingRes.headersSent = false;
+    throwingRes.flushHeaders = vi.fn(() => {
+      throw new Error('Simulated pre-flush failure');
+    });
+
+    const guestRes = createMockRes();
+    await guestSessionHandler({ method: 'POST', headers: { origin: ORIGIN } }, guestRes);
+    const guest = extractCookiesFromSetCookie(guestRes);
+
+    await chatHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, cookie: guest.cookieHeader, 'x-csrf-token': guest.csrfToken },
+        body: { messages: [{ role: 'user', content: 'Hi' }], context: {} },
+      } as any,
+      throwingRes
+    );
+
+    expect(throwingRes.statusCode).toBe(500);
+    expect(throwingRes.chunks.length).toBe(0);
+    expect(throwingRes.body?.error).toBeDefined();
+  });
+});

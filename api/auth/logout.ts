@@ -1,0 +1,56 @@
+import { AuthRepository } from '../../services/db/authRepository.js';
+import {
+  enforceDistributedRateLimit,
+  LOGOUT_RATE_LIMIT,
+  resolveClientIp,
+} from '../../services/rateLimit.js';
+import { applyNoStoreHeaders, sendJson } from '../../services/security/http.js';
+import { enforceSameOrigin } from '../../services/security/origin.js';
+import {
+  clearSessionCookies,
+  handleSecurityErrorResponse,
+  requireCsrfHeader,
+  resolveVerifiedSession,
+  revokeResolvedSession,
+} from '../../services/security/session.js';
+
+export async function logoutHandler(req: any, res: any, authRepo?: AuthRepository) {
+  applyNoStoreHeaders(res);
+
+  if ((req.method || 'GET').toUpperCase() !== 'POST') {
+    sendJson(res, 405, { error: 'Method Not Allowed', status: 405 });
+    return;
+  }
+
+  if (enforceSameOrigin(req, res)) {
+    return;
+  }
+
+  const clientIp = resolveClientIp(req);
+  if (await enforceDistributedRateLimit(req, res, LOGOUT_RATE_LIMIT, `ip:${clientIp}`)) {
+    return;
+  }
+
+  try {
+    const session = await resolveVerifiedSession(req, { authRepo });
+    if (session) {
+      if (requireCsrfHeader(req, res, session)) {
+        return;
+      }
+      await revokeResolvedSession(session, { authRepo });
+    }
+
+    clearSessionCookies(req, res);
+    sendJson(res, 200, { success: true });
+  } catch (err) {
+    clearSessionCookies(req, res);
+    if (handleSecurityErrorResponse(res, err)) {
+      return;
+    }
+    sendJson(res, 500, { error: 'Failed to revoke session cleanly.', status: 500 });
+  }
+}
+
+export default async function handler(req: any, res: any) {
+  return logoutHandler(req, res);
+}

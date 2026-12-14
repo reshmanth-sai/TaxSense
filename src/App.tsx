@@ -53,6 +53,12 @@ import LandingPage from './components/LandingPage';
 const WorkspaceSelection = lazy(() => import('./components/WorkspaceSelection'));
 const Sidebar = lazy(() => import('./components/sidebar/Sidebar').then(m => ({ default: m.Sidebar })));
 import { GoogleAuthService } from './services/GoogleAuthService';
+import { SessionService } from './services/SessionService';
+import {
+  type CloudSyncStatus,
+  createDebouncedCloudAutosaveController,
+  syncAuthenticatedCloudWorkspace,
+} from './services/CloudWorkspaceSync';
 const AuditPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.AuditPanel })));
 const RecommendationsPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.RecommendationsPanel })));
 const FilingWorkspacePanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.FilingWorkspacePanel })));
@@ -189,11 +195,6 @@ export default function App() {
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
-  // Clear the working session after 30 minutes of inactivity. The privacy copy
-  // on the landing page states this happens, so the hook has to be mounted for
-  // that claim to hold.
-  useSessionTimeout(30 * 60 * 1000);
-
   // Global ⌘K / Ctrl+K keyboard shortcut listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -295,10 +296,32 @@ export default function App() {
   const addChatMessage = useTaxStore((state) => state.addChatMessage);
   const setIsStoreExtracting = useTaxStore((state) => state.setIsExtracting);
   const clearSession = useTaxStore((state) => state.clearSession);
+  const purgeSession = useTaxStore((state) => state.purgeSession);
   const user = useTaxStore((state) => state.user);
   const authMode = useTaxStore((state) => state.authMode);
   const setUser = useTaxStore((state) => state.setUser);
   const setAuthMode = useTaxStore((state) => state.setAuthMode);
+
+  // Clear guest working session after 30 minutes of inactivity.
+  // Authenticated Google sessions persist server-side until explicit logout.
+  useSessionTimeout(30 * 60 * 1000, authMode === 'GUEST');
+  const hydrateCloudWorkspace = useTaxStore((state) => state.hydrateCloudWorkspace);
+  const startGuestWorkspace = useTaxStore((state) => state.startGuestWorkspace);
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('idle');
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const cloudSyncStatusRef = useRef<CloudSyncStatus>('idle');
+  const authModeRef = useRef<'GUEST' | 'GOOGLE' | null>(authMode);
+  authModeRef.current = authMode;
+
+  const updateCloudSyncStatus = useCallback((next: CloudSyncStatus) => {
+    cloudSyncStatusRef.current = next;
+    setCloudSyncStatus(next);
+  }, []);
+  const chatHistory = useTaxStore((state) => state.chatHistory);
+  const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
+  const taxProfiles = useTaxStore((state) => state.taxProfiles);
+  const activeProfileId = useTaxStore((state) => state.activeProfileId);
   const isBackgroundProcessing = useTaxStore((state) => state.isBackgroundProcessing);
   const backgroundProgress = useTaxStore((state) => state.backgroundProgress);
   const backgroundStatusMessage = useTaxStore((state) => state.backgroundStatusMessage);
@@ -333,7 +356,7 @@ export default function App() {
   // navigate() for the path it's reacting to, so there's no navigation
   // loop risk.
   useEffect(() => {
-    if (!hydrated) return; // wait for the persisted store to rehydrate first
+    if (!hydrated || !sessionChecked) return; // wait for both storage and server session verification
     if (location.pathname === HOME_PATH) {
       setActiveStep(2);
       setStep('HOME');
@@ -341,30 +364,15 @@ export default function App() {
     }
     const match = stepForPath(location.pathname);
     if (!match) {
-      // Unknown path: rendered as a real not-found screen (see `isNotFound`
-      // in the render) instead of silently bouncing to the landing page.
       return;
     }
     if (match.activeStep >= 3 && authMode === null) {
-      // An unauthenticated deep link straight into the app shell --
-      // previously unreachable (activeStep only crossed 3 via in-app UI
-      // after authMode was already set). Send them through the entry
-      // screen first, preserving where they were headed via ?redirect=
-      // (consumed by the post-login/guest-launch redirect logic) so they
-      // land back here afterward.
       navigate(`/start?redirect=${encodeURIComponent(location.pathname)}`, { replace: true });
       return;
     }
-    // Unconditional: stepForPath's currentStep values and useTaxStore's
-    // internal stepMap are consistent with each other (both map
-    // 2/3->LANDING, 4->CONFIRM_EXTRACTION, 5->CHAT_QA, 6/10->FINAL_EXPORT,
-    // 11->LANDING), so setActiveStep(match.activeStep) alone repairs both
-    // fields even when activeStep already matches but currentStep is
-    // stale (e.g. left at 'HOME' by a prior bad state).
     setActiveStep(match.activeStep);
-  }, [location.pathname, hydrated]);
+  }, [location.pathname, hydrated, sessionChecked, authMode]);
   const ingestionState = useTaxStore((state) => state.ingestionState);
-  const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
 
   const [showStickyContinue, setShowStickyContinue] = useState(false);
   const mainContentRef = useRef<HTMLDivElement>(null);
@@ -498,20 +506,163 @@ export default function App() {
     setShowStickyContinue(false);
   }, [activeStep]);
 
-  const handleGoogleLoginSuccess = (profile: UserProfile) => {
+  const handleGoogleCredential = useCallback(async (credential: string) => {
     setIsAuthenticating(true);
-    setTimeout(() => {
-      setIsAuthenticating(false);
-      setUser(profile);
-      setAuthMode('GOOGLE');
+    setGoogleGsiState('loading');
+    try {
+      const sessionState = await SessionService.authenticateWithGoogle(credential);
+      if (!sessionState.user) {
+        throw new Error('Verified Google user profile missing from server response.');
+      }
+      await syncAuthenticatedCloudWorkspace(sessionState.user, TAX_CONFIG.assessmentYear, {
+        hydrateCloudWorkspace,
+        setUser,
+        setAuthMode,
+        setCloudSyncStatus: updateCloudSyncStatus,
+        setCloudSyncError,
+      });
+      setGoogleGsiState('success');
 
       const redirectPath = new URLSearchParams(window.location.search).get('redirect');
       const redirectStep = redirectPath ? stepForPath(redirectPath)?.activeStep ?? 11 : 11;
       navigateToStep(redirectStep);
-    }, 600);
+    } catch (err: any) {
+      console.error('[GIS] Server credential verification failed:', err?.message || err);
+      setGoogleGsiState('ready');
+      const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
+      if (clientId) {
+        GoogleAuthService.refreshChallenge(clientId).catch(() => {});
+      }
+      showToast(err?.message || 'Unable to verify Google Sign-In. Please try again.', 'error');
+    } finally {
+      setIsAuthenticating(false);
+    }
+  }, [hydrateCloudWorkspace, navigateToStep, setAuthMode, setUser, updateCloudSyncStatus]);
+
+  const retryCloudWorkspaceSync = useCallback(async () => {
+    if (authModeRef.current !== 'GOOGLE' || !user) return;
+    const synced = await syncAuthenticatedCloudWorkspace(user, TAX_CONFIG.assessmentYear, {
+      hydrateCloudWorkspace,
+      setUser,
+      setAuthMode,
+      setCloudSyncStatus: updateCloudSyncStatus,
+      setCloudSyncError,
+    });
+    if (synced) {
+      showToast('Cloud tax workspace restored.', 'success');
+    } else {
+      showToast('Unable to reach cloud workspace. Auto-save stays paused.', 'error');
+    }
+  }, [user, hydrateCloudWorkspace, setUser, setAuthMode, updateCloudSyncStatus]);
+
+  // Verify server-side session cookie on app bootstrap (authoritative identity source)
+  useEffect(() => {
+    let active = true;
+    SessionService.fetchSession()
+      .then(async (sessionState) => {
+        if (!active) return;
+        if (sessionState.authenticated && sessionState.authMode === 'GOOGLE' && sessionState.user) {
+          await syncAuthenticatedCloudWorkspace(sessionState.user, TAX_CONFIG.assessmentYear, {
+            hydrateCloudWorkspace,
+            setUser,
+            setAuthMode,
+            setCloudSyncStatus: updateCloudSyncStatus,
+            setCloudSyncError,
+            isActive: () => active,
+          });
+        } else if (sessionState.authMode === 'GUEST') {
+          updateCloudSyncStatus('idle');
+          setCloudSyncError(null);
+          setAuthMode('GUEST');
+        } else {
+          updateCloudSyncStatus('idle');
+          setCloudSyncError(null);
+          clearSession();
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        updateCloudSyncStatus('idle');
+        setCloudSyncError(null);
+        clearSession();
+      })
+      .finally(() => {
+        if (active) setSessionChecked(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const latestWorkspacePayloadRef = useRef({
+    incomeProfile,
+    confirmedDeductions,
+    chatHistory,
+    formType,
+    multiHouse,
+    foreignAssets,
+    filingHistory,
+    uploadedFiles,
+    taxProfiles,
+    activeProfileId,
+  });
+  latestWorkspacePayloadRef.current = {
+    incomeProfile,
+    confirmedDeductions,
+    chatHistory,
+    formType,
+    multiHouse,
+    foreignAssets,
+    filingHistory,
+    uploadedFiles,
+    taxProfiles,
+    activeProfileId,
   };
 
-  // Google GSI script loader and pre-initialization on mount
+  const autosaveControllerRef = useRef<ReturnType<typeof createDebouncedCloudAutosaveController> | null>(null);
+  if (!autosaveControllerRef.current) {
+    autosaveControllerRef.current = createDebouncedCloudAutosaveController({
+      delayMs: 1000,
+      assessmentYear: TAX_CONFIG.assessmentYear,
+      getAuthMode: () => authModeRef.current,
+      getCloudSyncStatus: () => cloudSyncStatusRef.current,
+      getPayload: () => latestWorkspacePayloadRef.current,
+      onSaveError: (msg) => {
+        console.warn('Cloud workspace auto-save deferred:', msg);
+      },
+    });
+  }
+
+  useEffect(() => {
+    return () => {
+      autosaveControllerRef.current?.dispose();
+    };
+  }, []);
+
+  // Debounced cloud sync ONLY when authenticated Google session has successfully hydrated
+  useEffect(() => {
+    if (authMode !== 'GOOGLE' || cloudSyncStatus !== 'ready') {
+      autosaveControllerRef.current?.cancel();
+      return;
+    }
+    autosaveControllerRef.current?.schedule();
+  }, [
+    authMode,
+    cloudSyncStatus,
+    incomeProfile,
+    confirmedDeductions,
+    chatHistory,
+    formType,
+    multiHouse,
+    foreignAssets,
+    filingHistory,
+    uploadedFiles,
+    taxProfiles,
+    activeProfileId,
+  ]);
+
+  // Google GIS script loader and ID client initialization on mount
   useEffect(() => {
     let active = true;
 
@@ -521,15 +672,23 @@ export default function App() {
 
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
     if (!clientId) {
-      console.error("[GIS] Google Client ID missing. Set VITE_GOOGLE_CLIENT_ID in Vercel environment variables.");
       setGoogleGsiState('failed');
       return;
     }
 
-    GoogleAuthService.loadScript()
+    GoogleAuthService.initializeIdClient(
+      clientId,
+      (credential) => {
+        handleGoogleCredential(credential);
+      },
+      (err) => {
+        if (!active) return;
+        console.error('[GIS] Identity credential error:', err?.message || err);
+        setGoogleGsiState('ready');
+      }
+    )
       .then(() => {
         if (!active) return;
-        console.log('[GIS] Google Script Loaded & Ready');
         setGoogleGsiState('ready');
       })
       .catch((err) => {
@@ -541,9 +700,9 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [handleGoogleCredential]);
 
-  // Programmatic custom login click handler
+  // Trigger GIS prompt from secondary Sign-In surfaces (Sidebar / mobile header)
   const handleGoogleSignIn = async () => {
     if (googleGsiState === 'loading' || googleGsiState === 'success') {
       return;
@@ -551,70 +710,42 @@ export default function App() {
 
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
     if (!clientId) {
-      console.error("[GIS] Google Client ID missing");
-      showToast("Google OAuth is not configured yet. Please set VITE_GOOGLE_CLIENT_ID in Vercel environment variables.", 'error');
+      showToast("Google OAuth is not configured yet. Set VITE_GOOGLE_CLIENT_ID in environment variables.", 'error');
       return;
     }
 
-    setGoogleGsiState('loading');
-
     try {
-      console.log('[GIS] Launching programmatic OAuth 2.0 flow');
-      const profile = await GoogleAuthService.signIn(clientId);
-      console.log('[GIS] Google Sign-In Success:', profile);
-
-      setGoogleGsiState('success');
-
-      // Delay briefly for Signed In checkmark animation before entering workspace
-      setTimeout(() => {
-        handleGoogleLoginSuccess(profile);
-      }, 950);
+      await GoogleAuthService.promptSignIn(clientId);
     } catch (err: any) {
-      console.error('[GIS] Sign-In Failed:', err);
-      setGoogleGsiState('ready'); // reset button state to ready so they can retry
-
-      // Human-friendly error translation for the toast
-      let userMessage = "Authentication cancelled. Please try again.";
-      if (err.message && err.message.includes("popup_closed_by_user")) {
-        userMessage = "Authentication cancelled.";
-      } else if (err.message && err.message.includes("network")) {
-        userMessage = "Network error. Unable to reach Google.";
-      } else if (err.message && err.message.includes("access_denied")) {
-        userMessage = "Access denied. Please grant required permissions.";
+      if (err?.message === 'USE_SIGNIN_SCREEN') {
+        const currentPath = window.location.pathname;
+        if (currentPath !== '/start') {
+          navigate(`/start?redirect=${encodeURIComponent(currentPath)}`);
+        }
+        showToast("Click 'Continue with Google' on the sign-in card to authenticate.", 'info');
+        return;
       }
-
-      showToast(userMessage, 'error');
+      setGoogleGsiState('ready');
+      showToast("Unable to launch Google Sign-In prompt. Try the sign-in card.", 'error');
     }
   };
 
-  // Auto-forward logged-in users past the login screen. Gated on the URL
-  // (not activeStep === 2 -- that value is now also the sync effect's
-  // HOME-branch reset default, so it fires on "/" too and would otherwise
-  // create a back-button trap: Back to "/" -> bounced forward to
-  // /dashboard via push -> Back does nothing, repeatedly). A replace here
-  // (not a push) also means landing on /start authenticated doesn't leave
-  // a dead history entry to bounce through on the way back out.
-  // The ?redirect= guard is load-bearing (found via live testing, not code
-  // review): onLaunchSandbox/handleGoogleLoginSuccess set authMode and then
-  // synchronously navigateToStep(redirectStep) themselves. authMode lands
-  // before location does, so without this guard the effect fires in the gap,
-  // wins the race via replace:true, and silently discards the redirect target
-  // (e.g. /start?redirect=%2Fvault landed on /dashboard instead of /vault).
   useEffect(() => {
     if (
       hydrated &&
+      sessionChecked &&
       location.pathname === '/start' &&
       authMode !== null &&
       !new URLSearchParams(location.search).get('redirect')
     ) {
       navigate(pathForStep(11), { replace: true });
     }
-  }, [hydrated, location.pathname, location.search, authMode, navigate]);
+  }, [hydrated, sessionChecked, location.pathname, location.search, authMode, navigate]);
 
-  // Active Tax Session Inactivity Expiry (15 minutes)
+  // Guest Session Inactivity Expiry (15 minutes, guest mode only)
   useEffect(() => {
-    if (authMode) {
-      const maxInactiveMs = 15 * 60 * 1000; // 15 minutes of inactivity
+    if (authMode === 'GUEST') {
+      const maxInactiveMs = 15 * 60 * 1000;
 
       const checkExpiry = () => {
         try {
@@ -622,30 +753,27 @@ export default function App() {
           if (lastActiveStr) {
             const inactiveMs = Date.now() - parseInt(lastActiveStr, 10);
             if (inactiveMs > maxInactiveMs) {
-              clearSession();
+              SessionService.logoutSession().catch(() => {});
+              purgeSession();
               sessionStorage.removeItem('taxsense_last_active');
               localStorage.removeItem('taxsense_last_active');
               navigateToStep(2);
-              alert("Your tax session has expired after 15 minutes of inactivity for privacy and security.");
+              alert("Your guest tax session has expired after 15 minutes of inactivity for privacy and security.");
             }
           }
         } catch {}
       };
 
-      // Check immediately on mount/re-focus
       checkExpiry();
 
-      // Set initial activity in sessionStorage
       const now = Date.now();
       try {
         sessionStorage.setItem('taxsense_last_active', now.toString());
         localStorage.removeItem('taxsense_last_active');
       } catch {}
 
-      // Setup interval to check inactivity
-      const interval = setInterval(checkExpiry, 30000); // Check every 30 seconds
+      const interval = setInterval(checkExpiry, 30000);
 
-      // Listen to user interaction events to refresh inactivity timer (throttled to once per 5s)
       let lastWrite = now;
       const refreshActivity = () => {
         const current = Date.now();
@@ -936,16 +1064,19 @@ export default function App() {
           <WorkspaceSelection
             googleGsiState={googleGsiState}
             isAuthenticating={isAuthenticating}
-            onLaunchSandbox={() => {
+            onLaunchSandbox={async () => {
               setIsAuthenticating(true);
-              setTimeout(() => {
-                setIsAuthenticating(false);
-                setAuthMode('GUEST');
-                setUser(null);
+              try {
+                await SessionService.startGuestSession();
+                startGuestWorkspace();
                 const redirectPath = new URLSearchParams(window.location.search).get('redirect');
                 const redirectStep = redirectPath ? stepForPath(redirectPath)?.activeStep ?? 11 : 11;
                 navigateToStep(redirectStep);
-              }, 600);
+              } catch (err: any) {
+                showToast(err?.message || 'Unable to initialize secure guest session.', 'error');
+              } finally {
+                setIsAuthenticating(false);
+              }
             }}
             onGoogleSignIn={handleGoogleSignIn}
             onBackToHome={() => { setStep('HOME'); navigate(HOME_PATH); }}
@@ -972,10 +1103,18 @@ export default function App() {
                 onOpenWhatIf={() => setIsWhatIfOpen(true)}
                 onOpenFilingGuide={() => setIsFilingGuideOpen(true)}
                 onGoogleSignIn={handleGoogleSignIn}
-                onLogout={() => {
+                onLogout={async () => {
+                  autosaveControllerRef.current?.cancel();
+                  updateCloudSyncStatus('idle');
+                  setCloudSyncError(null);
+                  await SessionService.logoutSession().catch(() => {});
                   GoogleAuthService.revokeSession();
-                  clearSession();
+                  purgeSession();
                   setGoogleGsiState('ready');
+                  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
+                  if (clientId) {
+                    GoogleAuthService.refreshChallenge(clientId).catch(() => {});
+                  }
                   navigateToStep(2);
                 }}
               />
@@ -1126,6 +1265,39 @@ export default function App() {
                   className="flex-1 overflow-y-auto flex flex-col justify-between relative bg-transparent z-10"
                 >
                   <main className={`flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 md:p-8 pb-28 md:pb-28 space-y-8 ${isPrivacyBlurred ? 'privacy-blur-active' : ''}`}>
+
+                    {authMode === 'GOOGLE' && (cloudSyncStatus === 'error' || cloudSyncStatus === 'loading') && (
+                      <div
+                        role="alert"
+                        className="rounded-2xl border border-amber-500/30 bg-amber-500/10 backdrop-blur-md px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-slate-900 dark:text-slate-100"
+                      >
+                        <div className="flex items-start gap-3">
+                          <AlertCircle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5 text-sm">
+                            <p className="font-semibold">
+                              {cloudSyncStatus === 'loading'
+                                ? 'Restoring your cloud workspace...'
+                                : 'Cloud workspace sync paused'}
+                            </p>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              {cloudSyncStatus === 'loading'
+                                ? 'Fetching your saved Neon tax records before enabling auto-save.'
+                                : cloudSyncError ||
+                                  'Unable to retrieve your saved cloud tax records. Auto-save is paused so existing cloud data stays protected.'}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={cloudSyncStatus === 'loading'}
+                          onClick={retryCloudWorkspaceSync}
+                          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold border border-slate-700/80 transition-colors cursor-pointer shrink-0"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncStatus === 'loading' ? 'animate-spin' : ''}`} />
+                          <span>{cloudSyncStatus === 'loading' ? 'Syncing...' : 'Retry Sync'}</span>
+                        </button>
+                      </div>
+                    )}
 
                     {/* Dialog Trigger: Extraction Confirmation */}
                     <AnimatePresence>

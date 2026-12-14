@@ -3,11 +3,13 @@ import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { useState, useEffect } from 'react';
 import { TaxData } from '../types';
 
+let activePersistenceMode: 'GUEST' | 'GOOGLE' | null = null;
+
 // Session-scoped storage (sessionStorage) with automatic legacy migration.
-// Storing sensitive financial PII in sessionStorage ensures that all tax data
-// is automatically scrubbed by the browser when the tab or window is closed,
-// preventing taxpayer records from lingering unencrypted in persistent storage.
-const sessionCacheStorage: StateStorage = {
+// Storing sensitive financial PII in sessionStorage ONLY for GUEST mode ensures
+// authenticated Google workspaces live server-side in Neon rather than browser
+// storage, while guest data is automatically scrubbed when the tab closes.
+export const sessionCacheStorage: StateStorage = {
   getItem: (name) => {
     if (typeof window === 'undefined') return null;
     if (sessionStorage.getItem('taxsense_incognito') === 'true') {
@@ -32,8 +34,13 @@ const sessionCacheStorage: StateStorage = {
   },
   setItem: (name, value) => {
     if (typeof window === 'undefined') return;
-    if (sessionStorage.getItem('taxsense_incognito') !== 'true') {
+    if (
+      activePersistenceMode === 'GUEST' &&
+      sessionStorage.getItem('taxsense_incognito') !== 'true'
+    ) {
       sessionStorage.setItem(name, value);
+    } else {
+      sessionStorage.removeItem(name);
     }
     // Ensure sensitive PII does not linger in persistent localStorage
     try {
@@ -71,8 +78,8 @@ export interface UploadedFile {
   confidence: number;
 }
 
-const isDev = typeof window !== 'undefined' && 
-   window.location.search.includes('demo=true');
+const isDev = typeof window !== 'undefined' &&
+   Boolean(window.location?.search?.includes('demo=true'));
 
 const defaultUploadedFiles: UploadedFile[] = isDev ? [
   {
@@ -225,6 +232,8 @@ export interface TaxStoreState {
   authMode: 'GUEST' | 'GOOGLE' | null;
   setUser: (user: UserProfile | null) => void;
   setAuthMode: (mode: 'GUEST' | 'GOOGLE' | null) => void;
+  hydrateCloudWorkspace: (workspace: Record<string, any> | null, user: UserProfile) => void;
+  startGuestWorkspace: () => void;
 }
 
 const defaultIncomeProfile: IncomeProfile = isDev ? {
@@ -456,7 +465,56 @@ export const useTaxStore = create<TaxStoreState>()(
       user: null,
       authMode: null,
       setUser: (user) => set({ user }),
-      setAuthMode: (mode) => set({ authMode: mode }),
+      setAuthMode: (mode) => {
+        activePersistenceMode = mode;
+        if (typeof window !== 'undefined' && mode !== 'GUEST') {
+          sessionStorage.removeItem('taxsense_session_cache');
+          localStorage.removeItem('taxsense_session_cache');
+        }
+        set({ authMode: mode });
+      },
+      startGuestWorkspace: () => {
+        activePersistenceMode = 'GUEST';
+        set((state) => ({
+          authMode: 'GUEST',
+          user: null,
+          incomeProfile: state.authMode === 'GOOGLE' ? defaultIncomeProfile : state.incomeProfile,
+          confirmedDeductions: state.authMode === 'GOOGLE' ? defaultConfirmedDeductions : state.confirmedDeductions,
+          chatHistory: state.authMode === 'GOOGLE' ? defaultChatHistory : state.chatHistory,
+          filingHistory: state.authMode === 'GOOGLE' ? [] : state.filingHistory,
+          uploadedFiles: state.authMode === 'GOOGLE' ? [] : state.uploadedFiles,
+          taxProfiles: state.authMode === 'GOOGLE' ? defaultTaxProfiles : state.taxProfiles,
+          activeProfileId: state.authMode === 'GOOGLE' ? 'self' : state.activeProfileId,
+          rawForm16Text: '',
+        }));
+      },
+      hydrateCloudWorkspace: (workspace, user) => {
+        activePersistenceMode = 'GOOGLE';
+        if (typeof window !== 'undefined') {
+          sessionStorage.removeItem('taxsense_session_cache');
+          localStorage.removeItem('taxsense_session_cache');
+        }
+        const data = workspace && typeof workspace === 'object' ? workspace : {};
+        set({
+          authMode: 'GOOGLE',
+          user,
+          incomeProfile: data.incomeProfile ? { ...defaultIncomeProfile, ...data.incomeProfile } : { ...defaultIncomeProfile },
+          confirmedDeductions: data.confirmedDeductions ? { ...defaultConfirmedDeductions, ...data.confirmedDeductions } : { ...defaultConfirmedDeductions },
+          chatHistory: Array.isArray(data.chatHistory) && data.chatHistory.length > 0 ? data.chatHistory : defaultChatHistory,
+          formType: data.formType === 'ITR-2' ? 'ITR-2' : 'ITR-1',
+          multiHouse: Boolean(data.multiHouse),
+          foreignAssets: Boolean(data.foreignAssets),
+          filingHistory: Array.isArray(data.filingHistory) ? data.filingHistory : [],
+          uploadedFiles: Array.isArray(data.uploadedFiles) ? data.uploadedFiles : [],
+          taxProfiles: Array.isArray(data.taxProfiles) && data.taxProfiles.length > 0 ? data.taxProfiles : emptyTaxProfiles,
+          activeProfileId: typeof data.activeProfileId === 'string' ? data.activeProfileId : 'self',
+          rawForm16Text: '',
+          ingestionState: 'IDLE',
+          isBackgroundProcessing: false,
+          backgroundProgress: 0,
+          backgroundStatusMessage: '',
+        });
+      },
 
       setIncomeProfile: (profile) =>
         set((state) => {
@@ -598,12 +656,14 @@ export const useTaxStore = create<TaxStoreState>()(
       },
       
       purgeSession: () => {
+        activePersistenceMode = null;
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem('taxsense_session_cache');
           localStorage.removeItem('taxsense_session_cache');
           sessionStorage.removeItem('taxsense_incognito');
+          sessionStorage.removeItem('taxsense_last_active');
         }
-        set((state) => ({
+        set(() => ({
           incomeProfile: defaultIncomeProfile,
           confirmedDeductions: defaultConfirmedDeductions,
           chatHistory: defaultChatHistory,
@@ -615,6 +675,7 @@ export const useTaxStore = create<TaxStoreState>()(
           multiHouse: false,
           foreignAssets: false,
           theme: 'light',
+          filingHistory: [],
           uploadedFiles: [],
           ingestionState: 'IDLE',
           isBackgroundProcessing: false,
@@ -631,13 +692,15 @@ export const useTaxStore = create<TaxStoreState>()(
       },
 
       clearSession: () => {
+        activePersistenceMode = null;
         // Clear from both sessionStorage and localStorage explicitly
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem('taxsense_session_cache');
           localStorage.removeItem('taxsense_session_cache');
+          sessionStorage.removeItem('taxsense_last_active');
+          sessionStorage.removeItem('taxsense_incognito');
         }
-        // Reset state (preserves history)
-        set((state) => ({
+        set(() => ({
           incomeProfile: defaultIncomeProfile,
           confirmedDeductions: defaultConfirmedDeductions,
           chatHistory: defaultChatHistory,
@@ -649,11 +712,14 @@ export const useTaxStore = create<TaxStoreState>()(
           multiHouse: false,
           foreignAssets: false,
           theme: 'light',
+          filingHistory: [],
           uploadedFiles: [],
           ingestionState: 'IDLE',
           isBackgroundProcessing: false,
           backgroundProgress: 0,
           backgroundStatusMessage: '',
+          incognito: false,
+          isPrivacyBlurred: false,
           isFloatingAIChatOpen: false,
           rawForm16Text: '',
           user: null,
@@ -666,13 +732,12 @@ export const useTaxStore = create<TaxStoreState>()(
     {
       name: 'taxsense_session_cache',
       storage: createJSONStorage(() => sessionCacheStorage),
-      version: 2,
+      version: 3,
       migrate: (persistedState: any, version: number) => {
-        // v1 persisted the raw Form 16 text; scrub it from caches written
-        // before that stopped.
-        if (version < 2 && persistedState && typeof persistedState === 'object') {
-          const { rawForm16Text: _dropped, ...rest } = persistedState;
-          return rest;
+        // v1 persisted rawForm16Text; v3 removes client-trusted user/authMode from storage.
+        if (persistedState && typeof persistedState === 'object') {
+          const { rawForm16Text: _dropped, user: _droppedUser, authMode: _droppedMode, ...rest } = persistedState;
+          return version < 3 ? rest : persistedState;
         }
         return persistedState;
       },
@@ -689,8 +754,6 @@ export const useTaxStore = create<TaxStoreState>()(
         uploadedFiles: state.uploadedFiles,
         ingestionState: state.ingestionState,
         chatHistory: state.chatHistory,
-        user: state.user,
-        authMode: state.authMode,
       }),
     }
   )

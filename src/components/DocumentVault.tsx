@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore, UploadedFile } from '../store/useTaxStore';
+import { apiFetch } from '../services/apiClient';
 import { calculateTax, formatINR } from '../utils/taxCalculator';
 import { 
   SecurityBadge, 
@@ -298,7 +299,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     if (activeProcessingInterval) clearInterval(activeProcessingInterval);
 
     // Call the extract API concurrently
-    const extractPromise = fetch('/api/extract', {
+    const extractPromise = apiFetch('/api/extract', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
@@ -403,7 +404,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         });
 
         // Non-blocking background fetch of document text via JSON POST
-        const responsePromise = fetch('/api/extract-pdf', {
+        const responsePromise = apiFetch('/api/extract-pdf', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -454,7 +455,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         
         let data = null;
 
-        const extractResponse = await fetch('/api/extract', {
+        const extractResponse = await apiFetch('/api/extract', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: result.text }),
@@ -532,7 +533,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     setBackgroundStatusMessage('Uploading raw payload securely...');
 
     try {
-      const response = await fetch('/api/extract', {
+      const response = await apiFetch('/api/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: manualRawText }),

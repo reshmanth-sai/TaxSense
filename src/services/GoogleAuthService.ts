@@ -1,9 +1,15 @@
+import { SessionService } from './SessionService';
+
+type CredentialCallback = (credential: string) => void;
+type ErrorCallback = (err: Error) => void;
+
 export class GoogleAuthService {
   private static isScriptLoaded = false;
   private static scriptPromise: Promise<void> | null = null;
-  private static tokenClient: any = null;
-  private static signInPromiseResolve: ((profile: any) => void) | null = null;
-  private static signInPromiseReject: ((err: any) => void) | null = null;
+  private static initializedClientId: string | null = null;
+  private static activeNonceExpiresAtMs = 0;
+  private static credentialHandler: CredentialCallback | null = null;
+  private static errorHandler: ErrorCallback | null = null;
 
   /**
    * Loads the Google Identity Services SDK script once.
@@ -19,38 +25,40 @@ export class GoogleAuthService {
         return;
       }
 
-      // Check if script element or global google namespace already exists
-      if (this.isScriptLoaded || document.getElementById('google-gsi-client') || (window as any).google?.accounts?.oauth2) {
+      if (
+        this.isScriptLoaded ||
+        document.getElementById('google-gsi-client') ||
+        (window as any).google?.accounts?.id
+      ) {
         this.isScriptLoaded = true;
         resolve();
         return;
       }
+
       const script = document.createElement('script');
       script.id = 'google-gsi-client';
       script.src = 'https://accounts.google.com/gsi/client';
       script.async = true;
       script.defer = true;
-      
+
       script.onload = () => {
-        
-        // Wait until window.google.accounts.oauth2 namespace is fully populated
         let checks = 0;
         const checkInterval = setInterval(() => {
           checks++;
-          if ((window as any).google?.accounts?.oauth2) {
+          if ((window as any).google?.accounts?.id) {
             clearInterval(checkInterval);
             this.isScriptLoaded = true;
             resolve();
-          } else if (checks > 50) { // 5.0 seconds timeout
+          } else if (checks > 50) {
             clearInterval(checkInterval);
-            console.error('[GIS] Script loaded but window.google.accounts.oauth2 not found');
+            console.error('[GIS] Script loaded but google.accounts.id namespace missing');
             reject(new Error('Google Identity SDK failed to initialize.'));
           }
         }, 100);
       };
 
       script.onerror = (err) => {
-        console.error('[GIS] Failed to load script:', err);
+        console.error('[GIS] Failed to load script');
         reject(err);
       };
 
@@ -60,94 +68,124 @@ export class GoogleAuthService {
     return this.scriptPromise;
   }
 
+  private static async configureClientWithFreshNonce(clientId: string): Promise<void> {
+    const google = (window as any).google;
+    if (!google?.accounts?.id) {
+      throw new Error('Google Identity Services ID namespace is unavailable.');
+    }
+
+    const { nonce, expiresAt } = await SessionService.fetchOidcNonce();
+    google.accounts.id.initialize({
+      client_id: clientId,
+      nonce,
+      callback: (response: { credential?: string }) => {
+        if (response?.credential) {
+          this.credentialHandler?.(response.credential);
+        } else {
+          this.errorHandler?.(new Error('No Google ID credential returned.'));
+        }
+      },
+      auto_select: false,
+      cancel_on_tap_outside: true,
+      use_fedcm_for_prompt: true,
+    });
+    this.initializedClientId = clientId;
+    const parsedExp = new Date(expiresAt).getTime();
+    this.activeNonceExpiresAtMs = Number.isFinite(parsedExp) ? parsedExp : Date.now() + 9 * 60_000;
+  }
+
   /**
-   * Triggers the Google OAuth 2.0 Sign-In flow programmatically via the Token Client popup.
-   * Returns a promise that resolves with the user's mapped profile or rejects on failure/cancel.
+   * Initializes GIS Sign-In With Google (OIDC ID Token flow) bound to a
+   * server-issued single-use nonce for replay and Login-CSRF protection.
    */
-  static async signIn(clientId: string): Promise<any> {
+  static async initializeIdClient(
+    clientId: string,
+    onCredential: CredentialCallback,
+    onError?: ErrorCallback
+  ): Promise<void> {
+    this.credentialHandler = onCredential;
+    this.errorHandler = onError ?? null;
+
     await this.loadScript();
 
-    return new Promise((resolve, reject) => {
-      this.signInPromiseResolve = resolve;
-      this.signInPromiseReject = reject;
+    const needsFreshChallenge =
+      this.initializedClientId !== clientId || Date.now() > this.activeNonceExpiresAtMs - 90_000;
+    if (needsFreshChallenge) {
+      await this.configureClientWithFreshNonce(clientId);
+    }
+  }
 
-      try {
-        const google = (window as any).google;
-        if (!google?.accounts?.oauth2) {
-          throw new Error('Google OAuth2 namespace is missing.');
-        }
+  /**
+   * Mints a fresh server-issued nonce and re-binds GIS before retries or re-auth.
+   */
+  static async refreshChallenge(clientId: string): Promise<void> {
+    if (!clientId || typeof window === 'undefined') return;
+    await this.loadScript();
+    await this.configureClientWithFreshNonce(clientId);
+  }
 
-        if (!this.tokenClient) {
-          this.tokenClient = google.accounts.oauth2.initTokenClient({
-            client_id: clientId,
-            scope: 'email profile',
-            callback: async (tokenResponse: any) => {
-              
-              // Check for user cancellation or errors
-              if (tokenResponse.error) {
-                console.error('[GIS] OAuth error:', tokenResponse.error);
-                let errMsg = tokenResponse.error_description || tokenResponse.error;
-                if (tokenResponse.error === 'access_denied') {
-                  errMsg = 'popup_closed_by_user';
-                }
-                if (this.signInPromiseReject) {
-                  this.signInPromiseReject(new Error(errMsg));
-                }
-                return;
-              }
+  static async renderSignInButton(
+    container: HTMLElement,
+    clientId: string,
+    theme: 'light' | 'dark' = 'dark'
+  ): Promise<void> {
+    await this.loadScript();
+    const google = (window as any).google;
+    if (!google?.accounts?.id) {
+      throw new Error('Google Identity Services ID namespace is unavailable.');
+    }
 
-              if (tokenResponse.access_token) {
-                try {
-                  const userInfoResponse = await fetch(`https://www.googleapis.com/oauth2/v3/userinfo?access_token=${tokenResponse.access_token}`);
-                  if (!userInfoResponse.ok) {
-                    throw new Error('Failed to retrieve user profile information.');
-                  }
-                  
-                  const userInfo = await userInfoResponse.json();
-
-                  const profile = {
-                    uid: userInfo.sub,
-                    name: userInfo.name,
-                    email: userInfo.email,
-                    photoURL: userInfo.picture,
-                    providerId: 'google.com',
-                    createdAt: new Date().toISOString()
-                  };
-
-                  if (this.signInPromiseResolve) {
-                    this.signInPromiseResolve(profile);
-                  }
-                } catch (fetchErr) {
-                  console.error('[GIS] UserInfo fetch error:', fetchErr);
-                  if (this.signInPromiseReject) {
-                    this.signInPromiseReject(fetchErr);
-                  }
-                }
-              } else {
-                if (this.signInPromiseReject) {
-                  this.signInPromiseReject(new Error('No access token returned.'));
-                }
-              }
-            }
-          });
-        }
-        this.tokenClient.requestAccessToken();
-      } catch (err) {
-        console.error('[GIS] Exception during signIn:', err);
-        reject(err);
-      }
+    container.innerHTML = '';
+    google.accounts.id.renderButton(container, {
+      type: 'standard',
+      theme: theme === 'dark' ? 'filled_black' : 'outline',
+      size: 'large',
+      text: 'continue_with',
+      shape: 'rectangular',
+      width: Math.min(360, Math.max(240, container.clientWidth || 300)),
     });
   }
 
   /**
-   * Revokes the active session settings.
+   * Triggers GIS One-Tap / FedCM credential prompt from secondary buttons.
+   * Rejects with 'USE_SIGNIN_SCREEN' if the browser suppresses One-Tap so the
+   * caller can navigate cleanly to `/start` where the GIS button is rendered.
    */
+  static async promptSignIn(clientId: string): Promise<void> {
+    await this.loadScript();
+    const google = (window as any).google;
+    if (!google?.accounts?.id) {
+      throw new Error('Google Identity Services is unavailable.');
+    }
+
+    if (Date.now() > this.activeNonceExpiresAtMs - 90_000) {
+      await this.configureClientWithFreshNonce(clientId);
+    }
+
+    return new Promise<void>((resolve, reject) => {
+      if (this.initializedClientId !== clientId) {
+        reject(new Error('USE_SIGNIN_SCREEN'));
+        return;
+      }
+
+      google.accounts.id.prompt((notification: any) => {
+        if (notification?.isNotDisplayed?.() || notification?.isSkippedMoment?.()) {
+          reject(new Error('USE_SIGNIN_SCREEN'));
+          return;
+        }
+        resolve();
+      });
+    });
+  }
+
   static revokeSession(): void {
-    if (typeof window !== 'undefined' && (window as any).google?.accounts?.oauth2) {
+    this.activeNonceExpiresAtMs = 0;
+    if (typeof window !== 'undefined' && (window as any).google?.accounts?.id) {
       try {
-        // Clear active tokens if possible, or disable automatic selections
-      } catch (e) {
-        console.error('[GIS] Error revoking session:', e);
+        (window as any).google.accounts.id.disableAutoSelect();
+        (window as any).google.accounts.id.cancel();
+      } catch {
+        // Ignore GIS SDK cleanup errors
       }
     }
   }

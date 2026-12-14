@@ -2,9 +2,16 @@ import compression from 'compression';
 import express from 'express';
 import path from 'path';
 import healthHandler from './api/health.js';
+import sessionHandler from './api/session.js';
+import guestSessionHandler from './api/session/guest.js';
+import googleAuthHandler from './api/auth/google.js';
+import oidcNonceHandler from './api/auth/nonce.js';
+import logoutHandler from './api/auth/logout.js';
+import workspaceHandler from './api/workspace.js';
 import extractPdfHandler from './api/extract-pdf.js';
 import extractHandler from './api/extract.js';
 import chatHandler from './api/chat.js';
+import { apiJsonErrorHandler } from './services/security/http.js';
 
 const app = express();
 
@@ -29,7 +36,7 @@ app.use((_req, res, next) => {
   if (process.env.NODE_ENV === 'production') {
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://www.googleapis.com https://accounts.google.com; frame-src https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
+      "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.googleusercontent.com; connect-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests"
     );
   }
   next();
@@ -50,9 +57,24 @@ app.set('trust proxy', 1);
 // too. The `as any` casts are the same Vercel-handler/Express-handler param
 // mismatch api/extract-pdf.ts already works around locally.
 app.get('/api/health', healthHandler as any);
+app.get('/api/session', sessionHandler as any);
+app.post('/api/session/guest', guestSessionHandler as any);
+app.get('/api/auth/nonce', oidcNonceHandler as any);
+app.post('/api/auth/google', googleAuthHandler as any);
+app.post('/api/auth/logout', logoutHandler as any);
+app.get('/api/workspace', workspaceHandler as any);
+app.put('/api/workspace', workspaceHandler as any);
+app.delete('/api/workspace', workspaceHandler as any);
 app.post('/api/extract-pdf', extractPdfHandler as any);
 app.post('/api/extract', extractHandler as any);
 app.post('/api/chat', chatHandler as any);
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.', status: 404 });
+});
+
+// Centralized JSON error handler for malformed JSON bodies (400), oversized payloads (413),
+// and unexpected Express middleware failures on /api routes without leaking HTML or stack traces.
+app.use('/api', apiJsonErrorHandler as any);
 
 async function startServer() {
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
@@ -98,7 +120,7 @@ async function startServer() {
   }
 }
 
-if (!process.env.VERCEL) {
+if (!process.env.VERCEL && !process.env.VITEST) {
   startServer();
 }
 

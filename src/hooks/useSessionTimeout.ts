@@ -1,16 +1,18 @@
 import { useEffect, useState, useRef } from 'react';
 import { useTaxStore } from '../store/useTaxStore';
+import { SessionService } from '../services/SessionService';
 
-export function useSessionTimeout(timeoutMs: number = 30 * 60 * 1000) { // 30 minutes default
+export function useSessionTimeout(
+  timeoutMs: number = 30 * 60 * 1000,
+  enabled: boolean = true
+) {
   const [isExpired, setIsExpired] = useState(false);
   const purgeSession = useTaxStore((state) => state.purgeSession);
   const timerRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
   useEffect(() => {
-    // Only run in browser
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || !enabled) return;
 
-    // Initialize or get last active time
     let lastActive = parseInt(sessionStorage.getItem('taxsense_last_active') || '0', 10);
     if (!lastActive) {
       lastActive = Date.now();
@@ -26,23 +28,20 @@ export function useSessionTimeout(timeoutMs: number = 30 * 60 * 1000) { // 30 mi
       }
     };
 
-    // Events to track user activity
     const events = ['mousedown', 'keydown', 'scroll', 'touchstart'];
     events.forEach((event) => {
       window.addEventListener(event, resetTimer, { passive: true });
     });
 
-    // Check interval
     timerRef.current = setInterval(() => {
       const activeTime = parseInt(sessionStorage.getItem('taxsense_last_active') || '0', 10);
       if (Date.now() - activeTime > timeoutMs) {
-        // Session expired
         setIsExpired(true);
+        SessionService.logoutSession().catch(() => {});
         purgeSession();
-        // Stop checking once expired
         if (timerRef.current) clearInterval(timerRef.current);
       }
-    }, 10000); // Check every 10 seconds
+    }, 10000);
 
     return () => {
       events.forEach((event) => {
@@ -50,7 +49,7 @@ export function useSessionTimeout(timeoutMs: number = 30 * 60 * 1000) { // 30 mi
       });
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [timeoutMs, purgeSession]);
+  }, [timeoutMs, enabled, purgeSession]);
 
   return { isExpired, resetExpired: () => setIsExpired(false) };
 }
