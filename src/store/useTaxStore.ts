@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { useState, useEffect } from 'react';
-import { TaxData } from '../types';
+import { TaxData, CapitalGainsSummary } from '../types';
 
 let activePersistenceMode: 'GUEST' | 'GOOGLE' | null = null;
 
@@ -109,6 +109,11 @@ export interface IncomeProfile {
   stcg?: number;
   ltcg?: number;
   assessmentYear?: string;
+  /** Populated when stcg/ltcg above were derived from an uploaded broker
+   * statement rather than typed in manually -- the Schedule 112A audit
+   * trail. stcg/ltcg themselves remain the numbers the calculator reads and
+   * stay directly editable afterward (see setCapitalGainsSummary). */
+  capitalGainsSummary?: CapitalGainsSummary;
 }
 
 export interface ConfirmedDeductions {
@@ -206,6 +211,13 @@ export interface TaxStoreState {
   setIngestionState: (val: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED') => void;
   
   setIncomeProfile: (profile: Partial<IncomeProfile>) => void;
+  /** Sets the capital gains summary and seeds stcg/ltcg from its totals in
+   * one action -- this is the one-time "AI/parse extracts" moment. After
+   * this, stcg/ltcg go back through the ordinary setIncomeProfile path and
+   * can diverge from the summary; see isReconciledWithSummary in
+   * fifoEngine.ts. Pass undefined to remove an uploaded statement (leaves
+   * stcg/ltcg untouched -- non-destructive, matches "always editable"). */
+  setCapitalGainsSummary: (summary: CapitalGainsSummary | undefined) => void;
   updateDeduction: (key: keyof ConfirmedDeductions, value: number) => void;
   addChatMessage: (message: ChatMessageItem) => void;
   setStep: (step: CurrentStep) => void;
@@ -385,7 +397,7 @@ const defaultTaxProfiles: TaxProfile[] = isDev ? demoTaxProfiles : emptyTaxProfi
 
 export const useTaxStore = create<TaxStoreState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       taxProfiles: defaultTaxProfiles,
       activeProfileId: 'self',
 
@@ -535,6 +547,17 @@ export const useTaxStore = create<TaxStoreState>()(
             formType: needsITR2 ? 'ITR-2' : 'ITR-1',
           };
         }),
+
+      setCapitalGainsSummary: (summary) =>
+        // Routed through setIncomeProfile rather than a raw set() so the
+        // existing ITR-2-when-capital-gains-present derivation above runs
+        // for this path too, instead of a second, easily-drifting copy of
+        // that rule living here.
+        get().setIncomeProfile(
+          summary
+            ? { capitalGainsSummary: summary, stcg: summary.totalStcg, ltcg: summary.totalLtcg }
+            : { capitalGainsSummary: undefined }
+        ),
 
       updateDeduction: (key, value) =>
         set((state) => {

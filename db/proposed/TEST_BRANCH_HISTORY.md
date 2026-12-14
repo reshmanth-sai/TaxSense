@@ -1,0 +1,19 @@
+# Draft migrations applied to the Neon test branch
+
+The branch is `hardening-test` (`br-crimson-shadow-bie9ckml`, endpoint `ep-holy-night-biiolezu`). **Production (`br-rough-resonance-bifecb2f`) has none of these drafts.**
+
+Rules:
+- **Forward-only.** A file listed here is never edited again; any further change is a new numbered draft.
+- `apply-forward-to-test-branch.mts` refuses to apply any file that is already listed.
+
+| File | Revision | Applied | sha256 of the file | How |
+|---|---|---|---|---|
+| 002_least_privilege.sql.draft | 2 | 2026-12-14 | `be82c8ce1e023affc069f865972e188284d7c51a7b97cc7e0be8b56a22613b53` | `apply-to-test-branch.mts`, 002 and 003 in one transaction (39 statements) |
+| 003_rls.sql.draft | 2 | 2026-12-14 | `6980072185f7cbe23dd2a49a782e799e350aa1f9a3d08d8826d221dc6a8adb56` | same transaction |
+| 004_login_function.sql.draft | 3 | 2026-12-15 | `1668463422f94e4897da58afd920710410c15815c467fb7b03a87dee983012ee` | `apply-forward-to-test-branch.mts` (forward migration, 8 statements, one transaction) |
+
+Evidence that the branch matches these files, checked 2026-12-15 before 004 was applied:
+- all three function bodies on the branch match the 003 file;
+- both policies are present;
+- all three non-blank constraints are present;
+- all three tables are owned by `taxsense_owner`.

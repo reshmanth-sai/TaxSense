@@ -24,7 +24,7 @@ export function calculateTax(data: TaxData): TaxCalculation {
   
   // STCG taxed at flat 20%, LTCG taxed at 12.5% with 1.25L exemption (Union Budget 2024 rules)
   const stcgTax = Math.round(stcg * 0.20);
-  const ltcgExempt = 125000;
+  const ltcgExempt = TAX_CONFIG.ltcgExemption112A;
   const ltcgTaxable = Math.max(0, ltcg - ltcgExempt);
   const ltcgTax = Math.round(ltcgTaxable * 0.125);
   const totalCapitalGainsTax = stcgTax + ltcgTax;

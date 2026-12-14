@@ -1,7 +1,34 @@
 import { jsPDF } from 'jspdf';
-import { TaxData } from '../types';
+import { TaxData, Schedule112AEntry } from '../types';
 import { calculateTax } from '../utils/taxCalculator';
 import { TAX_CONFIG } from '../config';
+import { isReconciledWithSummary } from '../utils/capitalGains/fifoEngine';
+
+/**
+ * stcg/ltcg stay user-editable after a capital gains statement is uploaded
+ * (see plan.md decision 4), so by the time a filing payload is generated
+ * they may no longer match the scrip-wise schedule they were seeded from.
+ * Emitting the stale schedule alongside edited rollup numbers would produce
+ * a self-contradicting payload -- exactly the kind of internal
+ * inconsistency CPC's systems flag. Rather than silently emit either the
+ * array or nothing, an unreconciled statement is reported as such so the
+ * caller (and, in the JSON export, the taxpayer) can see why it's missing.
+ */
+function buildSchedule112ABlock(
+  taxData: TaxData
+): Schedule112AEntry[] | { status: 'unreconciled'; reason: string } | undefined {
+  const summary = taxData.capitalGainsSummary;
+  if (!summary) return undefined;
+
+  if (!isReconciledWithSummary(taxData.stcg || 0, taxData.ltcg || 0, summary)) {
+    return {
+      status: 'unreconciled',
+      reason:
+        'Short/long-term capital gains were edited after this statement was uploaded and no longer match its computed totals -- re-upload the statement or correct the totals before relying on this schedule.',
+    };
+  }
+  return summary.schedule112A;
+}
 
 export class ExportService {
   /**
@@ -27,7 +54,8 @@ export class ExportService {
         capitalGains: formType === 'ITR-2' ? {
           shortTerm: taxData.stcg || 0,
           longTerm: taxData.ltcg || 0,
-          taxableLongTermAfterExemption: Math.max(0, (taxData.ltcg || 0) - 125000)
+          taxableLongTermAfterExemption: Math.max(0, (taxData.ltcg || 0) - TAX_CONFIG.ltcgExemption112A),
+          schedule112A: buildSchedule112ABlock(taxData)
         } : undefined
       },
       deductionsChapterVIA: recommendedRegime === 'NEW' ? {

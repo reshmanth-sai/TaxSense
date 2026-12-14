@@ -35,6 +35,98 @@ export interface TaxData {
   stcg?: number;             // Short Term Capital Gains (taxed at 20%)
   ltcg?: number;             // Long Term Capital Gains (taxed at 12.5% after 1.25L exempt)
   formType?: 'ITR-1' | 'ITR-2';
+
+  // Optional structured capital gains breakdown -- present when stcg/ltcg
+  // were derived from an uploaded broker statement rather than typed in
+  // manually. stcg/ltcg above always remain the numbers the calculator
+  // reads (and stay user-editable after upload); this is the audit trail
+  // and Schedule 112A source, kept in sync but never authoritative on its
+  // own -- see CapitalGainsSummary.
+  capitalGainsSummary?: CapitalGainsSummary;
+}
+
+/** A single buy-sell pair as read off a broker's capital gains / tax P&L
+ * statement, before FIFO lot matching. One statement row is not always one
+ * BrokerTransaction -- some exports report already-matched buy/sell pairs
+ * directly (Zerodha/Groww Tax P&L), which is the common case; others report
+ * raw executions that our own FIFO engine must match (see
+ * src/utils/capitalGains/fifoEngine.ts). */
+export interface BrokerTransaction {
+  isin: string;
+  scripName: string;
+  assetType: 'EQUITY' | 'EQUITY_MF' | 'DEBT_MF' | 'OTHER'; // gates which tax rule applies
+  buyDate: string;   // ISO yyyy-mm-dd
+  buyQty: number;
+  buyPrice: number;  // per unit
+  buyExpenses?: number; // brokerage/STT/etc, adds to cost
+  sellDate: string;  // ISO yyyy-mm-dd
+  sellQty: number;
+  sellPrice: number;
+  sellExpenses?: number; // subtracts from sale value
+  fmv31Jan2018?: number; // per unit, for grandfathering; optional input
+  /** Present when the broker's own export already computed the grandfathered
+   * LTCG for this row -- e.g. Zerodha/Groww Tax P&L. When set, the FIFO
+   * engine trusts this figure directly over re-deriving grandfathering from
+   * fmv31Jan2018, per the plan's stated mitigation for hard-to-source FMV data. */
+  precomputedGain?: number;
+}
+
+/** One realized lot after FIFO matching -- the unit the engine reasons about. */
+export interface CapitalGainsLot {
+  isin: string;
+  scripName: string;
+  assetType: BrokerTransaction['assetType'];
+  quantity: number;
+  acquisitionDate: string;
+  saleDate: string;
+  holdingPeriodDays: number;
+  term: 'SHORT' | 'LONG';
+  saleValue: number;
+  costOfAcquisition: number; // post-grandfathering where applicable -- what gain is actually computed against
+  actualCostOfAcquisition: number; // pre-grandfathering purchase cost -- Schedule 112A discloses both
+  fmvUsed?: number; // fair market value as on 31-Jan-2018, scaled to quantity, when grandfathering applied
+  expenses: number;
+  gain: number; // netSaleValue - costOfAcquisition
+  /** True when this lot needed a flag surfaced to the user rather than being
+   * silently accepted -- unsupported asset type, missing FMV for a
+   * grandfathering-eligible lot, same-day buy+sell, or a sell that exceeded
+   * available lot quantity. The UI decides how to render each flag; the
+   * engine never throws on these, it degrades and reports. */
+  flags?: CapitalGainsLotFlag[];
+}
+
+export type CapitalGainsLotFlag =
+  | 'UNSUPPORTED_ASSET_TYPE'      // e.g. DEBT_MF -- different tax regime, not handled here
+  | 'MISSING_FMV_FOR_GRANDFATHERING' // pre-2018-01-31 acquisition, no fmv31Jan2018 and no precomputedGain
+  | 'SAME_DAY_BUY_SELL'            // looks like an intraday trade, not a delivery-based capital gain
+  | 'SELL_EXCEEDS_AVAILABLE_LOTS'; // clamped rather than thrown; data likely incomplete
+
+/** Schedule 112A is scrip-wise: required on the ITR-2 whenever total LTCG
+ * exceeds the exemption. One entry per ISIN, aggregated across its lots. */
+export interface Schedule112AEntry {
+  isin: string;
+  scripName: string;
+  quantitySold: number;
+  saleValue: number;
+  costOfAcquisitionAsPerActual: number;
+  fmvAsOn31Jan2018?: number;
+  costOfAcquisitionForLTCG: number; // grandfathered cost actually used
+  ltcgAmount: number;
+}
+
+export interface CapitalGainsSummary {
+  transactions: BrokerTransaction[];
+  lots: CapitalGainsLot[];
+  schedule112A: Schedule112AEntry[];
+  totalStcg: number;
+  totalLtcg: number;
+  sourceBroker?: string;
+  statementFY?: string;
+  /** True once stcg/ltcg on TaxData have been hand-edited after this summary
+   * was computed, so the rollup no longer reconciles with schedule112A's own
+   * total. ExportService checks this before emitting the filing payload's
+   * Schedule 112A block -- see src/services/ExportService.ts. */
+  manuallyOverridden?: boolean;
 }
 
 export interface TaxRegimeBreakdown {

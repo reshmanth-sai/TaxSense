@@ -1,0 +1,39 @@
+# Agent registry
+
+Live record of every delegated task. A file may appear in only one active allow-list. Concurrency limit: 3 delegated agents at once.
+
+Delegation order: Antigravity Gemini (`agy`, model `gemini-4-hydrogen-xhigh`) first, Claude subagents second, Claude directly last. Claude reviews and integrates everything.
+
+## Gemini liveness gate (2026-12-14)
+
+| Check | Result |
+|---|---|
+| Headless READY prompt (`--mode plan`) | Pass: `SUCCESS`, "READY", 11 s |
+| `agy models` | Pass on retry: `gemini-4-hydrogen-{low,medium,high,xhigh}` |
+| File create, edit and readback in a disposable git repo (`--sandbox --mode accept-edits`) | Pass on xhigh: byte-exact contents verified with `od -c`; no writes outside the probe directory; probe deleted |
+
+**Constraint found:** headless `agy` auto-denies shell commands, and `--dangerously-skip-permissions` is not used. Gemini agents can read and edit files but cannot run tests, so Claude runs every completion-condition command.
+
+**Side effect:** every `agy` session writes `.ijfw/` and `ijfw/` (IJFW hooks) into its working directory. These are ignored in scope checks.
+
+## Isolation
+
+- Agents work in `/Users/sai/TaxSense-wt/<task>`, an rsync of the hardening tree that excludes `.env*`, `.git`, `dist` and `.ijfw`. `node_modules` is a symlink.
+- The read-only audit snapshot is `/Users/sai/TaxSense-wt/audit-snapshot`, verified to contain 0 `.env` files.
+- Agents never receive database or Redis credentials.
+
+## Tasks
+
+| ID | Agent | Mode | Workdir | Allow-list (write) | Status |
+|---|---|---|---|---|---|
+| A1 | Gemini xhigh | plan (read-only) | audit-snapshot | none | accepted (13 findings; F-01, F-05, F-10 verified; F-05 P1→P0) |
+| A2 | Gemini xhigh | plan (read-only) | audit-snapshot | none | accepted (9 findings; B-01, B-02 verified; +B-10 migration splitter) |
+| A3 | Claude subagent `ijfw-security-auditor` (sonnet) | read-only | audit-snapshot | none | accepted (spot-checked S-02, S-03, S-04) |
+| A4 | Claude subagent (sonnet): Capital Gains and export parity | read-only | audit-snapshot | none | accepted (C-01, C-02 verified; C-01 P0→P1) |
+| R1 | Claude subagent `ijfw:architect`: RLS design review | read-only | audit-snapshot | none | accepted (blockers fixed in rev 2: schema CREATE, ownership-transfer order, app-side release gate; option B recommended as a decision) |
+| R2 | Gemini xhigh: RLS design review | plan (read-only) | audit-snapshot | none | attempt 1 failed (headless read_file auto-denied on .sql.draft files, empty output); attempt 2 (plain .sql copies) failed identically — headless agy cannot read files under db/ here; attempt 3: all SQL + repo queries inline in the prompt (no file reads) — SUCCESS (226 s, 0 denials, 7 findings). Accepted, reconciled with R1; R2-07 (repository breakage) adopted as a release gate |
+| R3 | Gemini xhigh: review of draft 004 (login option B) | plan (read-only), SQL inline in prompt | scratch folder (no repo access) | none | accepted 2026-12-15: 6 findings; F-01, F-03, F-04 fixed before first apply; F-05 partly adopted (operator qualification unnecessary: pg_temp is never searched for operators); F-02, F-06 documented |
+
+## Locks (files under active write assignment)
+
+None. Phase 1 makes no delegated writes.

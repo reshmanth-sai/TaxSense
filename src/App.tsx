@@ -9,6 +9,7 @@ const RegimeComparison = lazy(() => import('./components/RegimeComparison'));
 const ExtractionConfirm = lazy(() => import('./components/ExtractionConfirm'));
 const FilingGuide = lazy(() => import('./components/FilingGuide'));
 const DocumentVault = lazy(() => import('./components/DocumentVault'));
+const CapitalGainsUpload = lazy(() => import('./components/CapitalGainsUpload'));
 const AICopilot = lazy(() => import('./components/copilot/AICopilot').then(m => ({ default: m.AICopilot })));
 const HistoryArchive = lazy(() => import('./components/HistoryArchive'));
 // SmartDocumentChecklist, VisualTaxBreakdown, CTCEfficiencyScorecard,
@@ -1370,6 +1371,15 @@ export default function App() {
                               onViewExtractedFields={() => setShowConfirmScreen(true)}
                             />
                           </Suspense>
+
+                          {/* Capital gains sub-panel -- decision 3 in
+                              .ijfw/memory/plan.md: lives inside /vault
+                              rather than as its own wizard step. */}
+                          <div className="max-w-6xl mx-auto">
+                            <Suspense fallback={<div className="h-64 bg-slate-900/10 animate-pulse rounded-3xl" />}>
+                              <CapitalGainsUpload />
+                            </Suspense>
+                          </div>
                         </motion.div>
                       )}
 

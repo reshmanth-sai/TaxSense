@@ -10,9 +10,10 @@ import {
   Building, 
   Coins, 
   Receipt, 
-  ShieldCheck, 
+  ShieldCheck,
   TrendingUp,
-  HelpCircle
+  HelpCircle,
+  LineChart
 } from 'lucide-react';
 
 interface ExtractionConfirmProps {
@@ -595,6 +596,66 @@ export default function ExtractionConfirm({
           Net Taxable Salary = Gross Salary - Standard Deduction. Adjusting the inputs above will immediately update these values.
         </p>
       </div>
+
+      {/* Capital Gains -- Schedule 112A, read-only here. Populated from
+          CapitalGainsUpload's sub-panel in the Document Vault step; this
+          screen never edits it, only surfaces it for a final sanity check
+          before the user moves on. See plan.md Section 5. */}
+      {storeIncomeProfile.capitalGainsSummary && (
+        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-white/[0.06] text-left">
+          <div className="flex items-center gap-2 mb-3">
+            <LineChart className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
+            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 font-mono">
+              Capital Gains &mdash; Schedule 112A ({storeIncomeProfile.capitalGainsSummary.sourceBroker || 'uploaded statement'})
+            </h4>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 mb-3">
+            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/[0.04] rounded-xl p-3">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Short-term (STCG)</span>
+              <div className="text-sm font-black text-slate-900 dark:text-white mt-1 font-mono">{formatINR(storeIncomeProfile.stcg || 0)}</div>
+            </div>
+            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/[0.04] rounded-xl p-3">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Long-term (LTCG)</span>
+              <div className="text-sm font-black text-slate-900 dark:text-white mt-1 font-mono">{formatINR(storeIncomeProfile.ltcg || 0)}</div>
+            </div>
+          </div>
+
+          {storeIncomeProfile.capitalGainsSummary.schedule112A.length > 0 ? (
+            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/[0.06]">
+              <table className="w-full text-[10px] text-left">
+                <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <tr>
+                    <th className="px-3 py-2 font-bold">Scrip</th>
+                    <th className="px-3 py-2 font-bold text-right">Qty</th>
+                    <th className="px-3 py-2 font-bold text-right">Sale Value</th>
+                    <th className="px-3 py-2 font-bold text-right">Cost (Grandfathered)</th>
+                    <th className="px-3 py-2 font-bold text-right">LTCG</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {storeIncomeProfile.capitalGainsSummary.schedule112A.map((entry) => (
+                    <tr key={entry.isin} className="border-t border-slate-200 dark:border-white/[0.04]">
+                      <td className="px-3 py-2 font-semibold text-slate-800 dark:text-slate-200">{entry.scripName}</td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-600 dark:text-slate-400">{entry.quantitySold}</td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-600 dark:text-slate-400">{formatINR(entry.saleValue)}</td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-600 dark:text-slate-400">{formatINR(entry.costOfAcquisitionForLTCG)}</td>
+                      <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">{formatINR(entry.ltcgAmount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              No long-term equity gains to disclose on Schedule 112A from this statement.
+            </p>
+          )}
+          <p className="text-[9px] text-slate-550 dark:text-slate-400 mt-2 leading-normal">
+            Read-only here &mdash; to change it, go back to the Document Vault step and replace or remove the statement.
+          </p>
+        </div>
+      )}
 
       {/* Action Footer */}
       <div className="flex flex-col sm:flex-row items-center justify-end gap-3 border-t border-slate-200 dark:border-white/[0.06] pt-5 mt-6">
