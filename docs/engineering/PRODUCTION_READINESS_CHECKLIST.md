@@ -30,7 +30,8 @@ As of 2026-12-14, end of Phase 1.
 | Item | Status |
 |---|---|
 | Guest work kept at sign-in (F-05) | open |
-| Capital Gains autosave accepted (K11) | open |
+| Capital Gains autosave accepted (K11) | unit (real parser-shaped summaries, losses included; not yet run against Neon) |
+| K11-FU1: large broker statements (about 890 trades, or 430 when the profile is also in `taxProfiles`) exceed the 512 KB workspace cap, so autosave still fails with only a console warning | open (needs a decision) |
 | No lost updates across tabs (B-07) | open |
 | Losses kept and set off (C-02) | open |
 

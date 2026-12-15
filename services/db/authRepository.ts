@@ -211,6 +211,121 @@ function validateBoundedString(value: unknown, maxLen: number, path: string): st
   return value;
 }
 
+type FieldValidator = (value: unknown, path: string) => unknown;
+
+// Signed: losses are negative, and charges can exceed the proceeds of a near-worthless holding.
+const signedAmount: FieldValidator = (value, path) => {
+  if (typeof value !== 'number' || !(Math.abs(value) <= MAX_FINANCIAL_AMOUNT)) {
+    throw new WorkspaceValidationError(`Workspace payload field "${path}" must be a finite number.`);
+  }
+  return value;
+};
+
+const shortText: FieldValidator = (value, path) => validateBoundedString(value, 200, path);
+
+const oneOf = (...allowed: unknown[]): FieldValidator => (value, path) => {
+  if (!allowed.includes(value)) {
+    throw new WorkspaceValidationError(`Workspace payload field "${path}" has an unsupported value.`);
+  }
+  return value;
+};
+
+const optional = (validate: FieldValidator): FieldValidator => (value, path) =>
+  value === undefined ? undefined : validate(value, path);
+
+// shortcut: only MAX_WORKSPACE_JSON_BYTES bounds lists (~890 trades fit, ~430 if also in taxProfiles), store statements separately when larger ones must sync.
+const listOf = (validate: FieldValidator): FieldValidator => (value, path) => {
+  if (!Array.isArray(value)) {
+    throw new WorkspaceValidationError(`Workspace payload field "${path}" must be an array.`);
+  }
+  return value.map((item, idx) => validate(item, `${path}[${idx}]`));
+};
+
+const record = (fields: Record<string, FieldValidator>): FieldValidator => (value, path) => {
+  if (!isPlainObject(value)) {
+    throw new WorkspaceValidationError(`Workspace payload field "${path}" must be an object.`);
+  }
+  for (const key of Object.keys(value)) {
+    if (!Object.hasOwn(fields, key)) {
+      throw new WorkspaceValidationError(`Workspace payload contains unsupported property "${path}.${key}".`);
+    }
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, validate] of Object.entries(fields)) {
+    const validated = validate(value[key], `${path}.${key}`);
+    if (validated !== undefined) out[key] = validated;
+  }
+  return out;
+};
+
+const assetType = oneOf('EQUITY', 'EQUITY_MF', 'DEBT_MF', 'OTHER');
+
+// Mirrors CapitalGainsSummary in src/types.ts.
+const validateCapitalGainsSummary = record({
+  transactions: listOf(
+    record({
+      isin: shortText,
+      scripName: shortText,
+      assetType,
+      buyDate: shortText,
+      buyQty: signedAmount,
+      buyPrice: signedAmount,
+      buyExpenses: optional(signedAmount),
+      sellDate: shortText,
+      sellQty: signedAmount,
+      sellPrice: signedAmount,
+      sellExpenses: optional(signedAmount),
+      fmv31Jan2018: optional(signedAmount),
+      precomputedGain: optional(signedAmount),
+    })
+  ),
+  lots: listOf(
+    record({
+      isin: shortText,
+      scripName: shortText,
+      assetType,
+      quantity: signedAmount,
+      acquisitionDate: shortText,
+      saleDate: shortText,
+      holdingPeriodDays: signedAmount,
+      term: oneOf('SHORT', 'LONG'),
+      saleValue: signedAmount,
+      costOfAcquisition: signedAmount,
+      actualCostOfAcquisition: signedAmount,
+      fmvUsed: optional(signedAmount),
+      expenses: signedAmount,
+      gain: signedAmount,
+      flags: optional(
+        listOf(
+          oneOf(
+            'UNSUPPORTED_ASSET_TYPE',
+            'MISSING_FMV_FOR_GRANDFATHERING',
+            'SAME_DAY_BUY_SELL',
+            'SELL_EXCEEDS_AVAILABLE_LOTS'
+          )
+        )
+      ),
+    })
+  ),
+  schedule112A: listOf(
+    record({
+      isin: shortText,
+      scripName: shortText,
+      quantitySold: signedAmount,
+      saleValue: signedAmount,
+      costOfAcquisitionAsPerActual: signedAmount,
+      fmvAsOn31Jan2018: optional(signedAmount),
+      costOfAcquisitionForLTCG: signedAmount,
+      ltcgAmount: signedAmount,
+    })
+  ),
+  totalStcg: signedAmount,
+  totalLtcg: signedAmount,
+  sourceBroker: optional(shortText),
+  statementFY: optional(shortText),
+  manuallyOverridden: optional(oneOf(true, false)),
+});
+
 function validateIncomeProfile(input: unknown, path: string): Record<string, unknown> {
   if (!isPlainObject(input)) {
     throw new WorkspaceValidationError(`Workspace payload field "${path}" must be an object.`);
@@ -223,6 +338,10 @@ function validateIncomeProfile(input: unknown, path: string): Record<string, unk
     }
     if (key in INCOME_PROFILE_STRING_LIMITS) {
       out[key] = validateBoundedString(val, INCOME_PROFILE_STRING_LIMITS[key], `${path}.${key}`);
+      continue;
+    }
+    if (key === 'capitalGainsSummary') {
+      out[key] = validateCapitalGainsSummary(val, `${path}.${key}`);
       continue;
     }
     throw new WorkspaceValidationError(`Workspace payload contains unsupported property "${path}.${key}".`);

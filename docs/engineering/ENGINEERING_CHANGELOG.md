@@ -1,5 +1,23 @@
 # TaxSense engineering changelog
 
+## Phase 2: K11, cloud autosave accepts Capital Gains (2026-12-15)
+
+**Problem.** The workspace sanitizer rejected `incomeProfile.capitalGainsSummary`, so after a broker statement upload every autosave returned 400 and later edits were not saved.
+
+**Fix.** `services/db/authRepository.ts` validates the summary strictly: known keys only, required fields present, fixed values for asset type, term and flags, text up to 200 characters, finite amounts within ±1e13. One change covers both `incomeProfile` and `taxProfiles[].incomeProfile`. Amounts are signed because net losses are negative, and charges can exceed the proceeds of a near-worthless holding.
+
+**Tests.** `src/services/capitalGainsWorkspace.test.ts`: 22 tests. The first 18 were seen failing before the fix; 4 more came from the review and passed at once. Unit suite 190/190, types clean, build and class check pass.
+
+**Integration suite.** The first run was 73/74: the K1 test "normal path still decides" failed after 1,741 ms. It passed in six reruns (the file three times, the full suite three times, 74/74). The likely cause is one slow Upstash call passing the 1,500 ms limit, but the error was not captured, so this is unconfirmed. Measured first-call latency afterwards: 170 to 305 ms.
+
+**Known limits.**
+- **K11-FU1:** about 890 trades fit in the 512 KB workspace cap, or about 430 when the profile is also stored in `taxProfiles`. Above that, autosave still fails and the user sees nothing.
+- The statement parser accepts impossible dates such as 45 June. The holding period then becomes `NaN`, reaches the server as `null`, and the save is rejected. This belongs in the parser (Phase 3).
+
+| Task | Assigned to | Outcome | Review |
+|---|---|---|---|
+| K11 fix and tests | Claude directly (shared security code) | Done | Gemini xhigh: no validator defects, 4 test gaps adopted |
+
 ## Phase 2: K1 rate limits fail closed on a Redis stall (2026-12-15, not committed)
 
 **Bug.** `@upstash/ratelimit` 2.2.4 resolves a stalled `limit()` after 5 s as `{ success: true, reason: 'timeout' }`, and `services/rateLimit.ts` treated that as "allowed". A Redis stall therefore switched off every fail-closed limit (auth, OIDC nonce, guest bootstrap, AI quotas). Single-use key calls (OIDC nonce GETDEL, guest revocation) had no time limit at all.

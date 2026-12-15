@@ -1,0 +1,103 @@
+import { describe, it, expect } from 'vitest';
+import { sanitizeWorkspacePayload, WorkspaceValidationError } from '../../services/db/authRepository';
+import { buildSchedule112A, lotsFromTransactions, summarize } from '../utils/capitalGains/fifoEngine';
+import type { BrokerTransaction, CapitalGainsSummary } from '../types';
+
+const trade = (over: Partial<BrokerTransaction>): BrokerTransaction => ({
+  isin: 'INE000A01001',
+  scripName: 'SYNTHETIC LTD',
+  assetType: 'EQUITY',
+  buyDate: '2023-06-01',
+  buyQty: 10,
+  buyPrice: 100,
+  sellDate: '2025-07-01',
+  sellQty: 10,
+  sellPrice: 150,
+  ...over,
+});
+
+// Same construction as CapitalGainsUpload.handleConfirm, then the JSON hop to the server.
+function uploadedSummary(transactions: BrokerTransaction[]): CapitalGainsSummary {
+  const lots = lotsFromTransactions(transactions);
+  const { totalStcg, totalLtcg } = summarize(lots);
+  const summary: CapitalGainsSummary = {
+    transactions,
+    lots,
+    schedule112A: buildSchedule112A(lots),
+    totalStcg,
+    totalLtcg,
+    sourceBroker: 'Zerodha (Console Tax P&L)',
+  };
+  return JSON.parse(JSON.stringify(summary));
+}
+
+const summary = uploadedSummary([
+  trade({ buyDate: '2017-01-02', fmv31Jan2018: 120, buyExpenses: 5, sellExpenses: 5 }),
+  trade({ buyDate: '2017-01-02' }), // flagged: missing FMV
+  trade({ buyDate: '2025-05-01', sellPrice: 20 }), // short-term loss
+  trade({ sellPrice: 1, precomputedGain: -50_000 }), // long-term loss stated by the broker
+  trade({ sellPrice: 0.01, sellExpenses: 15 }), // charges exceed proceeds: negative net sale value
+  trade({ assetType: 'DEBT_MF' }),
+]);
+
+const withSummary = (capitalGainsSummary: unknown) => ({
+  incomeProfile: { grossSalary: 2_400_000, capitalGainsSummary },
+});
+
+describe('K11: workspace payload carries capitalGainsSummary', () => {
+  it('round-trips an uploaded summary, losses and flags included, on both income profiles', () => {
+    expect(summary.totalStcg).toBeLessThan(0);
+    expect(summary.totalLtcg).toBeLessThan(0);
+    expect(summary.lots.some((lot) => lot.saleValue < 0)).toBe(true);
+
+    const payload = {
+      ...withSummary(summary),
+      taxProfiles: [
+        {
+          id: 'self',
+          name: 'Synthetic',
+          relation: 'Self',
+          incomeProfile: withSummary(summary).incomeProfile,
+          confirmedDeductions: {},
+          uploadedFiles: [],
+        },
+      ],
+    };
+    expect(sanitizeWorkspacePayload(payload)).toEqual(payload);
+  });
+
+  it('keeps the optional summary fields', () => {
+    const payload = withSummary({ ...summary, statementFY: 'FY 2025-26', manuallyOverridden: true });
+    expect(sanitizeWorkspacePayload(payload)).toEqual(payload);
+  });
+
+  const [tx] = summary.transactions;
+  const [lot] = summary.lots;
+  const [entry] = summary.schedule112A;
+  it.each<[string, string, unknown]>([
+    ['a non-object summary', '', 'summary'],
+    ['an unknown summary key', '.script', { ...summary, script: 'x' }],
+    ['an unknown transaction key', '.transactions[0].script', { ...summary, transactions: [{ ...tx, script: 'x' }] }],
+    ['an inherited property name as a key', '.lots[0].toString', { ...summary, lots: [{ ...lot, toString: 'x' }] }],
+    ['a missing required list', '.lots', { ...summary, lots: undefined }],
+    ['a list that is not an array', '.schedule112A', { ...summary, schedule112A: { 0: entry } }],
+    ['a missing required number', '.schedule112A[0].ltcgAmount', { ...summary, schedule112A: [{ ...entry, ltcgAmount: undefined }] }],
+    ['a null number', '.totalLtcg', { ...summary, totalLtcg: null }],
+    ['a numeric string', '.totalStcg', { ...summary, totalStcg: '100' }],
+    ['a non-finite number', '.totalStcg', { ...summary, totalStcg: Infinity }],
+    ['a loss beyond the amount limit', '.totalStcg', { ...summary, totalStcg: -1e14 }],
+    ['an unknown asset type', '.transactions[0].assetType', { ...summary, transactions: [{ ...tx, assetType: 'CRYPTO' }] }],
+    ['an unknown term', '.lots[0].term', { ...summary, lots: [{ ...lot, term: 'MEDIUM' }] }],
+    ['an unknown flag', '.lots[0].flags[0]', { ...summary, lots: [{ ...lot, flags: ['NOPE'] }] }],
+    ['an oversized string', '.lots[0].scripName', { ...summary, lots: [{ ...lot, scripName: 'A'.repeat(201) }] }],
+    ['a non-boolean override marker', '.manuallyOverridden', { ...summary, manuallyOverridden: 'yes' }],
+    ['NaN', '.totalStcg', { ...summary, totalStcg: NaN }],
+    ['a gain beyond the amount limit', '.totalStcg', { ...summary, totalStcg: 1e14 }],
+    ['null for an optional field', '.sourceBroker', { ...summary, sourceBroker: null }],
+    ['a number where text is expected', '.lots[0].scripName', { ...summary, lots: [{ ...lot, scripName: 123 }] }],
+  ])('rejects %s', (_name, path, bad) => {
+    const save = () => sanitizeWorkspacePayload(withSummary(bad));
+    expect(save).toThrow(WorkspaceValidationError);
+    expect(save).toThrow(`"incomeProfile.capitalGainsSummary${path}"`);
+  });
+});
