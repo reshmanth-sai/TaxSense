@@ -14,6 +14,7 @@ As of 2026-12-14, end of Phase 1.
 |---|---|
 | Rate limits fail closed on a Redis stall (K1) | integration (real network stall and real Upstash; not yet on staging) |
 | K1-FU1: abandoned Redis requests and retries keep running after a timeout (known limitation; can use up an OIDC nonce after a 503) | open (follow-up; decision deferred 2026-12-15) |
+| K1-FU2: a slow first Redis call (over 1.5 s) makes fail-closed limits answer 503. Seen twice in the integration suite on 2026-12-15 | open (needs a decision on `RATE_LIMIT_TIMEOUT_MS`) |
 | No high or critical CVEs (K2) | open |
 | Per-route body limits (K6) | open |
 | Rate limit applied before the database (B-08) | open |
@@ -29,9 +30,10 @@ As of 2026-12-14, end of Phase 1.
 ## Data integrity
 | Item | Status |
 |---|---|
-| Guest work kept at sign-in (F-05) | open |
-| Capital Gains autosave accepted (K11) | unit (real parser-shaped summaries, losses included; not yet run against Neon) |
-| K11-FU1: large broker statements (about 890 trades, or 430 when the profile is also in `taxProfiles`) exceed the 512 KB workspace cap, so autosave still fails with only a console warning | open (needs a decision) |
+| Guest work kept at sign-in (F-05) | unit, integration (Neon dev branch round trip) and local browser run with mocked API and Google sign-in; not tested with real Google sign-in |
+| Failed saves are shown to the user | unit and local browser run |
+| Capital Gains autosave accepted (K11) | unit and integration (round trip on the Neon dev branch) |
+| K11-FU1: large broker statements (about 890 trades, or 430 when the profile is also in `taxProfiles`) exceed the 512 KB workspace cap, so autosave still fails. The user now sees why | open (storage needs a decision) |
 | No lost updates across tabs (B-07) | open |
 | Losses kept and set off (C-02) | open |
 

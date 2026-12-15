@@ -626,7 +626,7 @@ export function sanitizeWorkspacePayload(input: unknown): Record<string, unknown
 
   const bytes = Buffer.byteLength(JSON.stringify(sanitized), 'utf8');
   if (bytes > MAX_WORKSPACE_JSON_BYTES) {
-    throw new WorkspaceValidationError(`Workspace payload exceeds limit (${MAX_WORKSPACE_JSON_BYTES} bytes).`);
+    throw new WorkspaceValidationError(`Workspace payload is too large to save (limit ${MAX_WORKSPACE_JSON_BYTES / 1024} KB). A large broker statement is the usual cause.`);
   }
 
   return sanitized;

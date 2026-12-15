@@ -81,7 +81,7 @@ export interface UploadedFile {
 const isDev = typeof window !== 'undefined' &&
    Boolean(window.location?.search?.includes('demo=true'));
 
-const defaultUploadedFiles: UploadedFile[] = isDev ? [
+export const defaultUploadedFiles: UploadedFile[] = isDev ? [
   {
     id: 'mohit-form16-default',
     name: 'Form_16_Mohit_FY25-26.pdf',
@@ -248,7 +248,7 @@ export interface TaxStoreState {
   startGuestWorkspace: () => void;
 }
 
-const defaultIncomeProfile: IncomeProfile = isDev ? {
+export const defaultIncomeProfile: IncomeProfile = isDev ? {
   grossSalary: 850000,
   tdsDeducted: 15000,
   basicSalary: 340000,
@@ -276,7 +276,7 @@ const defaultIncomeProfile: IncomeProfile = isDev ? {
   ltcg: 0,
 };
 
-const defaultConfirmedDeductions: ConfirmedDeductions = {
+export const defaultConfirmedDeductions: ConfirmedDeductions = {
   '80C': 0,
   '80D': 0,
   'HRA exemption': 0,
@@ -297,7 +297,7 @@ const defaultConfirmedDeductions: ConfirmedDeductions = {
   hraExemption: 0,
 };
 
-const defaultChatHistory: ChatMessageItem[] = [
+export const defaultChatHistory: ChatMessageItem[] = [
   {
     role: 'assistant',
     content: `Namaste! Welcome to **TaxSense: The ITR Filing Copilot**. 🇮🇳 
@@ -316,7 +316,7 @@ I have preloaded a typical salaried profile to start. How can I help you save ta
   }
 ];
 
-const demoTaxProfiles: TaxProfile[] = [
+export const demoTaxProfiles: TaxProfile[] = [
   {
     id: 'self',
     name: 'Mohit Kumar',
@@ -381,7 +381,7 @@ const demoTaxProfiles: TaxProfile[] = [
 // no pre-filled family members. The richer cast above only appears locally
 // or when explicitly requested via ?demo=true, so a real visitor never opens
 // a "temporary, private" session and finds someone else's data in it.
-const emptyTaxProfiles: TaxProfile[] = [
+export const emptyTaxProfiles: TaxProfile[] = [
   {
     id: 'self',
     name: '',
@@ -777,6 +777,8 @@ export const useTaxStore = create<TaxStoreState>()(
         uploadedFiles: state.uploadedFiles,
         ingestionState: state.ingestionState,
         chatHistory: state.chatHistory,
+        taxProfiles: state.taxProfiles,
+        activeProfileId: state.activeProfileId,
       }),
     }
   )

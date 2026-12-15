@@ -1,9 +1,24 @@
 import { SessionService, type CloudWorkspaceResponse } from './SessionService';
-import type { UserProfile } from '../store/useTaxStore';
+import {
+  defaultChatHistory,
+  defaultConfirmedDeductions,
+  defaultIncomeProfile,
+  defaultUploadedFiles,
+  demoTaxProfiles,
+  emptyTaxProfiles,
+  type ConfirmedDeductions,
+  type IncomeProfile,
+  type UserProfile,
+} from '../store/useTaxStore';
 
-export type CloudSyncStatus = 'idle' | 'loading' | 'ready' | 'error';
+export type CloudSyncStatus = 'idle' | 'loading' | 'ready' | 'conflict' | 'error';
 
 export interface CloudWorkspaceSyncCallbacks {
+  getLocalState: () => CloudWorkspaceSnapshot & {
+    authMode: 'GUEST' | 'GOOGLE' | null;
+    user: UserProfile | null;
+  };
+  onConflict: (cloud: CloudWorkspaceResponse) => void;
   hydrateCloudWorkspace: (workspace: Record<string, any> | null, user: UserProfile) => void;
   setUser: (user: UserProfile | null) => void;
   setAuthMode: (mode: 'GUEST' | 'GOOGLE' | null) => void;
@@ -13,8 +28,8 @@ export interface CloudWorkspaceSyncCallbacks {
 }
 
 export interface CloudWorkspaceSnapshot {
-  incomeProfile: Record<string, any>;
-  confirmedDeductions: Record<string, any>;
+  incomeProfile: IncomeProfile;
+  confirmedDeductions: ConfirmedDeductions;
   chatHistory: any[];
   formType: 'ITR-1' | 'ITR-2';
   multiHouse: boolean;
@@ -28,7 +43,7 @@ export interface CloudWorkspaceSnapshot {
 /**
  * Autosave may ONLY run after an authenticated Google session's cloud state
  * has been retrieved and hydrated (`cloudSyncStatus === 'ready'`). Never
- * permit autosave while `'idle'`, `'loading'`, or `'error'` — otherwise local
+ * permit autosave while `'idle'`, `'loading'`, `'conflict'` or `'error'` — otherwise local
  * defaults would overwrite existing Neon cloud tax data.
  */
 export function canScheduleCloudAutosave(
@@ -38,45 +53,136 @@ export function canScheduleCloudAutosave(
   return authMode === 'GOOGLE' && cloudSyncStatus === 'ready';
 }
 
+export function workspaceSnapshot(state: CloudWorkspaceSnapshot): CloudWorkspaceSnapshot {
+  return {
+    incomeProfile: state.incomeProfile,
+    confirmedDeductions: state.confirmedDeductions,
+    chatHistory: state.chatHistory,
+    formType: state.formType,
+    multiHouse: state.multiHouse,
+    foreignAssets: state.foreignAssets,
+    filingHistory: state.filingHistory,
+    uploadedFiles: state.uploadedFiles,
+    taxProfiles: state.taxProfiles,
+    activeProfileId: state.activeProfileId,
+  };
+}
+
+// Key order is not preserved by jsonb, and undefined values do not survive JSON.
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1)))
+      : v
+  );
+}
+
+const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
+
+/** True when the workspace holds anything beyond the app's own defaults or demo data. */
+export function hasWork(workspace: Record<string, any> | null): boolean {
+  if (!workspace) return false;
+  const { incomeProfile, confirmedDeductions, chatHistory, filingHistory, uploadedFiles, taxProfiles } = workspace;
+  const isDefaultProfile = (profile: unknown) =>
+    [...emptyTaxProfiles, ...demoTaxProfiles].some((known) => same(profile, known));
+  return (
+    workspace.formType === 'ITR-2' ||
+    Boolean(workspace.multiHouse || workspace.foreignAssets) ||
+    !same({ ...defaultIncomeProfile, ...incomeProfile }, defaultIncomeProfile) ||
+    !same({ ...defaultConfirmedDeductions, ...confirmedDeductions }, defaultConfirmedDeductions) ||
+    Boolean(chatHistory?.length && !same(chatHistory, defaultChatHistory)) ||
+    Boolean(filingHistory?.length) ||
+    Boolean(uploadedFiles?.length && !same(uploadedFiles, defaultUploadedFiles)) ||
+    Boolean(taxProfiles?.some((profile: unknown) => !isDefaultProfile(profile)))
+  );
+}
+
+export type SignInDecision = 'load' | 'carry-over' | 'ask' | 'already-saved';
+
+export function decideSignInWorkspace(
+  local: CloudWorkspaceSnapshot,
+  cloud: Record<string, any> | null
+): SignInDecision {
+  if (!hasWork(local)) return 'load';
+  if (!hasWork(cloud)) return 'carry-over';
+  return same(local, cloud) ? 'already-saved' : 'ask';
+}
+
+export type CloudSyncOutcome = 'loaded' | 'saved' | 'conflict' | 'error' | 'superseded';
+
 /**
- * Retrieves and hydrates an authenticated user's cloud workspace safely.
- * On retrieval failure, preserves `'error'` sync state (`cloudSyncStatus === 'error'`)
- * with `cloudWorkspaceLoaded === false` equivalent so debounced autosave stays paused.
+ * Joins the on-screen workspace with the signed-in user's cloud workspace.
+ * The guest copy is deleted (by setAuthMode('GOOGLE') / hydrateCloudWorkspace) only
+ * after the server has confirmed a save, or after the user chose 'account'.
+ * `choice` is the user's answer to an earlier 'conflict' outcome.
  */
 export async function syncAuthenticatedCloudWorkspace(
   user: UserProfile,
   assessmentYear: string,
-  callbacks: CloudWorkspaceSyncCallbacks
-): Promise<boolean> {
+  callbacks: CloudWorkspaceSyncCallbacks,
+  choice?: 'local' | 'account'
+): Promise<CloudSyncOutcome> {
   const stillActive = () => (callbacks.isActive ? callbacks.isActive() : true);
-  if (!stillActive()) return false;
+  const localWork = () => workspaceSnapshot(callbacks.getLocalState());
+  if (!stillActive()) return 'superseded';
 
-  callbacks.setUser(user);
-  callbacks.setAuthMode('GOOGLE');
   callbacks.setCloudSyncStatus('loading');
   callbacks.setCloudSyncError(null);
 
-  try {
-    const workspaceRes: CloudWorkspaceResponse = await SessionService.fetchCloudWorkspace(
-      assessmentYear
-    );
-    if (!stillActive()) return false;
+  const before = callbacks.getLocalState();
+  if (before.authMode === 'GOOGLE' && before.user && before.user.uid !== user.uid) {
+    // Another account's data is on screen: never carry it into this one.
+    callbacks.hydrateCloudWorkspace(null, user);
+  } else {
+    callbacks.setUser(user);
+    // Staying in GUEST mode is what keeps the guest copy in session storage.
+    if (before.authMode !== 'GOOGLE') callbacks.setAuthMode(hasWork(localWork()) ? 'GUEST' : 'GOOGLE');
+  }
 
-    // Hydrate retrieved cloud workspace BEFORE transitioning to 'ready'
-    callbacks.hydrateCloudWorkspace(workspaceRes.workspace, user);
+  const finish = (outcome: 'loaded' | 'saved') => {
     callbacks.setCloudSyncStatus('ready');
-    callbacks.setCloudSyncError(null);
-    return true;
+    return outcome;
+  };
+
+  try {
+    if (choice !== 'local') {
+      const cloud = await SessionService.fetchCloudWorkspace(assessmentYear);
+      if (!stillActive()) return 'superseded';
+
+      const decision = choice === 'account' ? 'load' : decideSignInWorkspace(localWork(), cloud.workspace);
+      if (decision === 'load') {
+        callbacks.hydrateCloudWorkspace(cloud.workspace, user);
+        return finish('loaded');
+      }
+      if (decision === 'ask') {
+        callbacks.onConflict(cloud);
+        callbacks.setCloudSyncStatus('conflict');
+        return 'conflict';
+      }
+      if (decision === 'already-saved') {
+        callbacks.setAuthMode('GOOGLE');
+        return finish('saved');
+      }
+    }
+
+    let sent: CloudWorkspaceSnapshot;
+    do {
+      sent = localWork();
+      await SessionService.saveCloudWorkspace(sent, assessmentYear);
+      if (!stillActive()) return 'superseded';
+    } while (!same(sent, localWork())); // edited during the save: confirm that too before deleting the copy
+    callbacks.setAuthMode('GOOGLE');
+    return finish('saved');
   } catch (err: any) {
-    if (!stillActive()) return false;
-    const message =
+    if (!stillActive()) return 'superseded';
+    const reason =
       err?.message ||
       'Unable to load your saved cloud workspace. Auto-save is paused to protect your records.';
-    callbacks.setUser(user);
-    callbacks.setAuthMode('GOOGLE');
     callbacks.setCloudSyncStatus('error');
-    callbacks.setCloudSyncError(message);
-    return false;
+    callbacks.setCloudSyncError(
+      hasWork(localWork()) ? `Your work from this session is not saved to your account yet. ${reason}` : reason
+    );
+    return 'error';
   }
 }
 
@@ -91,12 +197,16 @@ export function createDebouncedCloudAutosaveController(options: {
   getCloudSyncStatus: () => CloudSyncStatus;
   getPayload: () => CloudWorkspaceSnapshot;
   onSaveError?: (message: string) => void;
+  onSaveSuccess?: () => void;
 }) {
   const delayMs = options.delayMs ?? 1000;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  let latestSave = 0;
+  let inFlight: Promise<void> = Promise.resolve();
 
   const cancel = () => {
+    latestSave++; // a save still in flight no longer describes what is on screen
     if (timer !== null) {
       clearTimeout(timer);
       timer = null;
@@ -110,18 +220,21 @@ export function createDebouncedCloudAutosaveController(options: {
       return;
     }
 
-    timer = setTimeout(async () => {
+    timer = setTimeout(() => {
       timer = null;
-      if (disposed) return;
-      if (!canScheduleCloudAutosave(options.getAuthMode(), options.getCloudSyncStatus())) {
-        return;
-      }
-
-      try {
-        await SessionService.saveCloudWorkspace(options.getPayload(), options.assessmentYear);
-      } catch (err: any) {
-        options.onSaveError?.(err?.message || 'Cloud workspace auto-save deferred.');
-      }
+      const save = latestSave;
+      const previous = inFlight;
+      inFlight = (async () => {
+        await previous; // one save at a time, so an older one can never land last
+        if (disposed || save !== latestSave) return;
+        if (!canScheduleCloudAutosave(options.getAuthMode(), options.getCloudSyncStatus())) return;
+        try {
+          await SessionService.saveCloudWorkspace(options.getPayload(), options.assessmentYear);
+          if (save === latestSave) options.onSaveSuccess?.();
+        } catch (err: any) {
+          if (save === latestSave) options.onSaveError?.(err?.message || 'Cloud workspace auto-save deferred.');
+        }
+      })();
     }, delayMs);
   };
 

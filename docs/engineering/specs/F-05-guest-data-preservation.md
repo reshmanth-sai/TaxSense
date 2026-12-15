@@ -1,10 +1,21 @@
 # F-05: keep guest work at Google sign-in
 
-Status: specification, not implemented (Phase 2). Approved direction (2026-12-15): when the account has nothing saved, carry the guest's work into the account.
+Status: implemented 2026-12-15 (Phase 2); see [As built](#as-built-2026-12-15) for differences. Approved direction (2026-12-15): when the account has nothing saved, carry the guest's work into the account.
 
 **Hard rule: the guest copy is deleted only after the server confirms it has saved the work.** The single exception is the user explicitly choosing to discard it (case D).
 
-## Today's behaviour (the bug)
+## As built (2026-12-15)
+
+- The status during sign-in is the existing `'loading'`, not a new `'signing-in'`: it already blocks autosave. A new `'conflict'` status covers case C.
+- `formType` ITR-2, `multiHouse` and `foreignAssets` also count as meaningful work.
+- Retry repeats the whole sync (load, decide, save) with what is on screen, so edits made after a failure are included. An edit made during the save is saved too before the guest copy is deleted.
+- The guest copy now includes family profiles; before, a reload lost them.
+- A signed-in user with unsaved work is not expired by the guest inactivity timers.
+- If the server is unreachable or the session has ended at page load, unsaved work is kept as guest work instead of being cleared. The 15-minute inactivity limit then applies.
+- If a different Google account signs in while one account's data is on screen, that data is cleared, never carried over.
+- A failed autosave shows "Your latest changes are not saved" with the reason and a Retry or Sign in again button.
+
+## Behaviour before the fix (the bug)
 
 Code locations are as of `feat/prod-hardening` before Phase 2.
 

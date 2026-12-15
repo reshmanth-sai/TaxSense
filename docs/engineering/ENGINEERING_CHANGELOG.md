@@ -1,5 +1,24 @@
 # TaxSense engineering changelog
 
+## Phase 2: F-05, guest work is kept at sign-in (2026-12-15)
+
+**Problem.** Signing in with Google deleted the guest's work before the account was even loaded, then autosave wrote empty defaults to the account. Failed saves were only logged to the console.
+
+**Fix.** The guest copy is deleted only after the server confirms the save, or after the user confirms discarding it. An empty account receives the guest's work; an account with different data opens a dialog to choose. Failed saves show a banner. Differences from the spec are listed in `specs/F-05-guest-data-preservation.md`.
+
+**Also fixed on the way.**
+- Autosave never ran under `npm run dev`: React StrictMode's double mount disposed its controller for good. Production was not affected.
+- Two autosaves could run at once, so an older one could land last. They now run one at a time.
+- A slow session check at startup could undo a newer sign-in.
+
+**Tests.** 29 new unit tests in `src/services/guestCarryOver.test.ts` (unit suite 219/219). Neon dev branch round trip in `tests/integration/workspace.test.ts` (integration 75/75; an earlier run had one K1-FU2 failure). Six flows driven in a real browser with a mocked API and a fake Google sign-in: carry over, failed save with reload while offline, both conflict choices, failed and expired autosave, slow startup. That script is not in the repo; the permanent E2E suite is Phase 8.
+
+**Known limits.** Saves from two tabs or devices are still last-write-wins (B-07). Logging out discards unsaved changes without a warning.
+
+| Task | Assigned to | Outcome | Review |
+|---|---|---|---|
+| F-05 fix, tests and browser run | Claude directly (shared store and sync code) | Done | Gemini xhigh F05-R: 9 findings, 1 to 6 fixed |
+
 ## Phase 2: K11, cloud autosave accepts Capital Gains (2026-12-15)
 
 **Problem.** The workspace sanitizer rejected `incomeProfile.capitalGainsSummary`, so after a broker statement upload every autosave returned 400 and later edits were not saved.
@@ -8,10 +27,10 @@
 
 **Tests.** `src/services/capitalGainsWorkspace.test.ts`: 22 tests. The first 18 were seen failing before the fix; 4 more came from the review and passed at once. Unit suite 190/190, types clean, build and class check pass.
 
-**Integration suite.** The first run was 73/74: the K1 test "normal path still decides" failed after 1,741 ms. It passed in six reruns (the file three times, the full suite three times, 74/74). The likely cause is one slow Upstash call passing the 1,500 ms limit, but the error was not captured, so this is unconfirmed. Measured first-call latency afterwards: 170 to 305 ms.
+**Integration suite.** The first run was 73/74: the K1 test "normal path still decides" failed after 1,741 ms. It passed in six reruns (the file three times, the full suite three times, 74/74). The cause was confirmed later the same day, during F-05: the first Upstash call took longer than 1,500 ms and K1 answered 503 (K1-FU2). Measured first-call latency afterwards: 170 to 305 ms.
 
 **Known limits.**
-- **K11-FU1:** about 890 trades fit in the 512 KB workspace cap, or about 430 when the profile is also stored in `taxProfiles`. Above that, autosave still fails and the user sees nothing.
+- **K11-FU1:** about 890 trades fit in the 512 KB workspace cap, or about 430 when the profile is also stored in `taxProfiles`. Above that, autosave still fails. F-05 made the failure visible.
 - The statement parser accepts impossible dates such as 45 June. The holding period then becomes `NaN`, reaches the server as `null`, and the save is rejected. This belongs in the parser (Phase 3).
 
 | Task | Assigned to | Outcome | Review |

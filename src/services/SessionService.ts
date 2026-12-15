@@ -15,6 +15,23 @@ export interface CloudWorkspaceResponse {
   updatedAt: string | null;
 }
 
+export const SESSION_EXPIRED_MESSAGE = 'Your sign-in has expired. Sign in again to save your work.';
+
+async function workspaceFetch(assessmentYear: string, init: RequestInit, fallback: string): Promise<CloudWorkspaceResponse> {
+  const res = await apiFetch(`/api/workspace?ay=${encodeURIComponent(assessmentYear)}`, {
+    ...init,
+    signal: AbortSignal.timeout(30_000),
+  }).catch(() => {
+    throw new Error('Could not reach the server. Check your connection and try again.');
+  });
+  if (res.status === 401) throw new Error(SESSION_EXPIRED_MESSAGE);
+  if (!res.ok) {
+    const errBody = await res.json().catch(() => ({}));
+    throw new Error(errBody.error || `${fallback} (${res.status})`);
+  }
+  return res.json();
+}
+
 export class SessionService {
   static async fetchSession(): Promise<ServerSessionState> {
     const res = await apiFetch('/api/session', { method: 'GET' });
@@ -73,30 +90,22 @@ export class SessionService {
   }
 
   static async fetchCloudWorkspace(assessmentYear = '2026-27'): Promise<CloudWorkspaceResponse> {
-    const res = await apiFetch(`/api/workspace?ay=${encodeURIComponent(assessmentYear)}`, {
-      method: 'GET',
-    });
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.error || `Failed to load cloud workspace (${res.status})`);
-    }
-    return res.json();
+    return workspaceFetch(assessmentYear, { method: 'GET' }, 'Failed to load cloud workspace');
   }
 
   static async saveCloudWorkspace(
     workspace: Record<string, any>,
     assessmentYear = '2026-27'
   ): Promise<CloudWorkspaceResponse> {
-    const res = await apiFetch(`/api/workspace?ay=${encodeURIComponent(assessmentYear)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ assessmentYear, workspace }),
-    });
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.error || `Failed to save cloud workspace (${res.status})`);
-    }
-    return res.json();
+    return workspaceFetch(
+      assessmentYear,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assessmentYear, workspace }),
+      },
+      'Failed to save cloud workspace'
+    );
   }
 
   static async deleteCloudWorkspace(assessmentYear = '2026-27'): Promise<void> {

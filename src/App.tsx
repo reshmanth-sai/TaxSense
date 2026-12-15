@@ -54,12 +54,15 @@ import LandingPage from './components/LandingPage';
 const WorkspaceSelection = lazy(() => import('./components/WorkspaceSelection'));
 const Sidebar = lazy(() => import('./components/sidebar/Sidebar').then(m => ({ default: m.Sidebar })));
 import { GoogleAuthService } from './services/GoogleAuthService';
-import { SessionService } from './services/SessionService';
+import { SESSION_EXPIRED_MESSAGE, SessionService, type CloudWorkspaceResponse } from './services/SessionService';
 import {
   type CloudSyncStatus,
   createDebouncedCloudAutosaveController,
+  hasWork,
   syncAuthenticatedCloudWorkspace,
+  workspaceSnapshot,
 } from './services/CloudWorkspaceSync';
+import { SignInConflictDialog } from './components/SignInConflictDialog';
 const AuditPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.AuditPanel })));
 const RecommendationsPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.RecommendationsPanel })));
 const FilingWorkspacePanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.FilingWorkspacePanel })));
@@ -305,15 +308,18 @@ export default function App() {
 
   // Clear guest working session after 30 minutes of inactivity.
   // Authenticated Google sessions persist server-side until explicit logout.
-  useSessionTimeout(30 * 60 * 1000, authMode === 'GUEST');
+  // A signed-in user still in GUEST mode has work waiting to be saved: never expire it.
+  useSessionTimeout(30 * 60 * 1000, authMode === 'GUEST' && !user);
   const hydrateCloudWorkspace = useTaxStore((state) => state.hydrateCloudWorkspace);
   const startGuestWorkspace = useTaxStore((state) => state.startGuestWorkspace);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('idle');
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [autosaveError, setAutosaveError] = useState<string | null>(null);
+  const [cloudConflict, setCloudConflict] = useState<CloudWorkspaceResponse | null>(null);
+  const [isConflictDialogOpen, setIsConflictDialogOpen] = useState(false);
+  const syncRunRef = useRef(0);
   const cloudSyncStatusRef = useRef<CloudSyncStatus>('idle');
-  const authModeRef = useRef<'GUEST' | 'GOOGLE' | null>(authMode);
-  authModeRef.current = authMode;
 
   const updateCloudSyncStatus = useCallback((next: CloudSyncStatus) => {
     cloudSyncStatusRef.current = next;
@@ -507,21 +513,41 @@ export default function App() {
     setShowStickyContinue(false);
   }, [activeStep]);
 
+  const runCloudSync = useCallback(async (account: UserProfile, choice?: 'local' | 'account') => {
+    const run = ++syncRunRef.current;
+    setAutosaveError(null);
+    setIsConflictDialogOpen(false);
+    const outcome = await syncAuthenticatedCloudWorkspace(account, TAX_CONFIG.assessmentYear, {
+      getLocalState: useTaxStore.getState,
+      hydrateCloudWorkspace,
+      setUser,
+      setAuthMode,
+      setCloudSyncStatus: updateCloudSyncStatus,
+      setCloudSyncError,
+      onConflict: (cloud) => {
+        setCloudConflict(cloud);
+        setIsConflictDialogOpen(true);
+      },
+      isActive: () => run === syncRunRef.current,
+    }, choice);
+    if (outcome === 'saved') {
+      showToast(`Your work from this session is now saved to ${account.email}.`, 'success');
+    }
+    return outcome;
+  }, [hydrateCloudWorkspace, setUser, setAuthMode, updateCloudSyncStatus]);
+
   const handleGoogleCredential = useCallback(async (credential: string) => {
     setIsAuthenticating(true);
     setGoogleGsiState('loading');
+    // The session cookie may switch accounts below, so autosave must not run meanwhile.
+    const wasReady = cloudSyncStatusRef.current === 'ready';
+    if (wasReady) updateCloudSyncStatus('loading');
     try {
       const sessionState = await SessionService.authenticateWithGoogle(credential);
       if (!sessionState.user) {
         throw new Error('Verified Google user profile missing from server response.');
       }
-      await syncAuthenticatedCloudWorkspace(sessionState.user, TAX_CONFIG.assessmentYear, {
-        hydrateCloudWorkspace,
-        setUser,
-        setAuthMode,
-        setCloudSyncStatus: updateCloudSyncStatus,
-        setCloudSyncError,
-      });
+      await runCloudSync(sessionState.user);
       setGoogleGsiState('success');
 
       const redirectPath = new URLSearchParams(window.location.search).get('redirect');
@@ -529,6 +555,7 @@ export default function App() {
       navigateToStep(redirectStep);
     } catch (err: any) {
       console.error('[GIS] Server credential verification failed:', err?.message || err);
+      if (wasReady) updateCloudSyncStatus('ready');
       setGoogleGsiState('ready');
       const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
       if (clientId) {
@@ -538,39 +565,29 @@ export default function App() {
     } finally {
       setIsAuthenticating(false);
     }
-  }, [hydrateCloudWorkspace, navigateToStep, setAuthMode, setUser, updateCloudSyncStatus]);
+  }, [navigateToStep, runCloudSync, updateCloudSyncStatus]);
 
   const retryCloudWorkspaceSync = useCallback(async () => {
-    if (authModeRef.current !== 'GOOGLE' || !user) return;
-    const synced = await syncAuthenticatedCloudWorkspace(user, TAX_CONFIG.assessmentYear, {
-      hydrateCloudWorkspace,
-      setUser,
-      setAuthMode,
-      setCloudSyncStatus: updateCloudSyncStatus,
-      setCloudSyncError,
-    });
-    if (synced) {
+    if (!user) return;
+    const outcome = await runCloudSync(user);
+    if (outcome === 'loaded') {
       showToast('Cloud tax workspace restored.', 'success');
-    } else {
-      showToast('Unable to reach cloud workspace. Auto-save stays paused.', 'error');
+    } else if (outcome === 'error') {
+      showToast('Still not synced. Auto-save stays paused.', 'error');
     }
-  }, [user, hydrateCloudWorkspace, setUser, setAuthMode, updateCloudSyncStatus]);
+  }, [user, runCloudSync]);
 
   // Verify server-side session cookie on app bootstrap (authoritative identity source)
   useEffect(() => {
     let active = true;
+    const run = syncRunRef.current;
+    // A sign-in, sign-out or guest start that happened meanwhile wins over this check.
+    const superseded = () => !active || run !== syncRunRef.current;
     SessionService.fetchSession()
       .then(async (sessionState) => {
-        if (!active) return;
+        if (superseded()) return;
         if (sessionState.authenticated && sessionState.authMode === 'GOOGLE' && sessionState.user) {
-          await syncAuthenticatedCloudWorkspace(sessionState.user, TAX_CONFIG.assessmentYear, {
-            hydrateCloudWorkspace,
-            setUser,
-            setAuthMode,
-            setCloudSyncStatus: updateCloudSyncStatus,
-            setCloudSyncError,
-            isActive: () => active,
-          });
+          await runCloudSync(sessionState.user);
         } else if (sessionState.authMode === 'GUEST') {
           updateCloudSyncStatus('idle');
           setCloudSyncError(null);
@@ -578,14 +595,22 @@ export default function App() {
         } else {
           updateCloudSyncStatus('idle');
           setCloudSyncError(null);
-          clearSession();
+          if (hasWork(workspaceSnapshot(useTaxStore.getState()))) {
+            // The session ended with work unsaved: keep it as guest work. Inactivity expiry still applies.
+            await SessionService.startGuestSession().catch(() => {});
+            if (!superseded()) setAuthMode('GUEST');
+          } else {
+            clearSession();
+          }
         }
       })
       .catch(() => {
-        if (!active) return;
+        if (superseded()) return;
         updateCloudSyncStatus('idle');
         setCloudSyncError(null);
-        clearSession();
+        // Server unreachable: that must not delete unsaved work.
+        if (hasWork(workspaceSnapshot(useTaxStore.getState()))) setAuthMode('GUEST');
+        else clearSession();
       })
       .finally(() => {
         if (active) setSessionChecked(true);
@@ -593,51 +618,30 @@ export default function App() {
 
     return () => {
       active = false;
+      syncRunRef.current++;
     };
   }, []);
-
-  const latestWorkspacePayloadRef = useRef({
-    incomeProfile,
-    confirmedDeductions,
-    chatHistory,
-    formType,
-    multiHouse,
-    foreignAssets,
-    filingHistory,
-    uploadedFiles,
-    taxProfiles,
-    activeProfileId,
-  });
-  latestWorkspacePayloadRef.current = {
-    incomeProfile,
-    confirmedDeductions,
-    chatHistory,
-    formType,
-    multiHouse,
-    foreignAssets,
-    filingHistory,
-    uploadedFiles,
-    taxProfiles,
-    activeProfileId,
-  };
 
   const autosaveControllerRef = useRef<ReturnType<typeof createDebouncedCloudAutosaveController> | null>(null);
   if (!autosaveControllerRef.current) {
     autosaveControllerRef.current = createDebouncedCloudAutosaveController({
       delayMs: 1000,
       assessmentYear: TAX_CONFIG.assessmentYear,
-      getAuthMode: () => authModeRef.current,
+      getAuthMode: () => useTaxStore.getState().authMode,
       getCloudSyncStatus: () => cloudSyncStatusRef.current,
-      getPayload: () => latestWorkspacePayloadRef.current,
+      getPayload: () => workspaceSnapshot(useTaxStore.getState()),
       onSaveError: (msg) => {
         console.warn('Cloud workspace auto-save deferred:', msg);
+        setAutosaveError(msg);
       },
+      onSaveSuccess: () => setAutosaveError(null),
     });
   }
 
   useEffect(() => {
     return () => {
-      autosaveControllerRef.current?.dispose();
+      // Not dispose(): StrictMode re-runs effects on the same ref, which would kill autosave for good.
+      autosaveControllerRef.current?.cancel();
     };
   }, []);
 
@@ -703,9 +707,11 @@ export default function App() {
     };
   }, [handleGoogleCredential]);
 
+  const signInExpired = [cloudSyncError, autosaveError].some((msg) => msg?.includes(SESSION_EXPIRED_MESSAGE));
+
   // Trigger GIS prompt from secondary Sign-In surfaces (Sidebar / mobile header)
   const handleGoogleSignIn = async () => {
-    if (googleGsiState === 'loading' || googleGsiState === 'success') {
+    if (googleGsiState === 'loading' || (googleGsiState === 'success' && authMode === 'GOOGLE' && !signInExpired)) {
       return;
     }
 
@@ -716,6 +722,11 @@ export default function App() {
     }
 
     try {
+      if (googleGsiState === 'success') {
+        // The earlier sign-in used up its single-use nonce.
+        await GoogleAuthService.refreshChallenge(clientId);
+        setGoogleGsiState('ready');
+      }
       await GoogleAuthService.promptSignIn(clientId);
     } catch (err: any) {
       if (err?.message === 'USE_SIGNIN_SCREEN') {
@@ -749,6 +760,7 @@ export default function App() {
       const maxInactiveMs = 15 * 60 * 1000;
 
       const checkExpiry = () => {
+        if (useTaxStore.getState().user) return; // signed in, with work waiting to be saved
         try {
           const lastActiveStr = sessionStorage.getItem('taxsense_last_active') || localStorage.getItem('taxsense_last_active');
           if (lastActiveStr) {
@@ -1069,6 +1081,7 @@ export default function App() {
               setIsAuthenticating(true);
               try {
                 await SessionService.startGuestSession();
+                syncRunRef.current++;
                 startGuestWorkspace();
                 const redirectPath = new URLSearchParams(window.location.search).get('redirect');
                 const redirectStep = redirectPath ? stepForPath(redirectPath)?.activeStep ?? 11 : 11;
@@ -1106,6 +1119,9 @@ export default function App() {
                 onGoogleSignIn={handleGoogleSignIn}
                 onLogout={async () => {
                   autosaveControllerRef.current?.cancel();
+                  syncRunRef.current++;
+                  setAutosaveError(null);
+                  setIsConflictDialogOpen(false);
                   updateCloudSyncStatus('idle');
                   setCloudSyncError(null);
                   await SessionService.logoutSession().catch(() => {});
@@ -1267,7 +1283,7 @@ export default function App() {
                 >
                   <main className={`flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 md:p-8 pb-28 md:pb-28 space-y-8 ${isPrivacyBlurred ? 'privacy-blur-active' : ''}`}>
 
-                    {authMode === 'GOOGLE' && (cloudSyncStatus === 'error' || cloudSyncStatus === 'loading') && (
+                    {(cloudSyncStatus === 'error' || cloudSyncStatus === 'loading' || cloudSyncStatus === 'conflict' || autosaveError) && (
                       <div
                         role="alert"
                         className="rounded-2xl border border-amber-500/30 bg-amber-500/10 backdrop-blur-md px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-slate-900 dark:text-slate-100"
@@ -1277,27 +1293,57 @@ export default function App() {
                           <div className="space-y-0.5 text-sm">
                             <p className="font-semibold">
                               {cloudSyncStatus === 'loading'
-                                ? 'Restoring your cloud workspace...'
-                                : 'Cloud workspace sync paused'}
+                                ? 'Syncing with your account...'
+                                : cloudSyncStatus === 'conflict'
+                                  ? "This session's work is not saved"
+                                  : cloudSyncStatus === 'error'
+                                    ? 'Not synced with your account'
+                                    : 'Your latest changes are not saved'}
                             </p>
                             <p className="text-xs text-slate-600 dark:text-slate-300">
                               {cloudSyncStatus === 'loading'
-                                ? 'Fetching your saved Neon tax records before enabling auto-save.'
-                                : cloudSyncError ||
-                                  'Unable to retrieve your saved cloud tax records. Auto-save is paused so existing cloud data stays protected.'}
+                                ? 'Auto-save starts once this finishes.'
+                                : cloudSyncStatus === 'conflict'
+                                  ? 'Your account already has different tax data. Choose which to keep.'
+                                  : cloudSyncError || autosaveError}
                             </p>
                           </div>
                         </div>
                         <button
                           type="button"
                           disabled={cloudSyncStatus === 'loading'}
-                          onClick={retryCloudWorkspaceSync}
+                          onClick={() => {
+                            if (cloudSyncStatus === 'conflict') setIsConflictDialogOpen(true);
+                            else if (signInExpired) handleGoogleSignIn();
+                            else if (cloudSyncStatus === 'error') retryCloudWorkspaceSync();
+                            else autosaveControllerRef.current?.schedule();
+                          }}
                           className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold border border-slate-700/80 transition-colors cursor-pointer shrink-0"
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncStatus === 'loading' ? 'animate-spin' : ''}`} />
-                          <span>{cloudSyncStatus === 'loading' ? 'Syncing...' : 'Retry Sync'}</span>
+                          <span>
+                            {cloudSyncStatus === 'loading'
+                              ? 'Syncing...'
+                              : cloudSyncStatus === 'conflict'
+                                ? 'Choose'
+                                : signInExpired
+                                  ? 'Sign in again'
+                                  : 'Retry'}
+                          </span>
                         </button>
                       </div>
+                    )}
+
+                    {isConflictDialogOpen && cloudConflict && user && (
+                      <SignInConflictDialog
+                        local={workspaceSnapshot(useTaxStore.getState())}
+                        cloud={cloudConflict.workspace}
+                        cloudUpdatedAt={cloudConflict.updatedAt}
+                        accountEmail={user.email}
+                        onUseLocal={() => runCloudSync(user, 'local')}
+                        onUseAccount={() => runCloudSync(user, 'account')}
+                        onClose={() => setIsConflictDialogOpen(false)}
+                      />
                     )}
 
                     {/* Dialog Trigger: Extraction Confirmation */}

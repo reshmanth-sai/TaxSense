@@ -169,6 +169,8 @@ describe('CloudWorkspaceSync Data-Loss Prevention & Recovery', () => {
 
     // 1. Initial failed workspace load
     const initialOk = await syncAuthenticatedCloudWorkspace(verifiedUser, '2026-27', {
+      getLocalState: useTaxStore.getState,
+      onConflict: () => {},
       hydrateCloudWorkspace: (ws, u) => useTaxStore.getState().hydrateCloudWorkspace(ws, u),
       setUser: (u) => useTaxStore.getState().setUser(u),
       setAuthMode: (m) => useTaxStore.getState().setAuthMode(m),
@@ -180,7 +182,7 @@ describe('CloudWorkspaceSync Data-Loss Prevention & Recovery', () => {
       },
     });
 
-    expect(initialOk).toBe(false);
+    expect(initialOk).toBe('error');
     expect(cloudSyncStatus).toBe('error');
     expect(cloudSyncError).toContain('Database connection timeout');
     expect(useTaxStore.getState().authMode).toBe('GOOGLE');
@@ -199,6 +201,8 @@ describe('CloudWorkspaceSync Data-Loss Prevention & Recovery', () => {
 
     // 3. User triggers recovery retry -> real cloud data hydrates BEFORE autosave becomes active
     const retryOk = await syncAuthenticatedCloudWorkspace(verifiedUser, '2026-27', {
+      getLocalState: useTaxStore.getState,
+      onConflict: () => {},
       hydrateCloudWorkspace: (ws, u) => useTaxStore.getState().hydrateCloudWorkspace(ws, u),
       setUser: (u) => useTaxStore.getState().setUser(u),
       setAuthMode: (m) => useTaxStore.getState().setAuthMode(m),
@@ -210,7 +214,7 @@ describe('CloudWorkspaceSync Data-Loss Prevention & Recovery', () => {
       },
     });
 
-    expect(retryOk).toBe(true);
+    expect(retryOk).toBe('loaded');
     expect(cloudSyncStatus).toBe('ready');
     expect(cloudSyncError).toBeNull();
     expect(useTaxStore.getState().incomeProfile.grossSalary).toBe(2850000);
