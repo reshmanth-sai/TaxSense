@@ -6,7 +6,7 @@ import {
   formatINR,
   buildTaxData,
 } from './taxCalculator';
-import { TaxData } from '../types';
+import { CapitalGainsSummary, TaxData } from '../types';
 
 // A fully-zeroed baseline so each test only varies the fields it cares about.
 // Real callers always provide standardDeductionOld/New from TAX_CONFIG; tests
@@ -428,5 +428,43 @@ describe('buildTaxData', () => {
     expect(result.tdsDeducted).toBe(0);
     expect(result.deduction80C).toBe(0);
     expect(result.hraExemption).toBe(0);
+  });
+
+  it('maps basicSalary, 80CCH, section24bLetOut, and capitalGainsSummary when present', () => {
+    const capitalGainsSummary: CapitalGainsSummary = {
+      transactions: [],
+      lots: [],
+      schedule112A: [],
+      totalStcg: 15000,
+      totalLtcg: 50000,
+      sourceBroker: 'Zerodha',
+    };
+    const result = buildTaxData(
+      { grossSalary: 1500000, basicSalary: 600000, capitalGainsSummary },
+      { '80CCH': 20000, section24bLetOut: 8000 }
+    );
+    expect(result.basicSalary).toBe(600000);
+    expect(result.deduction80CCH).toBe(20000);
+    expect(result.section24bLetOut).toBe(8000);
+    expect(result.capitalGainsSummary).toBe(capitalGainsSummary);
+  });
+
+  it('defaults basicSalary, deduction80CCH, and section24bLetOut to 0 and omits capitalGainsSummary when absent', () => {
+    const result = buildTaxData({ grossSalary: 800000 }, {});
+    expect(result.basicSalary).toBe(0);
+    expect(result.deduction80CCH).toBe(0);
+    expect(result.section24bLetOut).toBe(0);
+    expect('capitalGainsSummary' in result).toBe(false);
+    expect(result.capitalGainsSummary).toBeUndefined();
+  });
+
+  it('maps basicSalary, 80CCH, and section24bLetOut into calculateTax newRegime totalDeductions', () => {
+    const taxData = buildTaxData(
+      { grossSalary: 2000000, basicSalary: 1000000 },
+      { '80CCD(2)': 140000, '80CCH': 20000, section24bLetOut: 8000 }
+    );
+    const result = calculateTax(taxData);
+    expect(result.newRegime.totalDeductions).toBe(75000 + 140000 + 20000 + 8000);
+    expect(result.newRegime.totalDeductions).toBe(243000);
   });
 });

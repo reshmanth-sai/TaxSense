@@ -3,7 +3,7 @@ import CountUp from './components/CountUp';
 import { motion, AnimatePresence } from 'motion/react';
 import { TaxData } from './types';
 import { TAX_CONFIG } from './config';
-import { calculateTax, formatINR } from './utils/taxCalculator';
+import { buildTaxData, calculateTax, formatINR } from './utils/taxCalculator';
 const DeductionCard = lazy(() => import('./components/DeductionCard'));
 const RegimeComparison = lazy(() => import('./components/RegimeComparison'));
 const ExtractionConfirm = lazy(() => import('./components/ExtractionConfirm'));
@@ -852,32 +852,10 @@ export default function App() {
   }, [activeStep]);
 
   // Derive taxData state from Zustand store for calculations and reviews
-  const taxData: TaxData = useMemo(() => ({
-    assessmentYear: TAX_CONFIG.assessmentYear,
-    grossSalary: incomeProfile?.grossSalary || 0,
-    hraExemption: confirmedDeductions?.['HRA exemption'] || confirmedDeductions?.hraExemption || 0,
-    ltaExemption: 0,
-    standardDeductionOld: TAX_CONFIG.standardDeductionOld,
-    standardDeductionNew: TAX_CONFIG.standardDeductionNew,
-    otherIncome: incomeProfile?.otherIncome || 0,
-    deduction80C: confirmedDeductions?.['80C'] || 0,
-    deduction80D: confirmedDeductions?.['80D'] || 0,
-    deduction80TTA: confirmedDeductions?.['80TTA'] || 0,
-    deduction80G: confirmedDeductions?.['80G'] || 0,
-    section24b: confirmedDeductions?.['section24b'] || 0,
-    tdsDeducted: incomeProfile?.tdsDeducted || 0,
-    stcg: incomeProfile?.stcg || 0,
-    ltcg: incomeProfile?.ltcg || 0,
-    deduction80CCD1B: confirmedDeductions?.['80CCD(1B)'] || 0,
-    deduction80CCD2: confirmedDeductions?.['80CCD(2)'] || 0,
-    deduction80DD: confirmedDeductions?.['80DD'] || 0,
-    deduction80U: confirmedDeductions?.['80U'] || 0,
-    deduction80DDB: confirmedDeductions?.['80DDB'] || 0,
-    deduction80E: confirmedDeductions?.['80E'] || 0,
-    deduction80EEA: confirmedDeductions?.['80EEA'] || 0,
-    deduction80GG: confirmedDeductions?.['80GG'] || 0,
-    deduction80TTB: confirmedDeductions?.['80TTB'] || 0,
-  }), [incomeProfile, confirmedDeductions]);
+  const taxData: TaxData = useMemo(
+    () => buildTaxData(incomeProfile, confirmedDeductions),
+    [incomeProfile, confirmedDeductions]
+  );
 
   // Memoize tax calculation result to avoid redundant evaluations
   const taxCalculationResult = useMemo(() => {

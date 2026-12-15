@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../store/useTaxStore';
-import { calculateTax, formatINR } from '../utils/taxCalculator';
+import { buildTaxData, calculateTax, formatINR } from '../utils/taxCalculator';
 import { AIReasoningDrawer } from './AIReasoningDrawer';
 
 // ---------------------------------------------------------
@@ -364,34 +364,10 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
   const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
 
   // Calculate dynamic outputs
-  const taxDataForCalc = React.useMemo(() => ({
-    assessmentYear: '2026-27',
-    grossSalary: incomeProfile?.grossSalary || 0,
-    hraExemption: confirmedDeductions?.['HRA exemption'] || confirmedDeductions?.hraExemption || 0,
-    ltaExemption: 0,
-    standardDeductionOld: 50000,
-    standardDeductionNew: 75000,
-    otherIncome: incomeProfile?.otherIncome || 0,
-    deduction80C: confirmedDeductions?.['80C'] || 0,
-    deduction80D: confirmedDeductions?.['80D'] || 0,
-    deduction80TTA: confirmedDeductions?.['80TTA'] || 0,
-    deduction80G: confirmedDeductions?.['80G'] || 0,
-    section24b: confirmedDeductions?.['section24b'] || 0,
-    tdsDeducted: incomeProfile?.tdsDeducted || 0,
-    stcg: incomeProfile?.stcg || 0,
-    ltcg: incomeProfile?.ltcg || 0,
-    deduction80CCD1B: confirmedDeductions?.['80CCD(1B)'] || 0,
-    deduction80CCD2: confirmedDeductions?.['80CCD(2)'] || 0,
-    deduction80DD: confirmedDeductions?.['80DD'] || 0,
-    deduction80U: confirmedDeductions?.['80U'] || 0,
-    deduction80DDB: confirmedDeductions?.['80DDB'] || 0,
-    deduction80E: confirmedDeductions?.['80E'] || 0,
-    deduction80EEA: confirmedDeductions?.['80EEA'] || 0,
-    deduction80GG: confirmedDeductions?.['80GG'] || 0,
-    deduction80TTB: confirmedDeductions?.['80TTB'] || 0,
-    deduction80CCH: confirmedDeductions?.['80CCH'] || 0,
-    section24bLetOut: confirmedDeductions?.['section24bLetOut'] || 0,
-  }), [incomeProfile, confirmedDeductions]);
+  const taxDataForCalc = React.useMemo(
+    () => buildTaxData(incomeProfile, confirmedDeductions),
+    [incomeProfile, confirmedDeductions]
+  );
 
   const calculation = React.useMemo(() => {
     return calculateTax(taxDataForCalc);

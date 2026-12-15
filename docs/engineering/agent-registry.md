@@ -40,3 +40,23 @@ Delegation order: Antigravity Gemini (`agy`, model `gemini-4-hydrogen-xhigh`) fi
 ## Locks (files under active write assignment)
 
 None. Phase 1 makes no delegated writes.
+
+## Wave 0 re-check (2026-12-15)
+
+| Check | Result |
+|---|---|
+| `agy --version` / `agy models` | 1.5.31; `gemini-4-hydrogen-xhigh` listed |
+| Headless READY (`--mode plan`, xhigh, empty scratch dir) | `SUCCESS`, "READY", 99 s, 74,780 tokens |
+| File create, edit, readback in a disposable git repo (`--sandbox --mode accept-edits`) | Pass: byte-exact (`od -c`, shasum match); only `created.txt`, `probe.txt` and the known IJFW `.ijfw/` marker changed; nothing newer outside the probe; probe deleted. 51 s, 38,075 tokens |
+
+## Wave 1 (2026-12-15)
+
+Workdirs: plain copies made with `git archive 9366aac`, `.ijfw/` and `ijfw/` removed, own `git init` + baseline commit, no `.env*` except the tracked placeholder `.env.example` (verified by hash/shape, contains no real values), no `node_modules` during agent runs. Shell is auto-denied in headless `agy`.
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| G1 | 5 | Gemini xhigh | `/Users/sai/TaxSense-wt/G1-taxinputs` | `taxCalculator.ts` (buildTaxData), `taxCalculator.test.ts`, `App.tsx` (taxData memo), `ContextService.ts`, `DeductionCard.tsx`, `FilingReviewCard.tsx` | integrated (uncommitted) | 194,399 / 139 s |
+| G2 | 6 | Gemini xhigh | `/Users/sai/TaxSense-wt/G2-landing` | 2 landing components, `landing/helpers/landingTax.ts` + test | integrated (uncommitted) | 185,691 / 190 s |
+| G3 | 16 | Gemini xhigh | `/Users/sai/TaxSense-wt/G3-vault` | `DocumentVault.tsx`, `vault/extractionMapping.ts` + test | integrated after 1 re-brief (uncommitted) | 237,676 + 116,681 / 169 s + 157 s |
+
+G3 re-brief reason: attempt 1 always wrote 80E/80G/80TTA, so a Form 16 without them reset manual entries to 0 (data-loss regression found in Claude review). Fixed by writing them only when extraction returned a value; new test fails on attempt 1 and passes on attempt 2.

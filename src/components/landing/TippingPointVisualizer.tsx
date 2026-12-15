@@ -2,43 +2,14 @@ import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { TrendingUp, Sparkles, CheckCircle2, ArrowRight, HelpCircle } from 'lucide-react';
 import { PremiumCard } from './helpers/PremiumCard';
+import { landingRegimeTax } from './helpers/landingTax';
 
 export const TippingPointVisualizer: React.FC = React.memo(() => {
   const [ctc, setCtc] = useState(1500000);
   const [claimedDeductions, setClaimedDeductions] = useState(250000); // 80C + 80D + HRA
 
-  // Standard deductions
-  const stdOld = 50000;
-  const stdNew = 75000;
-
-  const totalOldDeductions = stdOld + claimedDeductions;
-  const taxableOld = Math.max(0, ctc - totalOldDeductions);
-  const taxableNew = Math.max(0, ctc - stdNew);
-
-  // Simplified tax math
-  const calcOldTax = (taxable: number) => {
-    if (taxable <= 250000) return 0;
-    let tax = 0;
-    if (taxable > 250000) tax += Math.min(250000, taxable - 250000) * 0.05;
-    if (taxable > 500000) tax += Math.min(500000, taxable - 500000) * 0.20;
-    if (taxable > 1000000) tax += (taxable - 1000000) * 0.30;
-    return Math.round(tax * 1.04);
-  };
-
-  const calcNewTax = (taxable: number) => {
-    if (taxable <= 300000) return 0;
-    if (taxable <= 700000) return 0;
-    let tax = 0;
-    if (taxable > 300000) tax += Math.min(400000, taxable - 300000) * 0.05;
-    if (taxable > 700000) tax += Math.min(300000, taxable - 700000) * 0.10;
-    if (taxable > 1000000) tax += Math.min(200000, taxable - 1000000) * 0.15;
-    if (taxable > 1200000) tax += Math.min(300000, taxable - 1200000) * 0.20;
-    if (taxable > 1500000) tax += (taxable - 1500000) * 0.30;
-    return Math.round(tax * 1.04);
-  };
-
-  const oldTax = calcOldTax(taxableOld);
-  const newTax = calcNewTax(taxableNew);
+  // Pass the combined slider total via hra so calculateTax applies the full claimed amount without single-section caps.
+  const { oldTax, newTax } = landingRegimeTax(ctc, { hra: claimedDeductions });
   const diff = Math.abs(oldTax - newTax);
   const winner = newTax <= oldTax ? 'New Tax Regime' : 'Old Tax Regime';
 

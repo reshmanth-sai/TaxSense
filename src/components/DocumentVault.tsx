@@ -38,6 +38,7 @@ import {
 } from './vault/VaultComponents';
 import { DocumentPreviewModal } from './dashboard/DashboardComponents';
 import { SmartDocumentChecklist } from './SmartDocumentChecklist';
+import { mapExtractionToStore, type MappedDeductionKey } from './vault/extractionMapping';
 
 const MAX_UPLOAD_MB = 3;
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
@@ -201,74 +202,20 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   };
 
   const validateAndStoreTaxData = (data: any, fileName: string, fileSize: string, rawText: string, pages: number = 1) => {
-    // 1. Validate mandatory fields
-    const errors: string[] = [];
-    if (
-      data.grossSalary === undefined || 
-      data.grossSalary === null || 
-      isNaN(Number(data.grossSalary)) || 
-      Number(data.grossSalary) <= 0
-    ) {
-      errors.push("Gross Salary (Section 17(1))");
+    const { income, deductions } = mapExtractionToStore(data);
+
+    // Update Zustand store (single source of truth)
+    setIncomeProfile(income);
+
+    for (const [key, value] of Object.entries(deductions) as [MappedDeductionKey, number][]) {
+      updateDeduction(key, value);
     }
 
-    if (errors.length > 0) {
-      throw new Error(`Ingestion failed: Missing or invalid value for ${errors.join(', ')}.`);
-    }
-
-    // 2. Normalize and repair numbers in client sandbox
-    const repaired = { ...data };
-    const numericFields = [
-      'grossSalary', 'otherIncome', 'tdsDeducted', 'pfContribution', 
-      'basicSalary', 'deduction80C', 'deduction80D', 'hraExemption', 
-      'deduction80CCD1B', 'section24b'
-    ];
-
-    numericFields.forEach((field) => {
-      if (repaired[field] === undefined || repaired[field] === null || isNaN(Number(repaired[field]))) {
-        repaired[field] = 0; // Repair: default to 0
-      } else {
-        repaired[field] = Math.max(0, Number(repaired[field]));
-      }
-    });
-
-    // Enforce statutory caps in client sandbox (safe bounds check)
-    repaired.deduction80C = Math.min(repaired.deduction80C, 150000);
-    repaired.deduction80D = Math.min(repaired.deduction80D, 75000);
-    repaired.deduction80CCD1B = Math.min(repaired.deduction80CCD1B, 50000);
-    repaired.section24b = Math.min(repaired.section24b, 200000);
-
-    // Default missing string fields
-    // Leave identity fields blank when the document does not carry them. A
-    // placeholder PAN would be indistinguishable from an extracted one and
-    // would flow straight into the computation export.
-    if (!repaired.employeeName) repaired.employeeName = '';
-    if (!repaired.employerName) repaired.employerName = '';
-    if (!repaired.pan) repaired.pan = '';
-
-    // 3. Update Zustand store (single source of truth)
-    setIncomeProfile({
-      grossSalary: repaired.grossSalary,
-      otherIncome: repaired.otherIncome,
-      tdsDeducted: repaired.tdsDeducted,
-      employerName: repaired.employerName,
-      employeeName: repaired.employeeName,
-      pan: repaired.pan,
-      pfContribution: repaired.pfContribution,
-      basicSalary: repaired.basicSalary,
-    });
-
-    updateDeduction('80C', repaired.deduction80C);
-    updateDeduction('80D', repaired.deduction80D);
-    updateDeduction('HRA exemption', repaired.hraExemption);
-    updateDeduction('80CCD(1B)', repaired.deduction80CCD1B);
-    updateDeduction('section24b', repaired.section24b);
-
-    // 4. Register document in workspace files history
+    // Register document in workspace files history
     // No confidence score comes back from extraction, so derive an honest
     // one from how many of the core fields the document actually carried
     // rather than asserting a fixed number.
-    const coreFields = [repaired.employerName, repaired.pan, repaired.grossSalary, repaired.tdsDeducted];
+    const coreFields = [income.employerName, income.pan, income.grossSalary, income.tdsDeducted];
     const filledCoreFields = coreFields.filter((v) => v !== '' && v !== 0).length;
     const extractionConfidence = Math.round((filledCoreFields / coreFields.length) * 100);
 
@@ -276,7 +223,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       id: 'file-' + Date.now(),
       name: fileName,
       size: fileSize,
-      employer: repaired.employerName,
+      employer: income.employerName,
       financialYear: 'FY 2025-26',
       pages,
       uploadTime: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),

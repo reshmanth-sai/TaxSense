@@ -271,6 +271,7 @@ export function buildTaxData(
   return {
     assessmentYear: TAX_CONFIG.assessmentYear,
     grossSalary: i.grossSalary || 0,
+    basicSalary: i.basicSalary || 0,
     hraExemption: d['HRA exemption'] || d.hraExemption || 0,
     ltaExemption: 0,
     standardDeductionOld: TAX_CONFIG.standardDeductionOld,
@@ -281,11 +282,13 @@ export function buildTaxData(
     deduction80TTA: d['80TTA'] || 0,
     deduction80G: d['80G'] || 0,
     section24b: d['section24b'] || 0,
+    section24bLetOut: d['section24bLetOut'] || 0,
     tdsDeducted: i.tdsDeducted || 0,
     stcg: i.stcg || 0,
     ltcg: i.ltcg || 0,
     deduction80CCD1B: d['80CCD(1B)'] || 0,
     deduction80CCD2: d['80CCD(2)'] || 0,
+    deduction80CCH: d['80CCH'] || 0,
     deduction80DD: d['80DD'] || 0,
     deduction80U: d['80U'] || 0,
     deduction80DDB: d['80DDB'] || 0,
@@ -293,5 +296,6 @@ export function buildTaxData(
     deduction80EEA: d['80EEA'] || 0,
     deduction80GG: d['80GG'] || 0,
     deduction80TTB: d['80TTB'] || 0,
+    ...(i.capitalGainsSummary ? { capitalGainsSummary: i.capitalGainsSummary } : {}),
   } as TaxData;
 }
