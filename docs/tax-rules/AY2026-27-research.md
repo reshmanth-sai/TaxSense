@@ -120,3 +120,29 @@ All examples are hand calculations from the sources above. They become regressio
 6. Senior and super-senior slabs exist (S4) but the engine has no age input (earlier audit item, not one of the 20).
 
 Getting the five 403-blocked pages needs either a person to download them in a browser or approval for a different fetch method.
+
+## Round 2 (2026-12-15, after Wave 1)
+
+Goal: read the statute text itself for the open items. Result: **not achieved; nothing newly confirmed from the statute.**
+
+| Attempt | Result |
+|---|---|
+| incometaxindia.gov.in section pages (87A, 112A, 71, 74), Key Highlights FA 2025, Memorandum FA 2025 | HTTP 403 to the fetch tool (round 1). A direct download with a browser user-agent was blocked by Claude's own safety check as a way around the refusal, and was not retried. |
+| egazette.gov.in Finance Act 2025 (262125.pdf) and the 2026 gazette PDFs (271439.pdf, 269757.pdf) | TLS certificate-chain error; not bypassed. |
+| indiacode.nic.in Income-tax Act 1961 PDF | HTTP 301 to the site root; document location unknown. |
+
+New point that needs checking (not a conclusion): in each Finance Act, the First Schedule **Part I** gives rates for the assessment year of that Act, and **Part III** gives rates for deduction at source and advance tax for the following year. If that holds, the final surcharge and slab rates for **AY 2026-27** are in the **Finance Act 2026, First Schedule Part I**, while the 87A amendments for AY 2026-27 come from the **Finance Act 2025**. A search excerpt of the Finance Bill 2026 memorandum says the surcharge rates are unchanged, but that was not read directly. Q1's rates therefore rest on S4 (the AY 2026-27 e-filing help page) until one of the Acts is read.
+
+Confirmed provisions (sources S1–S4, read in full) vs. interpretation:
+
+| Item | Status |
+|---|---|
+| New-regime slabs, surcharge tiers, 25% new-regime cap, 15% cap on 111A/112/112A/dividends, marginal relief wording, 4% cess | Confirmed by S4 (official AY 2026-27 page); statute schedule not read |
+| 87A: ₹60,000 / ₹12L new regime, ₹12,500 / ₹5L old regime; relief ends at ₹12,70,590; new-regime test excludes LTCG; old-regime test includes 112A LTCG | Confirmed by S1–S3 portal rules; statute proviso text not read |
+| 87A not available against 111A/112 tax from AY 2026-27 | **Interpretation from search excerpts of S5/S6**; needs statute check |
+| Basic-exemption shortfall adjusted against 111A/112A gains for residents | **Interpretation**; s.111A/112A provisos not read |
+| Capital-loss set-off order and 8-year carry-forward | s.74 excerpt + S1 rules; s.70 not read |
+| Standard deduction ≤ net salary; 80CCD(2) 14%/10%; HP loss ₹2L cap old regime and no set-off in new regime; Chapter VI-A deductions not allowed in new regime; 80TTA/80TTB eligibility | Confirmed by S1 rules |
+| 80CCH(1) not allowed in new regime | Confirmed by S1 rule 350; 80CCH(2) status unknown |
+
+To close the remaining items, a person needs to download the Finance Act 2025, the Finance Act 2026 and the current Income-tax Act 1961 text from a browser, or approve another fetch method.

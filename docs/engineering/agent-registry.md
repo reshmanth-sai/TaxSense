@@ -60,3 +60,14 @@ Workdirs: plain copies made with `git archive 9366aac`, `.ijfw/` and `ijfw/` rem
 | G3 | 16 | Gemini xhigh | `/Users/sai/TaxSense-wt/G3-vault` | `DocumentVault.tsx`, `vault/extractionMapping.ts` + test | integrated after 1 re-brief (uncommitted) | 237,676 + 116,681 / 169 s + 157 s |
 
 G3 re-brief reason: attempt 1 always wrote 80E/80G/80TTA, so a Form 16 without them reset manual entries to 0 (data-loss regression found in Claude review). Fixed by writing them only when extraction returned a value; new test fails on attempt 1 and passes on attempt 2.
+
+## Wave 2, part 1: G4 (2026-12-15)
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| G4 | 3 | Gemini xhigh | `/Users/sai/TaxSense-wt/G4-confirm` (baseline `cd718f2`) | `ExtractionConfirm.tsx`, `extractionConfirmValues.ts` + test (new), `App.tsx` (`acceptExtractedData` only) | integrated (uncommitted) | run 1: 228,208 / 24 s (failed); run 2: 231,432 / 230 s |
+
+- Run 1 failed with no output: headless `agy` auto-denied a `read_file` permission. Nothing in the folder changed. Not worked around with `--dangerously-skip-permissions` or a permissions rule. Retried once with "read only relative paths inside this folder"; run 2 succeeded.
+- Claude review edit: one help-text line under the renamed "HRA Exemption" field (it still described HRA received).
+- Claude mutation check: with the old HRA initialisation and 80TTA fallback put back, 4 of 5 G4 tests fail; with the fix, 5 pass.
+- Not covered by an automated test: removal of the second save in `App.acceptExtractedData` (App is not testable in the node test setup); covered by diff review and a scripted reproduction with the real store.

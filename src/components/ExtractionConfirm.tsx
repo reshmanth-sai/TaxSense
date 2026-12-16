@@ -2,6 +2,11 @@ import React from 'react';
 import { useTaxStore } from '../store/useTaxStore';
 import { TaxData } from '../types';
 import { formatINR } from '../utils/taxCalculator';
+import {
+  initialConfirmValues,
+  applyConfirmedValues,
+  type ExtractionConfirmValues,
+} from './extractionConfirmValues';
 import { 
   AlertCircle, 
   CheckCircle2, 
@@ -32,62 +37,37 @@ export default function ExtractionConfirm({
   // Grab state and setters from our Zustand store
   const storeIncomeProfile = useTaxStore((state) => state.incomeProfile);
   const storeConfirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
-  const setIncomeProfile = useTaxStore((state) => state.setIncomeProfile);
-  const updateDeduction = useTaxStore((state) => state.updateDeduction);
   const setStep = useTaxStore((state) => state.setStep);
 
   // Initialize interactive local state with parsed data falling back to store values
-  const [employerName, setEmployerName] = React.useState<string>(
-    extractedData?.employerName || storeIncomeProfile.employerName || ''
+  const initialValues = initialConfirmValues(
+    extractedData,
+    storeIncomeProfile,
+    storeConfirmedDeductions
   );
-  const [grossSalary, setGrossSalary] = React.useState<number>(
-    extractedData?.grossSalary ?? storeIncomeProfile.grossSalary ?? 0
-  );
-  const [tdsDeducted, setTdsDeducted] = React.useState<number>(
-    extractedData?.tdsDeducted ?? storeIncomeProfile.tdsDeducted ?? 0
-  );
-  const [pfContribution, setPfContribution] = React.useState<number>(
-    extractedData?.pfContribution ?? storeIncomeProfile.pfContribution ?? 0
-  );
-  const [hraReceived, setHraReceived] = React.useState<number>(
-    extractedData?.hraExemption ?? storeIncomeProfile.hraReceived ?? 0
-  );
+  const [employerName, setEmployerName] = React.useState<string>(initialValues.employerName);
+  const [grossSalary, setGrossSalary] = React.useState<number>(initialValues.grossSalary);
+  const [tdsDeducted, setTdsDeducted] = React.useState<number>(initialValues.tdsDeducted);
+  const [pfContribution, setPfContribution] = React.useState<number>(initialValues.pfContribution);
+  const [hraExemption, setHraExemption] = React.useState<number>(initialValues.hraExemption);
 
   // Optional secondary fields for high User Agency
-  const [otherIncome, setOtherIncome] = React.useState<number>(
-    extractedData?.otherIncome ?? storeIncomeProfile.otherIncome ?? 0
-  );
-  const [deduction80C, setDeduction80C] = React.useState<number>(
-    extractedData?.deduction80C ?? storeConfirmedDeductions['80C'] ?? 0
-  );
-  const [deduction80D, setDeduction80D] = React.useState<number>(
-    extractedData?.deduction80D ?? storeConfirmedDeductions['80D'] ?? 0
-  );
-  const [deduction80CCD1B, setDeduction80CCD1B] = React.useState<number>(
-    extractedData?.deduction80CCD1B ?? storeConfirmedDeductions['80CCD(1B)'] ?? 0
-  );
-  const [deduction80E, setDeduction80E] = React.useState<number>(
-    extractedData?.deduction80E ?? storeConfirmedDeductions['80E'] ?? 0
-  );
-  const [deduction80G, setDeduction80G] = React.useState<number>(
-    extractedData?.deduction80G ?? storeConfirmedDeductions['80G'] ?? 0
-  );
-  const [deduction80TTA, setDeduction80TTA] = React.useState<number>(
-    extractedData?.deduction80TTA ?? storeConfirmedDeductions['80TTA'] ?? 0
-  );
-  const [section24b, setSection24b] = React.useState<number>(
-    extractedData?.section24b ?? storeConfirmedDeductions['section24b'] ?? 0
-  );
-  const [basicSalary, setBasicSalary] = React.useState<number>(
-    extractedData?.basicSalary ?? storeIncomeProfile.basicSalary ?? Math.round(grossSalary * 0.4)
-  );
+  const [otherIncome, setOtherIncome] = React.useState<number>(initialValues.otherIncome);
+  const [deduction80C, setDeduction80C] = React.useState<number>(initialValues.deduction80C);
+  const [deduction80D, setDeduction80D] = React.useState<number>(initialValues.deduction80D);
+  const [deduction80CCD1B, setDeduction80CCD1B] = React.useState<number>(initialValues.deduction80CCD1B);
+  const [deduction80E, setDeduction80E] = React.useState<number>(initialValues.deduction80E);
+  const [deduction80G, setDeduction80G] = React.useState<number>(initialValues.deduction80G);
+  const [deduction80TTA, setDeduction80TTA] = React.useState<number>(initialValues.deduction80TTA);
+  const [section24b, setSection24b] = React.useState<number>(initialValues.section24b);
+  const [basicSalary, setBasicSalary] = React.useState<number>(initialValues.basicSalary);
 
   // Validation Flags for Smart Error & Missing Data Highlighting
   const isGrossSalaryEmpty = grossSalary === null || grossSalary === undefined || grossSalary === 0;
   const isTdsDeductedEmpty = tdsDeducted === null || tdsDeducted === undefined || tdsDeducted === 0;
   const isEmployerNameEmpty = !employerName || employerName.trim() === '';
   const isPfContributionEmpty = pfContribution === null || pfContribution === undefined || pfContribution === 0;
-  const isHraReceivedEmpty = hraReceived === null || hraReceived === undefined || hraReceived === 0;
+  const isHraExemptionEmpty = hraExemption === null || hraExemption === undefined || hraExemption === 0;
 
   // Let the user know if critical fields are zero or blank
   const hasCriticalWarning = isGrossSalaryEmpty || isTdsDeductedEmpty;
@@ -103,23 +83,40 @@ export default function ExtractionConfirm({
 
   const handleApply = () => {
     // Numeric validation routine
-    if (isNaN(grossSalary) || isNaN(tdsDeducted) || isNaN(pfContribution) || isNaN(hraReceived) || isNaN(otherIncome)) {
+    if (isNaN(grossSalary) || isNaN(tdsDeducted) || isNaN(pfContribution) || isNaN(hraExemption) || isNaN(otherIncome)) {
       alert('Please fill in valid numerical values before finalizing.');
       return;
     }
+
+    const values: ExtractionConfirmValues = {
+      employerName,
+      grossSalary,
+      tdsDeducted,
+      pfContribution,
+      hraExemption,
+      otherIncome,
+      deduction80C,
+      deduction80D,
+      deduction80CCD1B,
+      deduction80E,
+      deduction80G,
+      deduction80TTA,
+      section24b,
+      basicSalary,
+    };
 
     // Build the confirmed complete TaxData structure
     const confirmedData: TaxData = {
       assessmentYear: extractedData?.assessmentYear || '2026-27',
       grossSalary,
-      hraExemption: hraReceived,
+      hraExemption,
       ltaExemption: extractedData?.ltaExemption || 0,
       standardDeductionOld: 50000,
       standardDeductionNew: 75000,
       otherIncome,
       deduction80C: deduction80C > 0 ? deduction80C : pfContribution, // fallback to PF if 80C not explicitly filled
       deduction80D,
-      deduction80TTA: deduction80TTA > 0 ? deduction80TTA : Math.min(10000, otherIncome),
+      deduction80TTA,
       deduction80CCD1B,
       deduction80E,
       deduction80G,
@@ -129,31 +126,13 @@ export default function ExtractionConfirm({
       pfContribution
     };
 
-    // 1. Commit values to Zustand store's incomeProfile
-    setIncomeProfile({
-      grossSalary,
-      tdsDeducted,
-      basicSalary,
-      hraReceived,
-      otherIncome,
-      employerName: employerName || 'Not Declared',
-      pfContribution
-    });
+    // 1. Commit edited values to Zustand store
+    applyConfirmedValues(values);
 
-    // 2. Commit core deductions to keep entire app synchronous
-    updateDeduction('80C', deduction80C > 0 ? deduction80C : pfContribution);
-    updateDeduction('80D', deduction80D);
-    updateDeduction('HRA exemption', hraReceived);
-    updateDeduction('80CCD(1B)', deduction80CCD1B);
-    updateDeduction('80E', deduction80E);
-    updateDeduction('80G', deduction80G);
-    updateDeduction('80TTA', deduction80TTA > 0 ? deduction80TTA : Math.min(10000, otherIncome));
-    updateDeduction('section24b', section24b);
-
-    // 3. Advance Step State to conversant copilot mode
+    // 2. Advance Step State to conversant copilot mode
     setStep('CHAT_QA');
 
-    // 4. Trigger parent callback to process UI actions and greeting
+    // 3. Trigger parent callback to process UI actions and greeting
     onConfirm(confirmedData);
   };
 
@@ -380,14 +359,14 @@ export default function ExtractionConfirm({
           </div>
         </div>
 
-        {/* 5. HRA Received Row */}
+        {/* 5. HRA Exemption Row */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center border-b border-slate-200 dark:border-white/[0.04] pb-4">
           <div className="md:col-span-5 space-y-1 text-left">
             <div className="flex items-center gap-2">
               <Building className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">HRA Received (Section 10(13A))</span>
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">HRA Exemption (Section 10(13A))</span>
             </div>
-            <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">House Rent Allowance component specified in salary breakdown</p>
+            <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Exempt part of House Rent Allowance under Section 10(13A), as used in the tax calculation</p>
             <div className="flex items-center gap-1.5 mt-1">
               <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
               {extractedData?.hraExemption ? (
@@ -407,13 +386,13 @@ export default function ExtractionConfirm({
               <input
                 type="text"
                 inputMode="numeric"
-                value={hraReceived || ''}
-                onChange={(e) => handleNumericStateChange(setHraReceived, e.target.value)}
+                value={hraExemption || ''}
+                onChange={(e) => handleNumericStateChange(setHraExemption, e.target.value)}
                 className="w-full bg-slate-100 dark:bg-slate-900/60 border border-slate-300 dark:border-white/[0.08] focus:border-emerald-500/50 dark:focus:bg-slate-950 rounded-xl py-2 pl-8 pr-3.5 text-sm text-slate-900 dark:text-white font-mono transition-all"
-                placeholder="Enter HRA received from employer"
+                placeholder="Enter HRA exemption"
               />
             </div>
-            {isHraReceivedEmpty && (
+            {isHraExemptionEmpty && (
               <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-slate-600 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02] border border-slate-200 dark:border-white/[0.04] px-2 py-0.5 rounded mt-1.5">
                 ⚠️ Action Required: Please fill manually
               </span>

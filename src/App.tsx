@@ -861,22 +861,7 @@ export default function App() {
   const taxCalculationResult = useMemo(() => {
     return calculateTax(taxData);
   }, [taxData]);
-  const acceptExtractedData = (confirmedData: TaxData) => {
-    setIncomeProfile({
-      grossSalary: confirmedData.grossSalary || 0,
-      otherIncome: confirmedData.otherIncome || 0,
-      tdsDeducted: confirmedData.tdsDeducted || 0,
-      employerName: confirmedData.employerName || '',
-      pfContribution: confirmedData.pfContribution || 0,
-      basicSalary: confirmedData.basicSalary || 0,
-      stcg: confirmedData.stcg || 0,
-      ltcg: confirmedData.ltcg || 0,
-    });
-    updateDeduction('80C', confirmedData.deduction80C || 0);
-    updateDeduction('80D', confirmedData.deduction80D || 0);
-    updateDeduction('HRA exemption', confirmedData.hraExemption || 0);
-    updateDeduction('section24b', confirmedData.section24b || 0);
-
+  const acceptExtractedData = (_confirmedData: TaxData) => {
     setShowConfirmScreen(false);
     navigateToStep(4); // Route to Copilot diagnosis stage
   };
