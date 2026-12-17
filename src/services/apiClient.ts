@@ -1,3 +1,5 @@
+import { isLogoutUnresolved } from './logoutState';
+
 const CSRF_COOKIE_NAME = 'taxsense_csrf';
 const STATE_CHANGING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
@@ -30,9 +32,13 @@ export function getClientCsrfToken(): string | null {
 /**
  * Security-hardened fetch wrapper enforcing same-origin cookies and
  * attaching the session-bound X-CSRF-Token header on state-changing requests.
+ * While a sign-out is unresolved, only the sign-out request itself may go out.
  */
 export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const method = (init.method || 'GET').toUpperCase();
+  if (isLogoutUnresolved() && !(method === 'POST' && input === '/api/auth/logout')) {
+    throw new Error('Sign-out has not finished. Finish signing out first.');
+  }
   const headers = new Headers(init.headers);
 
   if (STATE_CHANGING_METHODS.has(method)) {

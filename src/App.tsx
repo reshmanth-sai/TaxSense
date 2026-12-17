@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense, useRef, useSyncExternalStore } from 'react';
 import CountUp from './components/CountUp';
 import { motion, AnimatePresence } from 'motion/react';
 import { TaxData } from './types';
@@ -54,7 +54,7 @@ import LandingPage from './components/LandingPage';
 const WorkspaceSelection = lazy(() => import('./components/WorkspaceSelection'));
 const Sidebar = lazy(() => import('./components/sidebar/Sidebar').then(m => ({ default: m.Sidebar })));
 import { GoogleAuthService } from './services/GoogleAuthService';
-import { SESSION_EXPIRED_MESSAGE, SessionService, type CloudWorkspaceResponse } from './services/SessionService';
+import { LOGOUT_TIMEOUT_MS, SESSION_EXPIRED_MESSAGE, SessionService, type CloudWorkspaceResponse } from './services/SessionService';
 import {
   type CloudSyncStatus,
   createDebouncedCloudAutosaveController,
@@ -63,6 +63,8 @@ import {
   workspaceSnapshot,
 } from './services/CloudWorkspaceSync';
 import { SignInConflictDialog } from './components/SignInConflictDialog';
+import { SignOutPendingDialog } from './components/SignOutPendingDialog';
+import { getLogoutStatus, isLogoutUnresolved, setLogoutStatus, subscribeLogoutStatus } from './services/logoutState';
 const AuditPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.AuditPanel })));
 const RecommendationsPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.RecommendationsPanel })));
 const FilingWorkspacePanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.FilingWorkspacePanel })));
@@ -305,6 +307,8 @@ export default function App() {
   const authMode = useTaxStore((state) => state.authMode);
   const setUser = useTaxStore((state) => state.setUser);
   const setAuthMode = useTaxStore((state) => state.setAuthMode);
+  const logoutStatus = useSyncExternalStore(subscribeLogoutStatus, getLogoutStatus);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   // Clear guest working session after 30 minutes of inactivity.
   // Authenticated Google sessions persist server-side until explicit logout.
@@ -363,7 +367,7 @@ export default function App() {
   // navigate() for the path it's reacting to, so there's no navigation
   // loop risk.
   useEffect(() => {
-    if (!hydrated || !sessionChecked) return; // wait for both storage and server session verification
+    if (!hydrated || !sessionChecked || logoutStatus !== 'idle') return; // wait for storage, the server session check and any unfinished sign-out
     if (location.pathname === HOME_PATH) {
       setActiveStep(2);
       setStep('HOME');
@@ -378,7 +382,7 @@ export default function App() {
       return;
     }
     setActiveStep(match.activeStep);
-  }, [location.pathname, hydrated, sessionChecked, authMode]);
+  }, [location.pathname, hydrated, sessionChecked, authMode, logoutStatus]);
   const ingestionState = useTaxStore((state) => state.ingestionState);
 
   const [showStickyContinue, setShowStickyContinue] = useState(false);
@@ -577,12 +581,67 @@ export default function App() {
     }
   }, [user, runCloudSync]);
 
+  // Never rejects: a failure shows through logoutStatus. Resolves to whether the server confirmed.
+  const signOut = useCallback(async () => {
+    setIsSigningOut(true);
+    try {
+      await SessionService.logoutSession();
+      return true;
+    } catch (err: any) {
+      console.warn('Sign-out not confirmed by the server:', err?.message || err);
+      return false;
+    } finally {
+      setIsSigningOut(false);
+    }
+  }, []);
+
+  // The one place that reacts to a sign-out, whichever tab, timer or button started it.
+  const prevLogoutStatusRef = useRef(logoutStatus);
+  useEffect(() => {
+    const wasUnresolved = prevLogoutStatusRef.current !== 'idle';
+    prevLogoutStatusRef.current = logoutStatus;
+    if (logoutStatus === 'idle') {
+      if (!wasUnresolved) return;
+      GoogleAuthService.revokeSession();
+      purgeSession();
+      setGoogleGsiState('ready');
+      const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
+      if (clientId) {
+        GoogleAuthService.refreshChallenge(clientId).catch(() => {});
+      }
+      navigateToStep(2);
+      return;
+    }
+    autosaveControllerRef.current?.cancel();
+    syncRunRef.current++;
+    setAutosaveError(null);
+    setIsConflictDialogOpen(false);
+    updateCloudSyncStatus('idle');
+    setCloudSyncError(null);
+    if (logoutStatus === 'failed') {
+      purgeSession();
+      return;
+    }
+    // The tab that started this may have been closed: never stay pending without a retry button.
+    const timer = setTimeout(() => {
+      if (getLogoutStatus() === 'pending') setLogoutStatus('failed');
+    }, LOGOUT_TIMEOUT_MS + 1000);
+    return () => clearTimeout(timer);
+  }, [logoutStatus, purgeSession, navigateToStep, updateCloudSyncStatus]);
+
   // Verify server-side session cookie on app bootstrap (authoritative identity source)
   useEffect(() => {
     let active = true;
     const run = syncRunRef.current;
     // A sign-in, sign-out or guest start that happened meanwhile wins over this check.
     const superseded = () => !active || run !== syncRunRef.current;
+    if (isLogoutUnresolved()) {
+      // A sign-out the server never confirmed: finish it, do not restore the account.
+      setLogoutStatus('failed');
+      setSessionChecked(true);
+      signOut();
+      return;
+    }
     SessionService.fetchSession()
       .then(async (sessionState) => {
         if (superseded()) return;
@@ -766,12 +825,13 @@ export default function App() {
           if (lastActiveStr) {
             const inactiveMs = Date.now() - parseInt(lastActiveStr, 10);
             if (inactiveMs > maxInactiveMs) {
-              SessionService.logoutSession().catch(() => {});
+              signOut().then((confirmed) => {
+                if (confirmed) alert("Your guest tax session has expired after 15 minutes of inactivity for privacy and security.");
+              });
               purgeSession();
               sessionStorage.removeItem('taxsense_last_active');
               localStorage.removeItem('taxsense_last_active');
               navigateToStep(2);
-              alert("Your guest tax session has expired after 15 minutes of inactivity for privacy and security.");
             }
           }
         } catch {}
@@ -911,6 +971,11 @@ export default function App() {
     if (hours < 18) return `Good Afternoon${suffix}`;
     return `Good Evening${suffix}`;
   };
+
+  // Replaces the whole app, so nothing behind it can be read or used.
+  if (logoutStatus === 'failed') {
+    return <SignOutPendingDialog isRetrying={isSigningOut} onRetry={signOut} />;
+  }
 
   // Prevent any unhydrated flash or flicker by deferring until state is resolved
   if (!hydrated) {
@@ -1080,23 +1145,7 @@ export default function App() {
                 onOpenWhatIf={() => setIsWhatIfOpen(true)}
                 onOpenFilingGuide={() => setIsFilingGuideOpen(true)}
                 onGoogleSignIn={handleGoogleSignIn}
-                onLogout={async () => {
-                  autosaveControllerRef.current?.cancel();
-                  syncRunRef.current++;
-                  setAutosaveError(null);
-                  setIsConflictDialogOpen(false);
-                  updateCloudSyncStatus('idle');
-                  setCloudSyncError(null);
-                  await SessionService.logoutSession().catch(() => {});
-                  GoogleAuthService.revokeSession();
-                  purgeSession();
-                  setGoogleGsiState('ready');
-                  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
-                  if (clientId) {
-                    GoogleAuthService.refreshChallenge(clientId).catch(() => {});
-                  }
-                  navigateToStep(2);
-                }}
+                onLogout={signOut}
               />
 
               {/* Viewport Core Workspace Area */}

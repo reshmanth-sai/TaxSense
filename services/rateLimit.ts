@@ -51,7 +51,8 @@ export const LOGOUT_RATE_LIMIT: RateLimitPolicy = {
   windowSeconds: 60,
   windowSpec: '60 s',
   message: 'Too many logout requests. Please wait a minute.',
-  failMode: 'closed',
+  // Open: a Redis outage must not stop a Google session being revoked in the database.
+  failMode: 'open',
 };
 
 export const OIDC_NONCE_RATE_LIMIT: RateLimitPolicy = {

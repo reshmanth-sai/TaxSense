@@ -1,4 +1,5 @@
 import { apiFetch, setClientCsrfToken } from './apiClient';
+import { getLogoutStatus, setLogoutStatus } from './logoutState';
 import type { UserProfile } from '../store/useTaxStore';
 
 export interface ServerSessionState {
@@ -16,6 +17,26 @@ export interface CloudWorkspaceResponse {
 }
 
 export const SESSION_EXPIRED_MESSAGE = 'Your sign-in has expired. Sign in again to save your work.';
+
+export const LOGOUT_TIMEOUT_MS = 15_000;
+let logoutInFlight: Promise<void> | null = null;
+
+/** Resolves only when the server confirmed the sign-out (2xx). */
+async function requestLogout(): Promise<void> {
+  const signal = AbortSignal.timeout(LOGOUT_TIMEOUT_MS);
+  const post = () => apiFetch('/api/auth/logout', { method: 'POST', signal });
+  let res = await post();
+  let body = await res.json().catch(() => ({}));
+  if (res.status === 403 && body.code === 'CSRF_INVALID') {
+    // Plain fetch: apiFetch is blocked while signing out. Only the token is read; no account is restored.
+    const session = await fetch('/api/session', { credentials: 'same-origin', signal });
+    if (!session.ok) throw new Error(`Session check failed (${session.status})`);
+    setClientCsrfToken((await session.json()).csrfToken ?? null);
+    res = await post();
+    body = await res.json().catch(() => ({}));
+  }
+  if (!res.ok) throw new Error(body.error || `Sign-out failed (${res.status})`);
+}
 
 async function workspaceFetch(assessmentYear: string, init: RequestInit, fallback: string): Promise<CloudWorkspaceResponse> {
   const res = await apiFetch(`/api/workspace?ay=${encodeURIComponent(assessmentYear)}`, {
@@ -81,12 +102,26 @@ export class SessionService {
     return data;
   }
 
-  static async logoutSession(): Promise<void> {
-    try {
-      await apiFetch('/api/auth/logout', { method: 'POST' });
-    } finally {
-      setClientCsrfToken(null);
-    }
+  /**
+   * Rejects unless the server confirmed the sign-out. Until then the sign-out
+   * stays marked as unresolved, which blocks apiFetch and makes App ask for a retry.
+   */
+  static logoutSession(): Promise<void> {
+    logoutInFlight ??= (async () => {
+      // An earlier failure stays visible while it is retried.
+      if (getLogoutStatus() === 'idle') setLogoutStatus('pending');
+      try {
+        await requestLogout();
+        setClientCsrfToken(null);
+        setLogoutStatus('idle');
+      } catch (err) {
+        setLogoutStatus('failed');
+        throw err;
+      } finally {
+        logoutInFlight = null;
+      }
+    })();
+    return logoutInFlight;
   }
 
   static async fetchCloudWorkspace(assessmentYear = '2026-27'): Promise<CloudWorkspaceResponse> {

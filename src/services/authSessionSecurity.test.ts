@@ -2,7 +2,12 @@ import crypto from 'node:crypto';
 import { generateKeyPair, SignJWT, exportJWK, createLocalJWKSet } from 'jose';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AuthRepository } from '../../services/db/authRepository';
-import { resetDbClientForTests, setDbExecutorForTests, SqlExecutor } from '../../services/db/neonClient';
+import {
+  DatabaseUnavailableError,
+  resetDbClientForTests,
+  setDbExecutorForTests,
+  SqlExecutor,
+} from '../../services/db/neonClient';
 import {
   resetRateLimitCacheForTests,
   setRateLimitBackendForTests,
@@ -846,6 +851,177 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
     );
     expect(limitedLogoutRes.statusCode).toBe(429);
     expect(limitedLogoutRes.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
+  });
+
+  it('signing out while Redis is unavailable still ends a Google session', async () => {
+    const challenge = await issueOidcChallenge();
+    const token = await signGoogleToken({ nonce: challenge.nonce });
+    const loginRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: challenge.cookieHeader }, body: { credential: token } },
+      loginRes,
+      { authRepo }
+    );
+    const auth = extractCookiesFromSetCookie(loginRes);
+
+    // What the real backend throws once Redis misses the time limit.
+    const down = async (): Promise<never> => { throw new RateLimitUnavailableError(); };
+    setRateLimitBackendForTests({ limit: down, setKey: down, getKey: down, consumeKey: down });
+    const logoutRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: auth.cookieHeader, 'x-csrf-token': auth.csrfToken } },
+      logoutRes,
+      authRepo
+    );
+    expect(logoutRes.statusCode).toBe(200);
+    expect((logoutRes.headers['Set-Cookie'] as string[]).some((c) => c.includes('Max-Age=0'))).toBe(true);
+
+    setRateLimitBackendForTests(createInMemoryRedisBackend()); // Redis is back; same browser reloads
+    const reloadRes = createMockRes();
+    await sessionHandler({ method: 'GET', headers: { origin: ORIGIN, cookie: auth.cookieHeader } }, reloadRes, authRepo);
+    expect(reloadRes.statusCode).toBe(200);
+    expect(reloadRes.body.authenticated).toBe(false);
+  });
+
+  it('returns 503 without clearing cookies when the database is down, and revokes on retry with the same cookie', async () => {
+    const challenge = await issueOidcChallenge();
+    const token = await signGoogleToken({ nonce: challenge.nonce });
+    const loginRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: challenge.cookieHeader }, body: { credential: token } },
+      loginRes,
+      { authRepo }
+    );
+    const auth = extractCookiesFromSetCookie(loginRes);
+
+    // 1. Database unavailable during session verification -> 503, no Set-Cookie clearing
+    setDbExecutorForTests({
+      async query() {
+        throw new DatabaseUnavailableError();
+      },
+    });
+    const dbDownVerifyRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: auth.cookieHeader, 'x-csrf-token': auth.csrfToken } },
+      dbDownVerifyRes
+    );
+    expect(dbDownVerifyRes.statusCode).toBe(503);
+    expect(dbDownVerifyRes.headers['Set-Cookie']).toBeUndefined();
+
+    // 2. Database fails specifically on UPDATE revocation after lookup succeeds -> 503, no Set-Cookie clearing
+    setDbExecutorForTests({
+      async query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
+        if (sql.includes('UPDATE user_sessions') && sql.includes('SET revoked_at = NOW()')) {
+          throw new DatabaseUnavailableError();
+        }
+        return mockDb.executor.query<T>(sql, params);
+      },
+    });
+    const dbDownRevokeRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: auth.cookieHeader, 'x-csrf-token': auth.csrfToken } },
+      dbDownRevokeRes
+    );
+    expect(dbDownRevokeRes.statusCode).toBe(503);
+    expect(dbDownRevokeRes.headers['Set-Cookie']).toBeUndefined();
+
+    // 3. Database recovers -> session is still active, and retry with the same cookie revokes it
+    setDbExecutorForTests(mockDb.executor);
+    const beforeRetryRes = createMockRes();
+    await sessionHandler({ method: 'GET', headers: { origin: ORIGIN, cookie: auth.cookieHeader } }, beforeRetryRes, authRepo);
+    expect(beforeRetryRes.statusCode).toBe(200);
+    expect(beforeRetryRes.body.authenticated).toBe(true);
+
+    const retryLogoutRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: auth.cookieHeader, 'x-csrf-token': auth.csrfToken } },
+      retryLogoutRes,
+      authRepo
+    );
+    expect(retryLogoutRes.statusCode).toBe(200);
+    expect((retryLogoutRes.headers['Set-Cookie'] as string[]).some((c) => c.includes('Max-Age=0'))).toBe(true);
+
+    const afterRetryRes = createMockRes();
+    await sessionHandler({ method: 'GET', headers: { origin: ORIGIN, cookie: auth.cookieHeader } }, afterRetryRes, authRepo);
+    expect(afterRetryRes.statusCode).toBe(200);
+    expect(afterRetryRes.body.authenticated).toBe(false);
+  });
+
+  it('returns 503 and preserves cookies for guest logout when Redis is down, and revokes on retry', async () => {
+    const guestStartRes = createMockRes();
+    await guestSessionHandler({ method: 'POST', headers: { origin: ORIGIN } }, guestStartRes);
+    expect(guestStartRes.statusCode).toBe(201);
+    const guest = extractCookiesFromSetCookie(guestStartRes);
+
+    const down = async (): Promise<never> => { throw new RateLimitUnavailableError(); };
+    setRateLimitBackendForTests({ limit: down, setKey: down, getKey: down, consumeKey: down });
+
+    const failRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: guest.cookieHeader, 'x-csrf-token': guest.csrfToken } },
+      failRes,
+      authRepo
+    );
+    expect(failRes.statusCode).toBe(503);
+    expect(failRes.headers['Set-Cookie']).toBeUndefined();
+
+    // Redis returns: guest session was not revoked yet, and retry with kept cookie succeeds
+    setRateLimitBackendForTests(createInMemoryRedisBackend());
+    const stillActiveRes = createMockRes();
+    await sessionHandler({ method: 'GET', headers: { origin: ORIGIN, cookie: guest.cookieHeader } }, stillActiveRes, authRepo);
+    expect(stillActiveRes.statusCode).toBe(200);
+    expect(stillActiveRes.body.authMode).toBe('GUEST');
+
+    const retryRes = createMockRes();
+    await logoutHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: guest.cookieHeader, 'x-csrf-token': guest.csrfToken } },
+      retryRes,
+      authRepo
+    );
+    expect(retryRes.statusCode).toBe(200);
+    expect((retryRes.headers['Set-Cookie'] as string[]).some((c) => c.includes('Max-Age=0'))).toBe(true);
+
+    const revokedRes = createMockRes();
+    await sessionHandler({ method: 'GET', headers: { origin: ORIGIN, cookie: guest.cookieHeader } }, revokedRes, authRepo);
+    expect(revokedRes.statusCode).toBe(200);
+    expect(revokedRes.body.authMode).toBeNull();
+  });
+
+  it('still enforces 429 rate limiting on POST /api/auth/logout when Redis is healthy without clearing cookies', async () => {
+    const challenge = await issueOidcChallenge();
+    const token = await signGoogleToken({ nonce: challenge.nonce });
+    const loginRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: challenge.cookieHeader }, body: { credential: token } },
+      loginRes,
+      { authRepo }
+    );
+    const auth = extractCookiesFromSetCookie(loginRes);
+
+    const ip = '198.51.100.88';
+    for (let i = 0; i < 30; i++) {
+      const okRes = createMockRes();
+      await logoutHandler({ method: 'POST', headers: { origin: ORIGIN, 'x-real-ip': ip } }, okRes, authRepo);
+      expect(okRes.statusCode).toBe(200);
+    }
+
+    const limitedRes = createMockRes();
+    await logoutHandler(
+      {
+        method: 'POST',
+        headers: { origin: ORIGIN, 'x-real-ip': ip, cookie: auth.cookieHeader, 'x-csrf-token': auth.csrfToken },
+      },
+      limitedRes,
+      authRepo
+    );
+    expect(limitedRes.statusCode).toBe(429);
+    expect(limitedRes.body.code).toBe('RATE_LIMITED');
+    expect(limitedRes.headers['Set-Cookie']).toBeUndefined();
+
+    const stillSignedInRes = createMockRes();
+    await sessionHandler({ method: 'GET', headers: { origin: ORIGIN, cookie: auth.cookieHeader } }, stillSignedInRes, authRepo);
+    expect(stillSignedInRes.statusCode).toBe(200);
+    expect(stillSignedInRes.body.authenticated).toBe(true);
   });
 
   it('recursively removes rawForm16Text, rejects arbitrary/oversized structures, and preserves valid nested workspace fields', async () => {

@@ -43,11 +43,16 @@ export async function logoutHandler(req: any, res: any, authRepo?: AuthRepositor
     clearSessionCookies(req, res);
     sendJson(res, 200, { success: true });
   } catch (err) {
-    clearSessionCookies(req, res);
+    // Do not clear session cookies when verification/revocation fails:
+    // the browser needs them to retry, and clearing them would cause a retry to falsely succeed.
     if (handleSecurityErrorResponse(res, err)) {
       return;
     }
-    sendJson(res, 500, { error: 'Failed to revoke session cleanly.', status: 500 });
+    sendJson(res, 503, {
+      error: 'Authentication or security infrastructure is unavailable.',
+      code: 'SERVICE_UNAVAILABLE',
+      status: 503,
+    });
   }
 }
 

@@ -71,3 +71,13 @@ G3 re-brief reason: attempt 1 always wrote 80E/80G/80TTA, so a Form 16 without t
 - Claude review edit: one help-text line under the renamed "HRA Exemption" field (it still described HRA received).
 - Claude mutation check: with the old HRA initialisation and 80TTA fallback put back, 4 of 5 G4 tests fail; with the fix, 5 pass.
 - Not covered by an automated test: removal of the second save in `App.acceptExtractedData` (App is not testable in the node test setup); covered by diff review and a scripted reproduction with the real store.
+
+## Logout security fix: L1 (2026-12-16)
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| L1 | Sign-out reported as done while the session stays valid | Gemini xhigh, then Claude rework | `/Users/sai/TaxSense-wt/L1-logout` (baseline `238a31f` + known-failure test) | `api/auth/logout.ts`, `services/rateLimit.ts` (`LOGOUT_RATE_LIMIT` only), `apiClient.ts`, `SessionService.ts`, `logoutState.ts` + test, `SignOutPendingDialog.tsx`, `App.tsx`, `useSessionTimeout.ts`, `authSessionSecurity.test.ts` | integrated (uncommitted) | 421,387 / 534 s |
+
+- Kept from Gemini: the server fix, the server tests, the design (stored marker, block in `apiFetch`, dialog).
+- Reworked by Claude: 4 type errors; guest data stayed on screen until the server answered; several flags decided whether completion ran; other tabs could stay blocked without a retry button if the first tab closed. `useSessionTimeout.ts` needed no change.
+- Mutation check: putting back each of the 4 faults makes tests fail.
