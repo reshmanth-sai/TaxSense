@@ -108,3 +108,16 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Mutation checks for 12: repository ignoring the version, create-only save overwriting, API without 409, client not sending the version, autosave treating a conflict as an error: each makes a test fail.
 - Not tested automatically: the 6 lines in `App.tsx` that send an autosave conflict to the sign-in sync (no browser run).
 - K11-FU1 (your decision, 2026-12-17: stop saving lots): Claude directly. The cloud copy leaves out `lots`; loading rebuilds them with `lotsFromTransactions`, the same call the upload uses. The server now accepts a statement without lots (older copies with lots still load). A 1,500-trade statement now saves (about 890 fitted before). Mutation checks: keeping lots in the snapshot, or not rebuilding them on load, each make a test fail.
+
+## Wave 5: privacy and prompts (2026-12-17)
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| G8 | 11 | Gemini xhigh | `/Users/sai/TaxSense-wt/G8-logs` (baseline `75fb96e`) | `api/extract.ts`, `src/services/extractLogging.test.ts` (new) | integrated (uncommitted) | 82,841 / 97 s |
+| G9 | 15 | Gemini xhigh, then Claude review edit | `/Users/sai/TaxSense-wt/G9-prompt` (baseline `75fb96e`) | `services/ai/promptBuilder.ts`, `api/chat.ts`, `ContextService.ts` + test, `promptBuilder.test.ts` (new) | integrated (uncommitted) | 133,201 / 266 s |
+| G10 | 10 | Gemini xhigh, plan mode (no writes) | `/Users/sai/TaxSense-wt/G10-privacy` | none: draft only | draft in `docs/engineering/PRIVACY_COPY_DRAFT.md`, awaiting your approval | 353,284 / 475 s |
+
+- All three first runs succeeded and stayed inside their allow-lists (G10 wrote nothing).
+- G8: on the old code the tests fail only because the new function is missing, so Claude also put the leak back (logging the reply): a test fails.
+- G9 Claude review edit: the PAN pattern required a boundary, so a PAN glued to text in OCR output ("PANABCDE1234F") was not redacted. Now any PAN-shaped run is redacted. 9 of 11 tests fail on the old code.
+- G10 Claude review: 3 of 33 rows changed (cookies are in fact set; two badge labels).

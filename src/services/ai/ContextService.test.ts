@@ -73,7 +73,7 @@ describe('ContextService.getCurrentContext', () => {
 
     expect(validation.valid).toBe(true);
     expect(context.employeeName).toBe(longEmployeeName.slice(0, 200));
-    expect(context.pan).toBe(longPan.slice(0, 200));
+    expect('pan' in context).toBe(false);
     expect(context.currentStep).toBe(longStep.slice(0, 200));
   });
 });

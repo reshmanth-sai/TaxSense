@@ -1,10 +1,36 @@
 import { Type } from '@google/genai';
-import { generateContentWithRetryAndFallback, mapError } from '../services/ai/googleClient.js';
+import { generateContentWithRetryAndFallback, logStructured, mapError } from '../services/ai/googleClient.js';
 import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 
 // A real Form 16 is 5-15k characters; this is generous headroom, not a
 // budget for arbitrary prompt bodies against the Gemini quota.
 const MAX_TEXT_CHARS = 100_000;
+
+/**
+ * Strips optional markdown code fences and parses the model's JSON extraction reply.
+ * Logs only reply length on failure so extracted taxpayer data never enters logs.
+ */
+export function parseExtractionReply(
+  text: string | undefined,
+  ids: { requestId?: string; correlationId?: string } = {}
+): Record<string, unknown> {
+  let jsonStr = text?.trim() || '{}';
+  if (jsonStr.startsWith('```')) {
+    jsonStr = jsonStr.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  try {
+    return JSON.parse(jsonStr) as Record<string, unknown>;
+  } catch {
+    logStructured('error', 'Extraction reply was not valid JSON', {
+      requestId: ids.requestId,
+      correlationId: ids.correlationId,
+      endpoint: 'extract',
+      errorCategory: 'PARSE_ERROR',
+      errorMessage: `reply length ${text?.length ?? 0}`,
+    });
+    throw new Error('Gemini returned a response that could not be parsed as JSON.');
+  }
+}
 
 export default async function handler(req: any, res: any) {
   try {
@@ -81,17 +107,7 @@ export default async function handler(req: any, res: any) {
       correlationId,
     });
 
-    let jsonStr = response.text?.trim() || '{}';
-    if (jsonStr.startsWith('```')) {
-      jsonStr = jsonStr.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-    }
-    let parsedData: any = {};
-    try {
-      parsedData = JSON.parse(jsonStr);
-    } catch (parseErr) {
-      console.error('[Extract] Failed to parse JSON from response:', jsonStr);
-      throw new Error('Gemini returned a response that could not be parsed as JSON.');
-    }
+    const parsedData = parseExtractionReply(response.text, { requestId, correlationId });
 
     // Sanitize numerical inputs to ensure no negatives or NaN
     const safeData: any = { ...parsedData };

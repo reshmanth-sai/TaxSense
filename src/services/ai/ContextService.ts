@@ -17,7 +17,6 @@ export interface AIContextPayload {
   rawForm16Text?: string;
   employeeName?: string;
   employerName?: string;
-  pan?: string;
   oldRegimeTax: number;
   newRegimeTax: number;
   recommendedRegime: 'OLD' | 'NEW';
@@ -63,7 +62,6 @@ export class ContextService {
       rawForm16Text: (state.rawForm16Text || '').slice(0, MAX_RAW_FORM16_LENGTH),
       employeeName: (income.employeeName || '').slice(0, MAX_TEXT_FIELD_LENGTH),
       employerName: (income.employerName || '').slice(0, MAX_TEXT_FIELD_LENGTH),
-      pan: (income.pan || '').slice(0, MAX_TEXT_FIELD_LENGTH),
       oldRegimeTax: calculation.oldRegime.totalTaxPayable,
       newRegimeTax: calculation.newRegime.totalTaxPayable,
       recommendedRegime: calculation.recommendedRegime,

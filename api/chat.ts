@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { generateContentStreamWithLogging, mapError, DEFAULT_GEMINI_MODEL } from '../services/ai/googleClient.js';
-import { buildSystemPrompt, validateChatContext } from '../services/ai/promptBuilder.js';
+import { buildChatContents, buildSystemPrompt, validateChatContext } from '../services/ai/promptBuilder.js';
 import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 
 // Bounds on what a single request may send to Gemini. The client trims its
@@ -59,10 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     const systemPrompt = buildSystemPrompt(validated.context);
 
-    const contents = messages.map((msg: any) => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: msg.content }],
-    }));
+    const contents = buildChatContents(messages, validated.context);
 
     try {
       const responseStream = await generateContentStreamWithLogging({
