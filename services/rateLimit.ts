@@ -337,12 +337,26 @@ export function resolveClientIp(
  * Checks distributed rate limits via Upstash Redis.
  * Returns `true` if a response (`429` or `503`) was written and handler must exit.
  */
+// K1-FU2: record why and how long each fail-closed 503 took. Never log the identifier (IP or session id).
+function logFailClosed(policies: RateLimitPolicy[], err: any, startedAt: number): void {
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      message: 'Rate limiter unavailable (fail-closed 503)',
+      policies: policies.map((p) => p.name),
+      error: err?.message || 'Redis unavailable',
+      durationMs: Date.now() - startedAt,
+    })
+  );
+}
+
 export async function enforceDistributedRateLimit(
   req: MinimalHeaderRequest,
   res: MinimalHeaderResponse,
   policy: RateLimitPolicy,
   identifier: string
 ): Promise<boolean> {
+  const startedAt = Date.now();
   try {
     const backend = getUpstashBackend();
     const decision = await backend.limit(policy, identifier);
@@ -377,6 +391,7 @@ export async function enforceDistributedRateLimit(
       return false;
     }
 
+    logFailClosed([policy], err, startedAt);
     res.status(503).json({
       error: 'Security rate-limiting service is currently unavailable. Please try again shortly.',
       code: 'RATE_LIMIT_UNAVAILABLE',
@@ -401,6 +416,7 @@ export async function enforceDistributedRateLimitsParallel(
   checks: ParallelRateLimitCheck[]
 ): Promise<boolean> {
   if (checks.length === 0) return false;
+  const startedAt = Date.now();
   try {
     const backend = getUpstashBackend();
     const evaluated = await Promise.all(
@@ -452,6 +468,7 @@ export async function enforceDistributedRateLimitsParallel(
       return false;
     }
 
+    logFailClosed(checks.map((c) => c.policy), err, startedAt);
     res.status(503).json({
       error: 'Security rate-limiting service is currently unavailable. Please try again shortly.',
       code: 'RATE_LIMIT_UNAVAILABLE',

@@ -127,6 +127,68 @@ describe('K1 rate limits fail closed when Redis stalls', () => {
     expect(ms).toBeLessThan(BOUND_MS + SLACK_MS);
   }, 10_000);
 
+  // K1-FU2: every fail-closed 503 leaves one log line with why and how long,
+  // without the identifier (IP or session id) or any credential.
+  function closedLogs(spy: ReturnType<typeof vi.spyOn>) {
+    return spy.mock.calls
+      .map((args) => JSON.parse(String(args[0])))
+      .filter((line) => line.message === 'Rate limiter unavailable (fail-closed 503)');
+  }
+
+  it('a fail-closed 503 logs the policy, reason and duration, without the identifier', async () => {
+    const rl = await load();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { res } = fakeRes();
+      await rl.enforceDistributedRateLimit(req, res, rl.AUTH_IP_RATE_LIMIT, '203.0.113.7');
+      const logs = closedLogs(spy);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({ level: 'error', policies: [rl.AUTH_IP_RATE_LIMIT.name] });
+      expect(logs[0].error).toMatch(/did not answer/);
+      expect(logs[0].durationMs).toBeGreaterThanOrEqual(BOUND_MS - 50);
+      const raw = spy.mock.calls.map((a) => String(a[0])).join('\n');
+      expect(raw).not.toContain('203.0.113.7');
+      expect(raw).not.toContain('stalled-test-token');
+    } finally {
+      spy.mockRestore();
+    }
+  }, 10_000);
+
+  it('a parallel fail-closed 503 logs every policy once, without identifiers', async () => {
+    const rl = await load();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { res } = fakeRes();
+      await rl.enforceDistributedRateLimitsParallel(req, res, [
+        { policy: rl.AI_SESSION_MINUTE_LIMIT, identifier: 'sess-1' },
+        { policy: rl.AI_IP_BURST_LIMIT, identifier: '203.0.113.7' },
+      ]);
+      const logs = closedLogs(spy);
+      expect(logs).toHaveLength(1);
+      expect(logs[0].policies).toEqual([rl.AI_SESSION_MINUTE_LIMIT.name, rl.AI_IP_BURST_LIMIT.name]);
+      expect(logs[0].durationMs).toBeGreaterThanOrEqual(BOUND_MS - 50);
+      const raw = spy.mock.calls.map((a) => String(a[0])).join('\n');
+      expect(raw).not.toContain('sess-1');
+      expect(raw).not.toContain('203.0.113.7');
+    } finally {
+      spy.mockRestore();
+    }
+  }, 10_000);
+
+  it('a fail-open pass does not log a fail-closed error', async () => {
+    const rl = await load();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { res } = fakeRes();
+      await rl.enforceDistributedRateLimit(req, res, rl.HEALTH_RATE_LIMIT, '203.0.113.7');
+      expect(closedLogs(spy)).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+  }, 10_000);
+
   // Single-use keys (OIDC nonce) and guest revocation have no fail-open mode:
   // a stall must surface as RateLimitUnavailableError (503) instead of hanging
   // the request until the platform kills it.
