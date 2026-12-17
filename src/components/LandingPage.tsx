@@ -604,7 +604,7 @@ export default function LandingPage({ onStart }: LandingPageProps) {
               </div>
               <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
-                <span>No account required • Nothing written to our database</span>
+                <span>No account required • Guest mode writes nothing to our database</span>
               </div>
             </div>
 

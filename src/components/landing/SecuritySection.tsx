@@ -63,11 +63,11 @@ export const SecuritySection: React.FC = React.memo(() => {
               <Shield className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Nothing stored on our servers</h3>
-              <span className="text-2xs font-mono text-emerald-600 dark:text-[#16E27A] font-bold uppercase tracking-wider block">No database writes</span>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Guest mode stores nothing on our servers</h3>
+              <span className="text-2xs font-mono text-emerald-600 dark:text-[#16E27A] font-bold uppercase tracking-wider block">Guest: no database writes</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              We write no Form 16, no PAN, and no salary figure to a database. Your working session is kept in this browser's own storage and clears after 30 minutes of inactivity.
+              In Guest mode we write no Form 16, PAN or salary figure to a database; your session stays in this tab and clears on tab close or after 30 minutes idle. If you sign in, your workspace is saved on our servers (never raw files or Form 16 text) until you delete it in Settings.
             </p>
           </PremiumCard>
         </CardSpotlight>

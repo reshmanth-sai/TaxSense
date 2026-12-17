@@ -45,3 +45,12 @@ Drafted by Gemini (G10, read-only) from facts Claude checked in the code; review
 1. **Deleting saved data.** Resolved: a 'Delete my saved data' control is added in Settings; rows 25 and 28 describe it. It deletes the tax workspace, not the sign-in record (Google name and email).
 2. **Google's terms for Gemini.** Whether Google keeps or trains on what TaxSense sends depends on the Gemini API plan in use. No retention claim is made until you confirm the plan. Row 4 drops the old 'Never used for AI training' claim for that reason.
 3. **Heading of the upload card** (`LegalSection.tsx` line 93, 'What happens to a Form 16 you upload'): with row 23 it also covers the copilot; a heading such as 'What we send to Google Gemini' would match.
+
+## Addendum: rows 34–37 (approved and applied 2026-12-17)
+
+| # | Location | Current | Proposed |
+|---|---|---|---|
+| 34 | `src/components/landing/SecuritySection.tsx:66` (heading) | Nothing stored on our servers | Guest mode stores nothing on our servers |
+| 35 | `src/components/landing/SecuritySection.tsx:67` (label) | No database writes | Guest: no database writes |
+| 36 | `src/components/landing/SecuritySection.tsx:70` (body) | We write no Form 16, no PAN, and no salary figure to a database. Your working session is kept in this browser's own storage and clears after 30 minutes of inactivity. | In Guest mode we write no Form 16, PAN or salary figure to a database; your session stays in this tab and clears on tab close or after 30 minutes idle. If you sign in, your workspace is saved on our servers (never raw files or Form 16 text) until you delete it in Settings. |
+| 37 | `src/components/LandingPage.tsx:607` (footer) | No account required • Nothing written to our database | No account required • Guest mode writes nothing to our database |
