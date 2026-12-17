@@ -13,12 +13,12 @@ const faqsData: FAQItem[] = [
   {
     category: 'security',
     q: "Where does my Form 16 actually go?",
-    a: "To read your PDF, TaxSense sends it over an encrypted connection to Google's Gemini API, which returns the text. We discard the file at that point. Nothing is written to a TaxSense database — we keep no copy of your PAN, your salary figures, or the document itself. Your working session is stored in this browser's own storage so you can close the tab and come back, and it clears after 30 minutes of inactivity."
+    a: "To read your Form 16 (PDF or image), TaxSense sends it over TLS to Google's Gemini API, then discards it — we never store the file or raw text. In Guest mode, your session stays in this tab's sessionStorage only and clears on tab close or 30 minutes of inactivity. If you sign in with Google, your extracted profile (including PAN and salary) and workspace are saved in our database so you can open them on another device."
   },
   {
     category: 'security',
     q: "Can I use TaxSense without uploading any document?",
-    a: "Yes, and it is the most private way to use it. Every calculation runs on numbers, not documents. Type your gross salary, TDS and deductions into the calculator and you get the same side-by-side regime comparison — those figures never leave your browser. Uploading a Form 16 only saves you the typing."
+    a: "Yes, and it is the most private way to use it. Type your gross salary, TDS and deductions directly for the same side-by-side comparison. In Guest mode, those numbers stay in this browser unless you use the AI copilot. Signing in saves them on our servers."
   },
   {
     category: 'filing',

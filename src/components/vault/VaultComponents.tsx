@@ -801,8 +801,8 @@ export const BreathingIllustration: React.FC<{ active: boolean }> = ({ active })
 // ----------------------------------------------------
 export const ReassuranceText: React.FC = () => {
   const messages = [
-    "Your document is discarded after processing — nothing is stored on our servers.",
-    "Nothing is permanently stored in our databases.",
+    "Your file is discarded after reading and never stored on our servers.",
+    "Guest sessions never write to our database.",
     "Extracting text from your document...",
     "Applying AY 2026-27 slabs to your figures..."
   ];
@@ -2501,13 +2501,13 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
                 {guidedFilingStep === 1 && "Everything here was automatically extracted from your Form 16. You remain in control and can verify the ledger entries before filing."}
                 {guidedFilingStep === 2 && "Verify your income ledgers. Your gross salary corresponds to section 17(1) of Form 16. You can edit any parameters if needed."}
                 {guidedFilingStep === 4 && "This is a pre-filing compliance audit check. Switched regime liability calculations are verified against AY 2026-27 rules."}
-                {guidedFilingStep === 5 && "Final verification before return ledger generation. This step logs your optimization history inside your local secure browser storage."}
+                {guidedFilingStep === 5 && "Final review before generating your return. Guest work stays in this tab; signed-in returns save to your account."}
               </p>
 
               <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.06] space-y-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider relative z-10">
                 <div className="flex items-center gap-2">
                   <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  <span>Your data stays securely on your device</span>
+                  <span>Tab-only for guests; saved on sign-in</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />

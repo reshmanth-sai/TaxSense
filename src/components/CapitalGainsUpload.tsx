@@ -210,7 +210,7 @@ export default function CapitalGainsUpload() {
             We'll match every buy/sell, apply the Section 112A grandfathering rule, and fill in your STCG/LTCG automatically.
           </p>
         </div>
-        <SecurityBadge icon={Lock} text="Never leaves your browser" />
+        <SecurityBadge icon={Lock} text="Parsed in browser; trades save if signed in" />
       </div>
 
       {existingSummary && !showUploadFlow && (

@@ -121,3 +121,15 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - G8: on the old code the tests fail only because the new function is missing, so Claude also put the leak back (logging the reply): a test fails.
 - G9 Claude review edit: the PAN pattern required a boundary, so a PAN glued to text in OCR output ("PANABCDE1234F") was not redacted. Now any PAN-shaped run is redacted. 9 of 11 tests fail on the old code.
 - G10 Claude review: 3 of 33 rows changed (cookies are in fact set; two badge labels).
+
+### Wave 5b: delete control and privacy wording (2026-12-17)
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| G15 | delete my saved data | Gemini xhigh | `/Users/sai/TaxSense-wt/G15-delete` (baseline `edffb29`) | `src/services/CloudWorkspaceSync.ts`, `src/App.tsx` (Settings Danger Zone + handler), `src/services/deleteSavedWorkspace.test.ts` (new) | integrated (uncommitted) | 257,705 / 166 s |
+| G16 | 10 (approved wording) | Gemini xhigh | `/Users/sai/TaxSense-wt/G16-copy` (baseline `edffb29`) | the 8 component files named in `PRIVACY_COPY_DRAFT.md` | integrated (uncommitted) | 120,572 / 76 s |
+
+- Both first runs succeeded and stayed inside their allow-lists; no Claude edits. agy also wrote an `ijfw/` folder in each copy (hook output, not integrated).
+- G15 order: pause autosave, wait for the save in flight, delete on the server, then sign out. A failed delete resumes autosave. Mutation checks (no wait, no resume, `idle()` not waiting): each makes a test fail.
+- G16: all 33 approved strings found in the files; the Google privacy link kept; the `LegalSection.tsx` heading left alone (open question 3).
+- Not tested automatically: the Settings button wiring in `App.tsx` (no browser run).

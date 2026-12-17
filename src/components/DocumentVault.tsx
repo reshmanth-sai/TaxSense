@@ -641,9 +641,9 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
 
             {/* Privacy & Trust Assurances */}
             <div className="flex flex-wrap items-center justify-center gap-3 pt-6 border-t border-slate-900/50">
-              <SecurityBadge icon={Lock} text="Stored locally in your browser" />
+              <SecurityBadge icon={Lock} text="Tab-only unless signed in" />
               <SecurityBadge icon={Cpu} text="Analyzed via Gemini AI" />
-              <SecurityBadge icon={ShieldCheck} text="No permanent storage" />
+              <SecurityBadge icon={ShieldCheck} text="Raw files never stored" />
               <SecurityBadge icon={RefreshCw} text="Encrypted transmission" />
               <SecurityBadge icon={Sparkles} text="Verified AI extraction" />
             </div>
@@ -815,7 +815,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
             <div className="flex items-center gap-2 pt-2 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider font-mono select-none">
               <span>Read by Google Gemini</span>
               <span>•</span>
-              <span>Not saved to our servers</span>
+              <span>File not saved on servers</span>
             </div>
           </div>
         </div>

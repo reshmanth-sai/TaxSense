@@ -61,7 +61,7 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
                 <span>Your PDF is read by Google Gemini</span>
               </div>
               <p className="text-slate-500 leading-relaxed pl-6">
-                To extract text, your Form 16 is sent over TLS to Google's Gemini API and dropped once the text returns. Typed figures are never sent anywhere — skip the upload if you would rather no third party saw the document.
+                Form 16 (PDF/image) goes over TLS to Gemini API, then is discarded. AI copilot also sends messages, screen figures, names, and up to 1,500 Form 16 chars (PAN removed) to Gemini. Signed-in figures save on our servers.
               </p>
             </div>
 
@@ -81,7 +81,7 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
                 <span>Ephemeral Session Memory Purge</span>
               </div>
               <p className="text-slate-500 leading-relaxed pl-6">
-                Guest sessions are automatically deleted upon closing the browser tab. No permanent records remain on cloud servers.
+                Guest sessions clear on tab close or 30 min idle, with nothing on our servers. Signed-in workspaces stay in our database until you delete them in Settings.
               </p>
             </div>
           </div>
@@ -90,7 +90,7 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
           <div className="pt-3 border-t border-slate-200 dark:border-white/[0.06] flex items-center justify-between text-[10px] text-slate-400 font-mono">
             <span className="flex items-center gap-1">
               <Cpu className="w-3.5 h-3.5 text-emerald-500" />
-              Gemini gateway: active for document text extraction
+              Gemini API: used for Form 16 OCR and AI copilot
             </span>
             <button
               onClick={onClose}

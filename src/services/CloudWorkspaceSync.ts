@@ -261,7 +261,7 @@ export function createDebouncedCloudAutosaveController(options: {
           if (err instanceof CloudWorkspaceConflictError && options.onConflict) options.onConflict();
           else options.onSaveError?.(err?.message || 'Cloud workspace auto-save deferred.');
         }
-      })();
+      })().catch(() => {});
     }, delayMs);
   };
 
@@ -270,5 +270,31 @@ export function createDebouncedCloudAutosaveController(options: {
     cancel();
   };
 
-  return { schedule, cancel, dispose };
+  const idle = (): Promise<void> => inFlight;
+
+  return { schedule, cancel, dispose, idle };
+}
+
+/**
+ * Deletes the signed-in user's saved cloud workspace without letting autosave
+ * write on-screen state back over the deletion. Never resumes autosave after a
+ * successful delete.
+ */
+export async function deleteSavedWorkspace(deps: {
+  pauseAutosave: () => void;
+  resumeAutosave: () => void;
+  waitForAutosave: () => Promise<void>;
+  deleteRemote: () => Promise<void>;
+  signOut: () => Promise<boolean>;
+}): Promise<'deleted' | 'deleted-signout-pending'> {
+  deps.pauseAutosave();
+  await deps.waitForAutosave();
+  try {
+    await deps.deleteRemote();
+  } catch (err) {
+    deps.resumeAutosave();
+    throw err;
+  }
+  const ok = await deps.signOut();
+  return ok ? 'deleted' : 'deleted-signout-pending';
 }

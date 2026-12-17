@@ -99,7 +99,7 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
     "Calculating deductions under Sec 80C & 80D...",
     "Comparing Old vs New Regime tax slabs...",
     "Checking salary and deduction figures for gaps...",
-    "Assembling local browser workspace payload...",
+    "Assembling workspace payload...",
     "Generating verified JSON return package...",
     "Assembling your filing summary..."
   ];
@@ -202,8 +202,8 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
                 
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
                   {isComplete 
-                    ? 'Everything has been verified against AY 2026–27 tax rules and assembled locally on your device.'
-                    : 'Your filing environment is being assembled securely on your device.'
+                    ? 'Checked with AY 2026–27 rules — saved to your account on sign-in, or this tab only for guests.'
+                    : 'Preparing your filing workspace using AY 2026–27 tax rules.'
                   }
                 </p>
               </div>
@@ -329,7 +329,7 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
 
                         <div className="bg-white dark:bg-slate-950/60 p-2.5 rounded-xl border border-slate-200/80 dark:border-white/[0.02]">
                           <span className="text-[9px] text-slate-500 uppercase tracking-wider block font-bold">Storage</span>
-                          <span className="font-bold text-blue-600 dark:text-cyan-400 font-mono">Browser only</span>
+                          <span className="font-bold text-blue-600 dark:text-cyan-400 font-mono">Tab or account</span>
                         </div>
                       </div>
                     </div>
@@ -396,7 +396,7 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
                     { label: 'Tax Regime', val: recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime', color: 'text-blue-600 dark:text-blue-400' },
                     { label: 'Return Type', val: 'ITR-1', color: 'text-purple-600 dark:text-purple-300' },
                     { label: 'Compliance', val: 'Verified', color: 'text-emerald-600 dark:text-emerald-400' },
-                    { label: 'Storage', val: 'Browser only', color: 'text-blue-600 dark:text-cyan-400' },
+                    { label: 'Storage', val: 'Tab or account', color: 'text-blue-600 dark:text-cyan-400' },
                     { label: 'Workspace', val: 'Ready', color: 'text-emerald-600 dark:text-emerald-400' }
                   ].map((card) => (
                     <div key={card.label} className="bg-slate-100/80 dark:bg-slate-900/60 border border-slate-200 dark:border-white/[0.06] p-3 rounded-2xl text-left space-y-1">
@@ -438,7 +438,7 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
                   </div>
 
                   <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 px-2.5 py-1 rounded-lg border border-emerald-500/20">
-                    ✓ Downloads locally
+                    Local export · saved on sign-in
                   </span>
                 </div>
 
@@ -493,7 +493,7 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
             <div className="flex items-center justify-between text-[9.5px] font-mono text-slate-500 dark:text-slate-400 uppercase tracking-wider pt-3 border-t border-slate-200 dark:border-white/[0.04]">
               <div className="flex items-center gap-1.5">
                 <Lock className="w-3 h-3 text-slate-500" />
-                <span>Stored Locally On Your Device</span>
+                <span>Guest: Tab Only · Saved on Sign-In</span>
               </div>
               <span>AY 2026–27 Rules</span>
             </div>

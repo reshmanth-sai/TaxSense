@@ -111,7 +111,7 @@ const SANDBOX_FEATURES: Feature[] = [
     hoverColorClass: 'group-hover/item:text-sky-500 dark:group-hover/item:text-sky-400',
     hoverContainerClass: 'group-hover/item:bg-sky-500/10 group-hover/item:border-sky-500/30 dark:group-hover/item:bg-sky-400/15 dark:group-hover/item:border-sky-400/30',
     title: 'Auto cleanup',
-    description: 'Session clears after 30 minutes of inactivity',
+    description: 'Clears after 30 min idle or tab close',
   },
   {
     icon: Info,
@@ -135,8 +135,8 @@ const SECURE_FEATURES: Feature[] = [
     iconClass: 'group-hover/item:scale-110 transition-transform duration-300',
     hoverColorClass: 'group-hover/item:text-emerald-500 dark:group-hover/item:text-emerald-400',
     hoverContainerClass: 'group-hover/item:bg-emerald-500/10 group-hover/item:border-emerald-500/30 dark:group-hover/item:bg-emerald-400/15 dark:group-hover/item:border-emerald-400/30',
-    title: 'No auto-expiry',
-    description: 'Skips the 30-minute sandbox cleanup until you sign out',
+    title: '7-day sign-in',
+    description: 'Saved on our servers; sign-in lasts 7 days',
   },
   {
     icon: MessageSquare,
@@ -145,7 +145,7 @@ const SECURE_FEATURES: Feature[] = [
     hoverContainerClass: 'group-hover/item:bg-violet-500/10 group-hover/item:border-violet-500/30 dark:group-hover/item:bg-violet-500/20 dark:group-hover/item:border-violet-400/30',
     title: 'AI History',
     description: 'Continue previous AI conversations',
-    subtext: 'Never used for AI training.',
+    subtext: 'Newest 100 messages saved.',
   }
 ];
 
@@ -429,7 +429,7 @@ export default function WorkspaceSelection({
               Your Private AI Tax Assistant
             </h1>
             <p className="text-sm sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-md mx-auto font-medium">
-              Upload a Form 16 or type your salary, with nothing written to our servers -- or sign in to keep your workspace in this browser.
+              Use Guest mode in this browser with nothing on our servers -- or sign in with Google to save and sync your workspace.
             </p>
           </div>
 
@@ -603,7 +603,7 @@ export default function WorkspaceSelection({
           {/* Info Banner Box */}
           <div className="flex items-center justify-center gap-2 py-3 px-4 rounded-[8px] bg-slate-100/50 dark:bg-white/[0.015] border border-slate-200 dark:border-white/[0.04] text-xs text-slate-600 dark:text-slate-400 max-w-xl mx-auto mt-8 mb-6 relative z-10 select-none">
             <Info className="w-3.5 h-3.5 text-primary-action flex-shrink-0" aria-hidden="true" />
-            <span>Only Continue Securely keeps your session — pick up where you left off in this browser. Nothing is uploaded to our servers.</span>
+            <span>Guest sessions clear on tab close or 30 min idle. Signing in saves your workspace on our servers to open on another device.</span>
           </div>
 
           {/* Centered Trust Footer Badges */}
@@ -612,13 +612,13 @@ export default function WorkspaceSelection({
               <Lock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> No login required
             </div>
             <div className="text-2xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
-              <Shield className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> No database record
+              <Shield className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> No DB in Guest mode
             </div>
             <div className="text-2xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
               <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Read by Google Gemini
             </div>
             <div className="text-2xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
-              <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Saved in this browser
+              <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Syncs when signed in
             </div>
           </div>
 
