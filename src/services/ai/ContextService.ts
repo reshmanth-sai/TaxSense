@@ -1,6 +1,10 @@
 import { useTaxStore } from '../../store/useTaxStore';
 import { buildTaxData, calculateTax } from '../../utils/taxCalculator';
 
+// Must match MAX_RAW_FORM16_LENGTH and MAX_TEXT_FIELD_LENGTH in services/ai/promptBuilder.ts.
+const MAX_RAW_FORM16_LENGTH = 1500;
+const MAX_TEXT_FIELD_LENGTH = 200;
+
 export interface AIContextPayload {
   grossSalary: number;
   tdsDeducted: number;
@@ -55,11 +59,11 @@ export class ContextService {
       formType,
       hasCapitalGains,
       uploadedFilesCount: state.uploadedFiles?.length || 0,
-      currentStep: state.currentStep,
-      rawForm16Text: state.rawForm16Text || '',
-      employeeName: income.employeeName || '',
-      employerName: income.employerName || '',
-      pan: income.pan || '',
+      currentStep: (state.currentStep || '').slice(0, MAX_TEXT_FIELD_LENGTH),
+      rawForm16Text: (state.rawForm16Text || '').slice(0, MAX_RAW_FORM16_LENGTH),
+      employeeName: (income.employeeName || '').slice(0, MAX_TEXT_FIELD_LENGTH),
+      employerName: (income.employerName || '').slice(0, MAX_TEXT_FIELD_LENGTH),
+      pan: (income.pan || '').slice(0, MAX_TEXT_FIELD_LENGTH),
       oldRegimeTax: calculation.oldRegime.totalTaxPayable,
       newRegimeTax: calculation.newRegime.totalTaxPayable,
       recommendedRegime: calculation.recommendedRegime,

@@ -81,3 +81,16 @@ G3 re-brief reason: attempt 1 always wrote 80E/80G/80TTA, so a Form 16 without t
 - Kept from Gemini: the server fix, the server tests, the design (stored marker, block in `apiFetch`, dialog).
 - Reworked by Claude: 4 type errors; guest data stayed on screen until the server answered; several flags decided whether completion ran; other tabs could stay blocked without a retry button if the first tab closed. `useSessionTimeout.ts` needed no change.
 - Mutation check: putting back each of the 4 faults makes tests fail.
+
+## Wave 3: chat (2026-12-17)
+
+Liveness gate re-run first: READY passed; the file probe failed twice with relative paths (Gemini tried shell, which is denied, and wrote nothing) and passed once briefed with absolute paths and "no shell". `agy` 1.5.32 is the latest. Task cards now give absolute paths.
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| G5 | 1 | Gemini xhigh | `/Users/sai/TaxSense-wt/G5-chatctx` (baseline `8863b19`) | `src/services/ai/ContextService.ts`, `ContextService.test.ts` (new) | integrated (uncommitted) | 91,597 / 85 s |
+| G6 | 2 | Gemini xhigh | `/Users/sai/TaxSense-wt/G6-chatmem` (baseline `8863b19`) | `src/services/ai/ConversationMemory.ts`, `ConversationMemory.test.ts` (new) | integrated (uncommitted) | 56,007 / 79 s |
+
+- Both first runs succeeded; both stayed inside their allow-lists. An `ijfw/` folder in each copy was written by the IJFW hook, not the agent, and was not integrated.
+- Claude review: no edits needed. Against the old code, 2 of 3 G5 tests and 2 of 4 G6 tests fail; with the fix all pass.
+- Incident (Claude, not an agent): a shell loop that failed to `cd` ran its commands in the original `/Users/sai/TAXSENSE`. It created one symlink `node_modules/node_modules`, which was removed after checking its target. No test ran (no test files matched), no stash or ref changed, the 19 changed files there are unchanged. An empty `node_modules/.vite-temp` folder was left as found. Later loops check the folder before running anything.

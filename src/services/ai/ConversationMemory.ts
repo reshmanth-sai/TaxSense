@@ -1,4 +1,4 @@
-import { ChatMessageItem } from '../../store/useTaxStore';
+import type { ChatMessageItem } from '../../store/useTaxStore';
 
 export class ConversationMemory {
   /**
@@ -8,6 +8,8 @@ export class ConversationMemory {
   // Older turns are dropped from the front; the system prompt carries the
   // user's tax context separately, so nothing load-bearing is lost.
   static readonly MAX_HISTORY = 30;
+  // Must match MAX_MESSAGE_CHARS in api/chat.ts, which rejects longer messages.
+  static readonly MAX_MESSAGE_CHARS = 4000;
 
   static formatForAPI(history: ChatMessageItem[]): Array<{ role: string; content: string }> {
     const recent = history.slice(-ConversationMemory.MAX_HISTORY);
@@ -21,7 +23,10 @@ export class ConversationMemory {
 
     return recent.slice(startIndex).map(msg => ({
       role: msg.role === 'assistant' ? 'assistant' : 'user',
-      content: msg.content
+      content:
+        typeof msg.content === 'string'
+          ? msg.content.slice(0, ConversationMemory.MAX_MESSAGE_CHARS)
+          : '',
     }));
   }
 
