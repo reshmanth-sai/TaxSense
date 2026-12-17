@@ -29,7 +29,7 @@ import { logoutHandler } from '../../api/auth/logout';
 import { sessionHandler } from '../../api/session';
 import { guestSessionHandler } from '../../api/session/guest';
 import { workspaceHandler } from '../../api/workspace';
-import { sanitizeWorkspacePayload, WorkspaceValidationError } from '../../services/db/authRepository';
+import { sanitizeWorkspacePayload, WorkspaceConflictError, WorkspaceValidationError } from '../../services/db/authRepository';
 import { RateLimitUnavailableError } from '../../services/rateLimit';
 import chatHandler from '../../api/chat';
 import extractHandler from '../../api/extract';
@@ -469,6 +469,53 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
     expect(idorRes.statusCode).toBe(403);
   });
 
+  it('workspace PUT passes expectedVersion to the repository, answers 409 on a stale save and 400 on a bad version', async () => {
+    const challenge = await issueOidcChallenge();
+    const token = await signGoogleToken({ sub: 'sub-V', email: 'userV@example.com', name: 'User V', nonce: challenge.nonce });
+    const loginRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN, 'user-agent': 'vitest', cookie: challenge.cookieHeader }, body: { credential: token } },
+      loginRes,
+      { authRepo }
+    );
+    expect(loginRes.statusCode).toBe(200);
+    const auth = extractCookiesFromSetCookie(loginRes);
+    const put = (body: Record<string, unknown>, repo: AuthRepository) => {
+      const res = createMockRes();
+      return workspaceHandler(
+        { method: 'PUT', headers: { origin: ORIGIN, cookie: auth.cookieHeader, 'x-csrf-token': auth.csrfToken }, query: { ay: '2026-27' }, body: { workspace: { formType: 'ITR-1' }, ...body } },
+        res,
+        repo
+      ).then(() => res);
+    };
+
+    const seen: unknown[] = [];
+    const recording = Object.create(authRepo) as AuthRepository;
+    recording.upsertUserWorkspace = async (_u, ay, data, expectedVersion) => {
+      seen.push(expectedVersion);
+      return { assessmentYear: ay, workspaceData: data as Record<string, unknown>, updatedAt: 'now', version: 8 };
+    };
+    const ok = await put({ expectedVersion: 7 }, recording);
+    expect(ok.statusCode).toBe(200);
+    expect(ok.body.version).toBe(8);
+    await put({ expectedVersion: null }, recording);
+    await put({}, recording);
+    expect(seen).toEqual([7, null, undefined]);
+
+    for (const bad of [0, -1, 1.5, '3', {}]) {
+      expect((await put({ expectedVersion: bad }, recording)).statusCode).toBe(400);
+    }
+    expect(seen).toHaveLength(3);
+
+    const conflicting = Object.create(authRepo) as AuthRepository;
+    conflicting.upsertUserWorkspace = async () => {
+      throw new WorkspaceConflictError();
+    };
+    const stale = await put({ expectedVersion: 1 }, conflicting);
+    expect(stale.statusCode).toBe(409);
+    expect(stale.body.code).toBe('WORKSPACE_CONFLICT');
+  });
+
   it('rejects tampered, expired, and CSRF-mismatched session cookies', async () => {
     const challenge = await issueOidcChallenge();
     const token = await signGoogleToken({ nonce: challenge.nonce });
@@ -679,7 +726,7 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
     expect(executedSql.some((s) => s.includes('CREATE TABLE IF NOT EXISTS user_sessions'))).toBe(true);
 
     const secondRun = await runMigrations(undefined, migrationDb);
-    expect(appliedVersions.size).toBe(1);
+    expect(appliedVersions.size).toBe(firstRun.applied.length);
     expect(secondRun.applied).toEqual([]);
     expect(secondRun.skipped).toContain('001_initial_auth_and_workspaces.sql');
   });
@@ -1214,7 +1261,7 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
     };
 
     const resTx = await runMigrations(undefined, txDb);
-    expect(txCalls).toBe(1);
+    expect(txCalls).toBe(resTx.applied.length); // one transaction per migration file
     expect(resTx.applied).toContain('001_initial_auth_and_workspaces.sql');
   });
 

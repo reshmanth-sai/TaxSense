@@ -94,3 +94,17 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Both first runs succeeded; both stayed inside their allow-lists. An `ijfw/` folder in each copy was written by the IJFW hook, not the agent, and was not integrated.
 - Claude review: no edits needed. Against the old code, 2 of 3 G5 tests and 2 of 4 G6 tests fail; with the fix all pass.
 - Incident (Claude, not an agent): a shell loop that failed to `cd` ran its commands in the original `/Users/sai/TAXSENSE`. It created one symlink `node_modules/node_modules`, which was removed after checking its target. No test ran (no test files matched), no stash or ref changed, the 19 changed files there are unchanged. An empty `node_modules/.vite-temp` folder was left as found. Later loops check the folder before running anything.
+
+## Wave 4: persistence (2026-12-17)
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| G7 | 9 | Gemini xhigh | `/Users/sai/TaxSense-wt/G7-snapshot` (baseline `dcc1275`) | `CloudWorkspaceSync.ts` (`workspaceSnapshot` only), `useTaxStore.ts` (`addFilingHistory` only), `App.tsx` (`executeFilingSubmission` only), `workspaceSnapshotLimits.test.ts` (new) | integrated (uncommitted) | 220,484 / 156 s |
+| 12 | 12 (B-07) | Claude directly | hardening | `db/migrations/002_workspace_version.sql` (new), `authRepository.ts`, `api/workspace.ts`, `SessionService.ts`, `CloudWorkspaceSync.ts` (autosave controller), `App.tsx` (conflict wiring), tests | integrated (uncommitted) | n/a |
+
+- G7 first run succeeded, inside its allow-list; no Claude edits. All 3 new tests fail on the old code.
+- 12 ran after G7 was integrated, because both touch `CloudWorkspaceSync.ts` and `App.tsx`.
+- Migration `002_workspace_version.sql` was applied to `hardening-test` only (see `db/proposed/TEST_BRANCH_HISTORY.md`); production is untouched.
+- Mutation checks for 12: repository ignoring the version, create-only save overwriting, API without 409, client not sending the version, autosave treating a conflict as an error: each makes a test fail.
+- Not tested automatically: the 6 lines in `App.tsx` that send an autosave conflict to the sign-in sync (no browser run).
+- K11-FU1 (your decision, 2026-12-17: stop saving lots): Claude directly. The cloud copy leaves out `lots`; loading rebuilds them with `lotsFromTransactions`, the same call the upload uses. The server now accepts a statement without lots (older copies with lots still load). A 1,500-trade statement now saves (about 890 fitted before). Mutation checks: keeping lots in the snapshot, or not rebuilding them on load, each make a test fail.

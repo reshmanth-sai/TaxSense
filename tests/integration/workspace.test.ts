@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { neon } from '@neondatabase/serverless';
-import { AuthRepository } from '../../services/db/authRepository';
+import { AuthRepository, WorkspaceConflictError } from '../../services/db/authRepository';
 import { decideSignInWorkspace, workspaceSnapshot } from '../../src/services/CloudWorkspaceSync';
 import { useTaxStore } from '../../src/store/useTaxStore';
 import { buildSchedule112A, lotsFromTransactions, summarize } from '../../src/utils/capitalGains/fifoEngine';
@@ -38,4 +38,24 @@ it('I1: a guest snapshot with a broker statement is stored and read back as the 
 
   expect(stored?.workspaceData).toEqual(JSON.parse(JSON.stringify(guest)));
   expect(decideSignInWorkspace(guest, stored!.workspaceData)).toBe('already-saved');
+});
+
+// Finding 12 (B-07): a save carries the version it was based on; a stale save is refused.
+it('I12: two saves from the same version: the second is refused and the first is kept', async () => {
+  const repo = new AuthRepository({ query: async (text, params) => (await sql.query(text, params)) as any[] });
+  const ay = '2031-32';
+  const created = await repo.upsertUserWorkspace(userId, ay, { formType: 'ITR-1' }, null);
+  expect(created.version).toBe(1);
+  await expect(repo.upsertUserWorkspace(userId, ay, { formType: 'ITR-2' }, null)).rejects.toBeInstanceOf(WorkspaceConflictError);
+
+  const tabA = await repo.upsertUserWorkspace(userId, ay, { multiHouse: true }, 1);
+  expect(tabA.version).toBe(2);
+  await expect(repo.upsertUserWorkspace(userId, ay, { foreignAssets: true }, 1)).rejects.toBeInstanceOf(WorkspaceConflictError);
+
+  const stored = await repo.getUserWorkspace(userId, ay);
+  expect(stored).toMatchObject({ workspaceData: { multiHouse: true }, version: 2 });
+
+  // A client that does not send a version (an old browser tab) still saves.
+  expect((await repo.upsertUserWorkspace(userId, ay, { formType: 'ITR-1' })).version).toBe(3);
+  await repo.deleteUserWorkspace(userId, ay);
 });

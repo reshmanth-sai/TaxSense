@@ -2,6 +2,14 @@ import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { useState, useEffect } from 'react';
 import { TaxData, CapitalGainsSummary } from '../types';
+import { lotsFromTransactions } from '../utils/capitalGains/fifoEngine';
+
+// K11-FU1: the cloud copy leaves out lots; rebuild them from the trades exactly as the upload does.
+function withLots<T>(profile: T): T {
+  const summary = (profile as any)?.capitalGainsSummary;
+  if (!summary || Array.isArray(summary.lots) || !Array.isArray(summary.transactions)) return profile;
+  return { ...profile, capitalGainsSummary: { ...summary, lots: lotsFromTransactions(summary.transactions) } };
+}
 
 let activePersistenceMode: 'GUEST' | 'GOOGLE' | null = null;
 
@@ -154,6 +162,9 @@ export interface FilingHistoryItem {
   taxData?: TaxData;
 }
 
+// Must match MAX_FILING_HISTORY_ITEMS in services/db/authRepository.ts.
+export const MAX_FILING_HISTORY = 50;
+
 export interface UserProfile {
   uid: string;
   name: string;
@@ -227,7 +238,7 @@ export interface TaxStoreState {
   setMultiHouse: (val: boolean) => void;
   setForeignAssets: (val: boolean) => void;
   setTheme: (theme: 'light' | 'dark') => void;
-  addFilingHistory: (item: FilingHistoryItem) => void;
+  addFilingHistory: (item: FilingHistoryItem) => boolean;
   clearFilingHistory: () => void;
   clearSession: () => void;
   purgeSession: () => void;
@@ -510,7 +521,7 @@ export const useTaxStore = create<TaxStoreState>()(
         set({
           authMode: 'GOOGLE',
           user,
-          incomeProfile: data.incomeProfile ? { ...defaultIncomeProfile, ...data.incomeProfile } : { ...defaultIncomeProfile },
+          incomeProfile: data.incomeProfile ? withLots({ ...defaultIncomeProfile, ...data.incomeProfile }) : { ...defaultIncomeProfile },
           confirmedDeductions: data.confirmedDeductions ? { ...defaultConfirmedDeductions, ...data.confirmedDeductions } : { ...defaultConfirmedDeductions },
           chatHistory: Array.isArray(data.chatHistory) && data.chatHistory.length > 0 ? data.chatHistory : defaultChatHistory,
           formType: data.formType === 'ITR-2' ? 'ITR-2' : 'ITR-1',
@@ -518,7 +529,9 @@ export const useTaxStore = create<TaxStoreState>()(
           foreignAssets: Boolean(data.foreignAssets),
           filingHistory: Array.isArray(data.filingHistory) ? data.filingHistory : [],
           uploadedFiles: Array.isArray(data.uploadedFiles) ? data.uploadedFiles : [],
-          taxProfiles: Array.isArray(data.taxProfiles) && data.taxProfiles.length > 0 ? data.taxProfiles : emptyTaxProfiles,
+          taxProfiles: Array.isArray(data.taxProfiles) && data.taxProfiles.length > 0
+            ? data.taxProfiles.map((p: any) => (p?.incomeProfile ? { ...p, incomeProfile: withLots(p.incomeProfile) } : p))
+            : emptyTaxProfiles,
           activeProfileId: typeof data.activeProfileId === 'string' ? data.activeProfileId : 'self',
           rawForm16Text: '',
           ingestionState: 'IDLE',
@@ -653,10 +666,15 @@ export const useTaxStore = create<TaxStoreState>()(
       setTheme: (theme) =>
         set({ theme }),
 
-      addFilingHistory: (item) =>
+      addFilingHistory: (item) => {
+        if ((get().filingHistory || []).length >= MAX_FILING_HISTORY) {
+          return false;
+        }
         set((state) => ({
           filingHistory: [...(state.filingHistory || []), item],
-        })),
+        }));
+        return true;
+      },
 
       clearFilingHistory: () =>
         set({ filingHistory: [] }),

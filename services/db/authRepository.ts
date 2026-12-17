@@ -33,6 +33,7 @@ export interface WorkspacePayloadRecord {
   assessmentYear: string;
   workspaceData: Record<string, unknown>;
   updatedAt: string;
+  version: number;
 }
 
 const MAX_WORKSPACE_JSON_BYTES = 512 * 1024;
@@ -43,6 +44,14 @@ const MAX_FILING_HISTORY_ITEMS = 50;
 const MAX_TAX_PROFILES = 20;
 const MAX_FINANCIAL_AMOUNT = 1e13;
 const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
+
+/** The save was based on an older version than the one stored (another tab or device saved first). */
+export class WorkspaceConflictError extends Error {
+  constructor() {
+    super('Your tax data was changed in another tab or device. Choose which version to keep.');
+    this.name = 'WorkspaceConflictError';
+  }
+}
 
 export class WorkspaceValidationError extends Error {
   readonly status = 400;
@@ -233,7 +242,7 @@ const oneOf = (...allowed: unknown[]): FieldValidator => (value, path) => {
 const optional = (validate: FieldValidator): FieldValidator => (value, path) =>
   value === undefined ? undefined : validate(value, path);
 
-// shortcut: only MAX_WORKSPACE_JSON_BYTES bounds lists (~890 trades fit, ~430 if also in taxProfiles), store statements separately when larger ones must sync.
+// shortcut: only MAX_WORKSPACE_JSON_BYTES bounds lists (lots are not saved, so ~1,900 trades fit, ~950 if also in a family profile); store statements separately when larger ones must sync.
 const listOf = (validate: FieldValidator): FieldValidator => (value, path) => {
   if (!Array.isArray(value)) {
     throw new WorkspaceValidationError(`Workspace payload field "${path}" must be an array.`);
@@ -279,7 +288,8 @@ const validateCapitalGainsSummary = record({
       precomputedGain: optional(signedAmount),
     })
   ),
-  lots: listOf(
+  // Optional: browsers rebuild lots from the trades on load and no longer save them (K11-FU1).
+  lots: optional(listOf(
     record({
       isin: shortText,
       scripName: shortText,
@@ -306,7 +316,7 @@ const validateCapitalGainsSummary = record({
         )
       ),
     })
-  ),
+  )),
   schedule112A: listOf(
     record({
       isin: shortText,
@@ -748,8 +758,9 @@ export class AuthRepository {
       assessment_year: string;
       workspace_data: Record<string, unknown>;
       updated_at: string;
+      version: number;
     }>(
-      `SELECT assessment_year, workspace_data, updated_at
+      `SELECT assessment_year, workspace_data, updated_at, version
        FROM tax_workspaces
        WHERE user_id = $1 AND assessment_year = $2
        LIMIT 1`,
@@ -763,28 +774,56 @@ export class AuthRepository {
       assessmentYear: row.assessment_year,
       workspaceData: row.workspace_data,
       updatedAt: row.updated_at,
+      version: row.version,
     };
   }
 
+  /**
+   * expectedVersion: the version the client last loaded or saved. null means "no saved
+   * workspace yet". Omitted means an unconditional save (browsers running an older build).
+   * Throws WorkspaceConflictError when the stored version differs.
+   */
   async upsertUserWorkspace(
     userId: string,
     assessmentYear: string,
-    workspaceData: unknown
+    workspaceData: unknown,
+    expectedVersion?: number | null
   ): Promise<WorkspacePayloadRecord> {
-    const cleanData = sanitizeWorkspacePayload(workspaceData);
-    const rows = await this.db.query<{
-      assessment_year: string;
-      workspace_data: Record<string, unknown>;
-      updated_at: string;
-    }>(
-      `INSERT INTO tax_workspaces (user_id, assessment_year, workspace_data, updated_at)
-       VALUES ($1, $2, $3::jsonb, NOW())
-       ON CONFLICT (user_id, assessment_year) DO UPDATE
-         SET workspace_data = EXCLUDED.workspace_data,
-             updated_at = NOW()
-       RETURNING assessment_year, workspace_data, updated_at`,
-      [userId, assessmentYear, JSON.stringify(cleanData)]
-    );
+    const cleanData = JSON.stringify(sanitizeWorkspacePayload(workspaceData));
+    const returning = 'RETURNING assessment_year, workspace_data, updated_at, version';
+    type Row = { assessment_year: string; workspace_data: Record<string, unknown>; updated_at: string; version: number };
+
+    let rows: Row[];
+    if (expectedVersion === undefined) {
+      rows = await this.db.query<Row>(
+        `INSERT INTO tax_workspaces (user_id, assessment_year, workspace_data, updated_at)
+         VALUES ($1, $2, $3::jsonb, NOW())
+         ON CONFLICT (user_id, assessment_year) DO UPDATE
+           SET workspace_data = EXCLUDED.workspace_data,
+               updated_at = NOW(),
+               version = tax_workspaces.version + 1
+         ${returning}`,
+        [userId, assessmentYear, cleanData]
+      );
+    } else if (expectedVersion === null) {
+      rows = await this.db.query<Row>(
+        `INSERT INTO tax_workspaces (user_id, assessment_year, workspace_data, updated_at)
+         VALUES ($1, $2, $3::jsonb, NOW())
+         ON CONFLICT (user_id, assessment_year) DO NOTHING
+         ${returning}`,
+        [userId, assessmentYear, cleanData]
+      );
+      if (!rows[0]) throw new WorkspaceConflictError();
+    } else {
+      rows = await this.db.query<Row>(
+        `UPDATE tax_workspaces
+         SET workspace_data = $3::jsonb, updated_at = NOW(), version = version + 1
+         WHERE user_id = $1 AND assessment_year = $2 AND version = $4
+         ${returning}`,
+        [userId, assessmentYear, cleanData, expectedVersion]
+      );
+      if (!rows[0]) throw new WorkspaceConflictError();
+    }
 
     if (!rows[0]) {
       throw new Error('Failed to save user workspace.');
@@ -794,6 +833,7 @@ export class AuthRepository {
       assessmentYear: rows[0].assessment_year,
       workspaceData: rows[0].workspace_data,
       updatedAt: rows[0].updated_at,
+      version: rows[0].version,
     };
   }
 

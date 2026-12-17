@@ -1,4 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
+import { workspaceSnapshot } from './CloudWorkspaceSync';
+import { useTaxStore } from '../store/useTaxStore';
 import { sanitizeWorkspacePayload, WorkspaceValidationError } from '../../services/db/authRepository';
 import { buildSchedule112A, lotsFromTransactions, summarize } from '../utils/capitalGains/fifoEngine';
 import type { BrokerTransaction, CapitalGainsSummary } from '../types';
@@ -79,7 +81,7 @@ describe('K11: workspace payload carries capitalGainsSummary', () => {
     ['an unknown summary key', '.script', { ...summary, script: 'x' }],
     ['an unknown transaction key', '.transactions[0].script', { ...summary, transactions: [{ ...tx, script: 'x' }] }],
     ['an inherited property name as a key', '.lots[0].toString', { ...summary, lots: [{ ...lot, toString: 'x' }] }],
-    ['a missing required list', '.lots', { ...summary, lots: undefined }],
+    ['a missing required list', '.transactions', { ...summary, transactions: undefined }],
     ['a list that is not an array', '.schedule112A', { ...summary, schedule112A: { 0: entry } }],
     ['a missing required number', '.schedule112A[0].ltcgAmount', { ...summary, schedule112A: [{ ...entry, ltcgAmount: undefined }] }],
     ['a null number', '.totalLtcg', { ...summary, totalLtcg: null }],
@@ -100,4 +102,42 @@ describe('K11: workspace payload carries capitalGainsSummary', () => {
     expect(save).toThrow(WorkspaceValidationError);
     expect(save).toThrow(`"incomeProfile.capitalGainsSummary${path}"`);
   });
+});
+
+// K11-FU1: lots are rebuilt from the trades on load, so the cloud copy leaves them out.
+describe('K11-FU1: large statements fit by not saving lots', () => {
+  const bigStatement = uploadedSummary(
+    Array.from({ length: 1_500 }, (_, i) =>
+      trade({
+        isin: `INE${String(100000 + (i % 300))}A01011`,
+        scripName: `SYNTHETIC COMPANY ${i % 300} LIMITED`,
+        buyQty: 10 + (i % 7),
+        sellQty: 10 + (i % 7),
+        buyPrice: 1234.55,
+        sellPrice: 1300.45,
+        sellDate: i % 2 ? '2025-07-01' : '2025-01-15',
+      })
+    )
+  );
+
+  afterEach(() => useTaxStore.getState().purgeSession());
+
+  it('a 1,500-trade statement (about 890 fitted before) saves, and every profile loads back with the same lots', () => {
+    useTaxStore.setState({
+      incomeProfile: { ...useTaxStore.getState().incomeProfile, capitalGainsSummary: bigStatement },
+      taxProfiles: [
+        { id: 'self', name: 'Synthetic', relation: 'Self', incomeProfile: { grossSalary: 1, capitalGainsSummary: summary } as any, confirmedDeductions: {} as any, uploadedFiles: [] },
+      ],
+    });
+    const snapshot = JSON.parse(JSON.stringify(workspaceSnapshot(useTaxStore.getState())));
+    expect(snapshot.incomeProfile.capitalGainsSummary.lots).toBeUndefined();
+    expect(snapshot.taxProfiles[0].incomeProfile.capitalGainsSummary.lots).toBeUndefined();
+
+    const saved = sanitizeWorkspacePayload(snapshot);
+    useTaxStore.getState().hydrateCloudWorkspace(saved, { uid: 'u', name: 'n', email: 'e@test.invalid', providerId: 'google.com', createdAt: 'x' });
+    const state = useTaxStore.getState();
+    expect(state.incomeProfile.capitalGainsSummary).toEqual(bigStatement);
+    expect(state.taxProfiles[0].incomeProfile.capitalGainsSummary).toEqual(summary);
+  });
+
 });

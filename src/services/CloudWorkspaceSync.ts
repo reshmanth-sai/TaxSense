@@ -1,4 +1,4 @@
-import { SessionService, type CloudWorkspaceResponse } from './SessionService';
+import { CloudWorkspaceConflictError, SessionService, type CloudWorkspaceResponse } from './SessionService';
 import {
   defaultChatHistory,
   defaultConfirmedDeductions,
@@ -53,17 +53,40 @@ export function canScheduleCloudAutosave(
   return authMode === 'GOOGLE' && cloudSyncStatus === 'ready';
 }
 
+// Must match MAX_CHAT_HISTORY_ITEMS in services/db/authRepository.ts.
+const MAX_CHAT_HISTORY_ITEMS = 100;
+// Must match validateChatMessage character limit in services/db/authRepository.ts.
+const MAX_CHAT_MESSAGE_CHARS = 16_000;
+
+// K11-FU1: lots are rebuilt from the trades on load (useTaxStore.hydrateCloudWorkspace), so they are
+// not saved. That roughly doubles the broker statement size that fits in the 512 KB save limit.
+function withoutLots<T>(profile: T): T {
+  const summary = (profile as any)?.capitalGainsSummary;
+  if (!summary?.lots) return profile;
+  const { lots: _lots, ...rest } = summary;
+  return { ...profile, capitalGainsSummary: rest };
+}
+
 export function workspaceSnapshot(state: CloudWorkspaceSnapshot): CloudWorkspaceSnapshot {
+  const chatHistory = Array.isArray(state.chatHistory)
+    ? state.chatHistory.slice(-MAX_CHAT_HISTORY_ITEMS).map((msg) => ({
+        role: msg?.role,
+        content: typeof msg?.content === 'string' ? msg.content.slice(0, MAX_CHAT_MESSAGE_CHARS) : msg?.content,
+      }))
+    : [];
+
   return {
-    incomeProfile: state.incomeProfile,
+    incomeProfile: withoutLots(state.incomeProfile),
     confirmedDeductions: state.confirmedDeductions,
-    chatHistory: state.chatHistory,
+    chatHistory,
     formType: state.formType,
     multiHouse: state.multiHouse,
     foreignAssets: state.foreignAssets,
     filingHistory: state.filingHistory,
     uploadedFiles: state.uploadedFiles,
-    taxProfiles: state.taxProfiles,
+    taxProfiles: Array.isArray(state.taxProfiles)
+      ? state.taxProfiles.map((p) => (p?.incomeProfile ? { ...p, incomeProfile: withoutLots(p.incomeProfile) } : p))
+      : state.taxProfiles,
     activeProfileId: state.activeProfileId,
   };
 }
@@ -198,6 +221,8 @@ export function createDebouncedCloudAutosaveController(options: {
   getPayload: () => CloudWorkspaceSnapshot;
   onSaveError?: (message: string) => void;
   onSaveSuccess?: () => void;
+  /** Another tab or device saved first; the caller re-syncs instead of overwriting. */
+  onConflict?: () => void;
 }) {
   const delayMs = options.delayMs ?? 1000;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -232,7 +257,9 @@ export function createDebouncedCloudAutosaveController(options: {
           await SessionService.saveCloudWorkspace(options.getPayload(), options.assessmentYear);
           if (save === latestSave) options.onSaveSuccess?.();
         } catch (err: any) {
-          if (save === latestSave) options.onSaveError?.(err?.message || 'Cloud workspace auto-save deferred.');
+          if (save !== latestSave) return;
+          if (err instanceof CloudWorkspaceConflictError && options.onConflict) options.onConflict();
+          else options.onSaveError?.(err?.message || 'Cloud workspace auto-save deferred.');
         }
       })();
     }, delayMs);

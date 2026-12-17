@@ -14,7 +14,19 @@ export interface CloudWorkspaceResponse {
   assessmentYear: string;
   workspace: Record<string, any> | null;
   updatedAt: string | null;
+  version: number | null;
 }
+
+/** Another tab or device saved first (HTTP 409). */
+export class CloudWorkspaceConflictError extends Error {
+  constructor(message = 'Your tax data was changed in another tab or device.') {
+    super(message);
+    this.name = 'CloudWorkspaceConflictError';
+  }
+}
+
+// Last version this tab loaded or saved, per assessment year; sent with every save.
+const knownVersions = new Map<string, number | null>();
 
 export const SESSION_EXPIRED_MESSAGE = 'Your sign-in has expired. Sign in again to save your work.';
 
@@ -48,9 +60,12 @@ async function workspaceFetch(assessmentYear: string, init: RequestInit, fallbac
   if (res.status === 401) throw new Error(SESSION_EXPIRED_MESSAGE);
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({}));
+    if (res.status === 409) throw new CloudWorkspaceConflictError(errBody.error);
     throw new Error(errBody.error || `${fallback} (${res.status})`);
   }
-  return res.json();
+  const data = (await res.json()) as CloudWorkspaceResponse;
+  if (data.version !== undefined) knownVersions.set(assessmentYear, data.version ?? null);
+  return data;
 }
 
 export class SessionService {
@@ -137,7 +152,11 @@ export class SessionService {
       {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ assessmentYear, workspace }),
+        body: JSON.stringify({
+          assessmentYear,
+          workspace,
+          ...(knownVersions.has(assessmentYear) && { expectedVersion: knownVersions.get(assessmentYear) }),
+        }),
       },
       'Failed to save cloud workspace'
     );

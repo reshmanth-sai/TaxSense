@@ -539,6 +539,9 @@ export default function App() {
     }
     return outcome;
   }, [hydrateCloudWorkspace, setUser, setAuthMode, updateCloudSyncStatus]);
+  // The autosave controller is created once; it reaches the current runCloudSync through this ref.
+  const runCloudSyncRef = useRef(runCloudSync);
+  runCloudSyncRef.current = runCloudSync;
 
   const handleGoogleCredential = useCallback(async (credential: string) => {
     setIsAuthenticating(true);
@@ -694,6 +697,11 @@ export default function App() {
         setAutosaveError(msg);
       },
       onSaveSuccess: () => setAutosaveError(null),
+      // Another tab or device saved first: reload and, if both sides have work, ask which to keep.
+      onConflict: () => {
+        const account = useTaxStore.getState().user;
+        if (account) void runCloudSyncRef.current(account);
+      },
     });
   }
 
@@ -941,7 +949,7 @@ export default function App() {
     const randomId = `TXS-${Math.floor(100000 + Math.random() * 900000)}`;
     const curDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
-    addFilingHistory({
+    const saved = addFilingHistory({
       id: randomId,
       date: curDate,
       grossSalary: taxData.grossSalary,
@@ -951,6 +959,14 @@ export default function App() {
       formType: formType,
       taxData: { ...taxData }
     });
+
+    if (!saved) {
+      showToast(
+        'You already have 50 saved returns, the most TaxSense keeps. Clear the archive history in Settings before saving another.',
+        'error'
+      );
+      return;
+    }
 
     setShowCelebration(true);
   };

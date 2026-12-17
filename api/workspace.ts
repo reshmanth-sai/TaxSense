@@ -1,4 +1,4 @@
-import { AuthRepository, WorkspaceValidationError } from '../services/db/authRepository.js';
+import { AuthRepository, WorkspaceConflictError, WorkspaceValidationError } from '../services/db/authRepository.js';
 import {
   enforceDistributedRateLimit,
   WORKSPACE_USER_RATE_LIMIT,
@@ -69,6 +69,7 @@ export async function workspaceHandler(req: any, res: any, injectedRepo?: AuthRe
         assessmentYear,
         workspace: record ? record.workspaceData : null,
         updatedAt: record?.updatedAt ?? null,
+        version: record?.version ?? null,
       });
       return;
     }
@@ -80,15 +81,28 @@ export async function workspaceHandler(req: any, res: any, injectedRepo?: AuthRe
         return;
       }
 
+      // undefined: unconditional save (older clients); null: no saved workspace expected yet.
+      const expectedVersion = req.body?.expectedVersion;
+      if (
+        expectedVersion !== undefined &&
+        expectedVersion !== null &&
+        !(Number.isInteger(expectedVersion) && expectedVersion >= 1)
+      ) {
+        sendJson(res, 400, { error: 'expectedVersion must be a positive integer or null.', status: 400 });
+        return;
+      }
+
       const saved = await authRepo.upsertUserWorkspace(
         gate.session.userId,
         assessmentYear,
-        payload
+        payload,
+        expectedVersion
       );
       sendJson(res, 200, {
         assessmentYear: saved.assessmentYear,
         workspace: saved.workspaceData,
         updatedAt: saved.updatedAt,
+        version: saved.version,
       });
       return;
     }
@@ -100,6 +114,10 @@ export async function workspaceHandler(req: any, res: any, injectedRepo?: AuthRe
     }
   } catch (err: any) {
     if (handleSecurityErrorResponse(res, err)) return;
+    if (err instanceof WorkspaceConflictError) {
+      sendJson(res, 409, { error: err.message, code: 'WORKSPACE_CONFLICT', status: 409 });
+      return;
+    }
     if (
       err instanceof WorkspaceValidationError ||
       (err?.message && err.message.includes('Workspace payload'))
