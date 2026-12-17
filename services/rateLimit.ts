@@ -78,7 +78,8 @@ export const HEALTH_RATE_LIMIT: RateLimitPolicy = {
 export const AUTH_IP_RATE_LIMIT: RateLimitPolicy = {
   name: 'auth_ip',
   prefix: 'taxsense:rl:auth',
-  limit: 10,
+  // 30, not 10: many Indian mobile users share one carrier IP (CGNAT), so 10 locked out real people.
+  limit: 30,
   windowSeconds: 900,
   windowSpec: '900 s',
   message: 'Too many authentication attempts. Please try again in 15 minutes.',
@@ -142,6 +143,28 @@ export const AI_IP_BURST_LIMIT: RateLimitPolicy = {
   windowSeconds: 60,
   windowSpec: '60 s',
   message: 'Too many AI requests from this network. Please wait a minute.',
+  failMode: 'closed',
+};
+
+// Finding 18: checked per IP before the session database read, so a flood never reaches Neon.
+export const API_IP_PRE_SESSION_LIMIT: RateLimitPolicy = {
+  name: 'api_ip_pre_session',
+  prefix: 'taxsense:rl:api_ip',
+  limit: 300,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many requests from this network. Please wait a minute.',
+  failMode: 'closed',
+};
+
+// S-01: one shared ceiling on AI requests per day, whatever identities a caller rotates through.
+export const AI_GLOBAL_DAILY_LIMIT: RateLimitPolicy = {
+  name: 'ai_global_daily',
+  prefix: 'taxsense:rl:ai_global_day',
+  limit: Number(process.env.AI_GLOBAL_DAILY_REQUESTS) > 0 ? Number(process.env.AI_GLOBAL_DAILY_REQUESTS) : 5000,
+  windowSeconds: 86_400,
+  windowSpec: '86400 s',
+  message: 'TaxSense has reached its AI usage limit for today. Calculations still work; please try the AI features tomorrow.',
   failMode: 'closed',
 };
 
@@ -275,6 +298,22 @@ function normalizeIpCandidate(raw: string | undefined): string | null {
   return null;
 }
 
+/**
+ * Rate-limit key for an IP: IPv4 as is (also when IPv4-mapped), IPv6 reduced to
+ * its /64 prefix, since one subscriber usually holds a whole /64 and could rotate.
+ */
+export function ipRateLimitKey(ip: string): string {
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1];
+  if (net.isIP(ip) !== 6) return ip;
+  const [head, tail] = ip.includes('::') ? ip.split('::') : [ip, undefined];
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const width = (parts: string[]) => parts.reduce((n, g) => n + (g.includes('.') ? 2 : 1), 0);
+  const groups = tail === undefined ? h : [...h, ...Array(8 - width(h) - width(t)).fill('0'), ...t];
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
 function extractValidIpCandidate(raw: string | string[] | undefined): string | null {
   const val = Array.isArray(raw) ? raw[0] : raw;
   if (typeof val !== 'string') return null;
@@ -311,6 +350,11 @@ export function resolveClientIp(
   req: MinimalHeaderRequest,
   env: NodeJS.ProcessEnv = process.env
 ): string {
+  // Only ever used as a rate-limit key, so IPv6 comes back as its /64 prefix.
+  return ipRateLimitKey(resolveRawClientIp(req, env));
+}
+
+function resolveRawClientIp(req: MinimalHeaderRequest, env: NodeJS.ProcessEnv): string {
   const onVercel = env.VERCEL === '1' || Boolean(env.VERCEL);
 
   if (onVercel) {

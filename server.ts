@@ -12,6 +12,7 @@ import extractPdfHandler from './api/extract-pdf.js';
 import extractHandler from './api/extract.js';
 import chatHandler from './api/chat.js';
 import { apiJsonErrorHandler } from './services/security/http.js';
+import { perRouteJsonParser } from './services/security/bodyLimits.js';
 
 const app = express();
 
@@ -44,8 +45,7 @@ app.use((_req, res, next) => {
 
 app.use(compression());
 
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+app.use(perRouteJsonParser);
 
 // Trust proxy if deployed behind a reverse proxy (e.g. Vercel, Cloudflare, Nginx)
 app.set('trust proxy', 1);

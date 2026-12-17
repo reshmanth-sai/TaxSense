@@ -133,3 +133,21 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - G15 order: pause autosave, wait for the save in flight, delete on the server, then sign out. A failed delete resumes autosave. Mutation checks (no wait, no resume, `idle()` not waiting): each makes a test fail.
 - G16: all 33 approved strings found in the files; the Google privacy link kept; the `LegalSection.tsx` heading left alone (open question 3).
 - Not tested automatically: the Settings button wiring in `App.tsx` (no browser run).
+
+## Wave 6: backend security (2026-12-17)
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| 13 | 13 (CVEs) | Claude | hardening | `package-lock.json` (`npm audit fix`, no `--force`) | integrated (uncommitted) | n/a |
+| 13b | Express could not start | Claude | hardening | `package.json` (override scoped to `@vercel/node`), `package-lock.json` | integrated (uncommitted) | n/a |
+| K6 | K6 | Claude | hardening | `services/security/bodyLimits.ts` (new), `server.ts`, `src/services/bodyLimits.test.ts` (new) | integrated (uncommitted) | n/a |
+| 18 + S-01 | 18, S-01 | Claude | hardening | `services/rateLimit.ts`, `services/security/http.ts`, `src/services/preSessionLimit.test.ts` (new), `src/services/apiSecurity.test.ts` | integrated (uncommitted) | n/a |
+| G11 | 14 | Gemini xhigh, then Claude review edit | `/Users/sai/TaxSense-wt/G11-aicost` (baseline `276773d`) | `services/ai/googleClient.ts`, `api/chat.ts`, `api/extract.ts`, `api/extract-pdf.ts`, `src/services/aiCallBounds.test.ts` (new) | integrated (uncommitted) | 175,540 / 276 s |
+
+- `npm audit --omit=dev`: 11 → 0. Six dev-only findings (`tar`, `glob`, `minimatch`, `ajv`) need `npm audit fix --force` (breaking); left.
+- Pre-existing bug found: since `9e4f440` the global `path-to-regexp` ^6 override broke Express 4 routing, so `npm run dev` / `npm start` threw on the first route. The override now applies to `@vercel/node` only; Express uses 0.1.13; audit still 0. The built server was started and probed.
+- That probe ran with the hardening `.env` loaded: `/api/health` (no database access) added one 60-second rate-limit counter in the configured Upstash Redis. No database was touched. Later server probes run without credentials.
+- Sign-in limit raised 10 → 30 per 15 min per IP: carrier-shared IPs (CGNAT) locked out real users.
+- G11 first run succeeded inside its allow-list. Claude review edit: one timer per attempt instead of two identical ones.
+- Mutation checks: per-IP check moved out, global cap removed, IPv6 key off, attempts reset per model, no abort signal, abort after a finished reply: each makes a test fail. Removing the "stop after caller abort" break is an equivalent mutant (the loop's next check stops it).
+- Not tested automatically: the chat loop stopping on disconnect inside `api/chat.ts` (only `abortOnClose` is unit-tested).

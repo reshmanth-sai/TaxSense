@@ -278,11 +278,11 @@ describe('Distributed Rate Limiting & Fail-Closed/Fail-Open Policies', () => {
       },
     });
 
-    // Simulate Instance A exhausting 9/10 auth attempts, and Instance B hitting #10 & #11
+    // Simulate Instance A exhausting all but one auth attempt, and Instance B hitting the last & one over
     setRateLimitBackendForTests(createMockRedisBackend());
     const req = { method: 'POST', headers: {} };
 
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < AUTH_IP_RATE_LIMIT.limit - 1; i++) {
       expect(
         await enforceDistributedRateLimit(req, createMockResponse(), AUTH_IP_RATE_LIMIT, 'ip:1.2.3.4')
       ).toBe(false);

@@ -23,6 +23,75 @@ export function validateEnvironment(): void {
 }
 
 export const DEFAULT_GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
+export const AI_MAX_ATTEMPTS = 3;
+export const AI_REQUEST_BUDGET_MS = 50_000;
+export const AI_ATTEMPT_TIMEOUT_MS = 25_000;
+
+const AI_STREAM_TIMEOUT_MS = 55_000;
+const AI_MIN_REMAINING_BUDGET_MS = 2_000;
+
+/**
+ * Returns an AbortController that aborts when `res` emits `'close'` before
+ * `res.writableEnded` becomes true. Safe when `req` or `res` lack `.on`.
+ */
+export function abortOnClose(_req: any, res: any): AbortController {
+  const controller = new AbortController();
+  if (res && typeof res.on === 'function') {
+    res.on('close', () => {
+      if (!res.writableEnded && !controller.signal.aborted) {
+        controller.abort(new DOMException('Client closed connection', 'AbortError'));
+      }
+    });
+  }
+  return controller;
+}
+
+function combineSignals(signals: Array<AbortSignal | undefined>): AbortSignal | undefined {
+  const active = signals.filter((signal): signal is AbortSignal => Boolean(signal));
+  if (active.length === 0) return undefined;
+  if (active.length === 1) return active[0];
+  return AbortSignal.any(active);
+}
+
+function createAttemptAbortControl(
+  timeoutMs: number,
+  callerSignal?: AbortSignal
+): {
+  signal: AbortSignal;
+  isTimedOut: () => boolean;
+  cleanup: () => void;
+} {
+  const timeoutController = new AbortController();
+  const timeoutId = setTimeout(() => {
+    timeoutController.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+  }, timeoutMs);
+  if (typeof (timeoutId as { unref?: () => void }).unref === 'function') {
+    (timeoutId as { unref: () => void }).unref();
+  }
+
+  return {
+    signal: callerSignal ? AbortSignal.any([timeoutController.signal, callerSignal]) : timeoutController.signal,
+    isTimedOut: () => timeoutController.signal.aborted,
+    cleanup: () => clearTimeout(timeoutId),
+  };
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timerId);
+      resolve();
+    };
+    const timerId = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 /**
  * Returns the lazily-initialized GoogleGenAI singleton client.
@@ -126,7 +195,15 @@ export function mapError(error: any): AppError {
     status = 404;
     category = 'NOT_FOUND';
     userMessage = 'The requested AI model or resource could not be found.';
-  } else if (statusStr === 'REQUEST_TIMEOUT' || statusStr === '408' || message.includes('408')) {
+  } else if (
+    statusStr === 'REQUEST_TIMEOUT' ||
+    statusStr === '408' ||
+    message.includes('408') ||
+    error?.name === 'TimeoutError' ||
+    errorObject?.name === 'TimeoutError' ||
+    error?.code === 'ETIMEDOUT' ||
+    errorObject?.code === 'ETIMEDOUT'
+  ) {
     status = 408;
     category = 'TIMEOUT';
     userMessage = 'The AI request timed out. Please try again.';
@@ -147,26 +224,66 @@ export function mapError(error: any): AppError {
  * Robust wrapper around generateContent that handles transient errors with exponential backoff and fallbacks.
  */
 export async function generateContentWithRetryAndFallback(params: {
+  model?: string;
   contents: any;
   config?: any;
   requestId?: string;
   correlationId?: string;
+  signal?: AbortSignal;
 }) {
   const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
-  const modelsToTry = Array.from(new Set([primaryModel, 'gemini-3.6-flash', 'gemini-2.5-flash']));
+  const modelsToTry = Array.from(
+    new Set(
+      [params.model, primaryModel, 'gemini-3.6-flash', 'gemini-2.5-flash'].filter(
+        (m): m is string => Boolean(m)
+      )
+    )
+  );
   let lastError: any = null;
   let retryCount = 0;
-  
+  let totalAttempts = 0;
+  let stopAll = false;
+
   const reqId = params.requestId || crypto.randomUUID();
   const corrId = params.correlationId || crypto.randomUUID();
+  const requestStartTime = Date.now();
+  const callerSignal = combineSignals([params.signal, params.config?.abortSignal]);
+
+  const getRemainingBudgetMs = () => AI_REQUEST_BUDGET_MS - (Date.now() - requestStartTime);
 
   for (const modelName of modelsToTry) {
-    let attempts = 0;
-    const maxAttempts = 3;
+    if (stopAll || totalAttempts >= AI_MAX_ATTEMPTS) break;
+
     let delay = 1000;
 
-    while (attempts < maxAttempts) {
+    while (totalAttempts < AI_MAX_ATTEMPTS) {
+      if (callerSignal?.aborted) {
+        if (!lastError) {
+          lastError = callerSignal.reason ?? new DOMException('Request aborted', 'AbortError');
+        }
+        stopAll = true;
+        break;
+      }
+
+      const remainingBudgetMs = getRemainingBudgetMs();
+      if (remainingBudgetMs < AI_MIN_REMAINING_BUDGET_MS) {
+        if (!lastError) {
+          lastError = new DOMException('AI request budget exhausted', 'TimeoutError');
+        }
+        stopAll = true;
+        break;
+      }
+
+      const attemptTimeoutMs = Math.min(AI_ATTEMPT_TIMEOUT_MS, remainingBudgetMs);
+      const attemptControl = createAttemptAbortControl(attemptTimeoutMs, callerSignal);
+      const attemptConfig = {
+        ...(params.config ?? {}),
+        abortSignal: attemptControl.signal,
+      };
+
       const startTime = Date.now();
+      totalAttempts++;
+
       try {
         logStructured('info', `Attempting content generation with model: ${modelName}`, {
           requestId: reqId,
@@ -177,11 +294,16 @@ export async function generateContentWithRetryAndFallback(params: {
         });
 
         const aiInstance = getAI();
-        const response = await aiInstance.models.generateContent({
-          model: modelName,
-          contents: params.contents,
-          config: params.config,
-        });
+        let response: any;
+        try {
+          response = await aiInstance.models.generateContent({
+            model: modelName,
+            contents: params.contents,
+            config: attemptConfig,
+          });
+        } finally {
+          attemptControl.cleanup();
+        }
 
         const latencyMs = Date.now() - startTime;
         const tokenUsage = response.usageMetadata ? {
@@ -203,13 +325,23 @@ export async function generateContentWithRetryAndFallback(params: {
         return response;
       } catch (error: any) {
         const latencyMs = Date.now() - startTime;
-        lastError = error;
-        attempts++;
+        const isCallerAborted = Boolean(callerSignal?.aborted);
+        const isAttemptTimedOut = !isCallerAborted && attemptControl.isTimedOut();
+
+        let normalizedError = error;
+        if (isAttemptTimedOut && mapError(error).status !== 408) {
+          normalizedError = Object.assign(
+            new Error(error?.message || 'The operation was aborted due to timeout'),
+            { name: 'TimeoutError', status: 408, cause: error }
+          );
+        }
+
+        lastError = normalizedError;
         retryCount++;
 
-        const errorDetails = mapError(error);
+        const errorDetails = mapError(normalizedError);
 
-        logStructured('warn', `Generation failed for model: ${modelName} on attempt ${attempts}/${maxAttempts}`, {
+        logStructured('warn', `Generation failed for model: ${modelName} on attempt ${totalAttempts}/${AI_MAX_ATTEMPTS}`, {
           requestId: reqId,
           correlationId: corrId,
           endpoint: 'generateContent',
@@ -217,13 +349,26 @@ export async function generateContentWithRetryAndFallback(params: {
           latencyMs,
           retryCount,
           errorCategory: errorDetails.category,
-          errorMessage: error.message || String(error),
-          stackTrace: error.stack,
+          errorMessage: normalizedError?.message || String(normalizedError),
+          stackTrace: normalizedError?.stack,
         });
 
+        if (isCallerAborted) {
+          stopAll = true;
+          break;
+        }
+
         const isTransient = errorDetails.status === 429 || errorDetails.status === 503 || errorDetails.status === 408 || errorDetails.status === 500;
-        if (isTransient && attempts < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, delay));
+        if (isTransient && totalAttempts < AI_MAX_ATTEMPTS) {
+          const remainingAfterAttemptMs = getRemainingBudgetMs();
+          if (
+            remainingAfterAttemptMs < AI_MIN_REMAINING_BUDGET_MS ||
+            remainingAfterAttemptMs - delay < AI_MIN_REMAINING_BUDGET_MS
+          ) {
+            stopAll = true;
+            break;
+          }
+          await sleepWithAbort(delay, callerSignal);
           delay *= 2.5;
         } else {
           break; // Try next model in the fallback list
@@ -245,13 +390,19 @@ export async function generateContentStreamWithLogging(params: {
   config?: any;
   requestId?: string;
   correlationId?: string;
+  signal?: AbortSignal;
 }) {
   const modelName = params.model || DEFAULT_GEMINI_MODEL;
   const reqId = params.requestId || crypto.randomUUID();
   const corrId = params.correlationId || crypto.randomUUID();
   const startTime = Date.now();
+  const callerSignal = combineSignals([params.signal, params.config?.abortSignal]);
 
   try {
+    if (callerSignal?.aborted) {
+      throw callerSignal.reason ?? new DOMException('Request aborted', 'AbortError');
+    }
+
     logStructured('info', `Attempting content stream generation with model: ${modelName}`, {
       requestId: reqId,
       correlationId: corrId,
@@ -259,11 +410,20 @@ export async function generateContentStreamWithLogging(params: {
       model: modelName,
     });
 
+    const abortSignal = AbortSignal.any([
+      AbortSignal.timeout(AI_STREAM_TIMEOUT_MS),
+      ...(callerSignal ? [callerSignal] : []),
+    ]);
+    const config = {
+      ...(params.config ?? {}),
+      abortSignal,
+    };
+
     const aiInstance = getAI();
     const stream = await aiInstance.models.generateContentStream({
       model: modelName,
       contents: params.contents,
-      config: params.config,
+      config,
     });
 
     const latencyMs = Date.now() - startTime;
@@ -287,8 +447,8 @@ export async function generateContentStreamWithLogging(params: {
       model: modelName,
       latencyMs,
       errorCategory: errorDetails.category,
-      errorMessage: error.message || String(error),
-      stackTrace: error.stack,
+      errorMessage: error?.message || String(error),
+      stackTrace: error?.stack,
     });
 
     throw errorDetails;

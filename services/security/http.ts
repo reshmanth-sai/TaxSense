@@ -1,10 +1,13 @@
 import crypto from 'node:crypto';
 import { AuthRepository } from '../db/authRepository.js';
 import {
+  AI_GLOBAL_DAILY_LIMIT,
   AI_GUEST_DAILY_LIMIT,
   AI_IP_BURST_LIMIT,
+  API_IP_PRE_SESSION_LIMIT,
   AI_SESSION_MINUTE_LIMIT,
   AI_USER_DAILY_LIMIT,
+  enforceDistributedRateLimit,
   enforceDistributedRateLimitsParallel,
   enforceSameOrigin,
   resolveClientIp,
@@ -121,6 +124,7 @@ export interface ApiGateBlocked {
  * `res.flushHeaders()` for SSE endpoints):
  * 1. Method validation
  * 2. Strict Origin & Sec-Fetch-Site validation (browser boundary defense)
+ * 2b. Cheap per-IP rate limit, so a flood never reaches the session database read
  * 3. Server-verified session authentication (`HttpOnly` signed cookie + Neon check)
  * 4. Session-bound CSRF double-submit verification on mutations
  * 5. Distributed Upstash Redis rate limiting (per-session/user + daily AI + IP burst)
@@ -144,6 +148,9 @@ export async function runApiSecurityGate(
   }
 
   const clientIp = resolveClientIp(req);
+  if (await enforceDistributedRateLimit(req, res, API_IP_PRE_SESSION_LIMIT, `ip:${clientIp}`)) {
+    return { ok: false };
+  }
   const requireSession = options.requireSession ?? 'any';
 
   let session: VerifiedSession | null = null;
@@ -202,6 +209,7 @@ export async function runApiSecurityGate(
         { policy: AI_IP_BURST_LIMIT, identifier: `ip:${clientIp}` },
         { policy: AI_SESSION_MINUTE_LIMIT, identifier: actorKey },
         { policy: dailyPolicy, identifier: actorKey },
+        { policy: AI_GLOBAL_DAILY_LIMIT, identifier: 'global' },
       ])
     ) {
       return { ok: false };

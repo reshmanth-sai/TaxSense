@@ -1,5 +1,5 @@
 import { Type } from '@google/genai';
-import { generateContentWithRetryAndFallback, logStructured, mapError } from '../services/ai/googleClient.js';
+import { abortOnClose, generateContentWithRetryAndFallback, logStructured, mapError } from '../services/ai/googleClient.js';
 import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 
 // A real Form 16 is 5-15k characters; this is generous headroom, not a
@@ -42,6 +42,7 @@ export default async function handler(req: any, res: any) {
     if (!gate.ok) return;
 
     const { requestId, correlationId } = gate;
+    const controller = abortOnClose(req, res);
 
     const { text } = req.body || {};
     if (!text || typeof text !== 'string') {
@@ -105,6 +106,7 @@ export default async function handler(req: any, res: any) {
       },
       requestId,
       correlationId,
+      signal: controller.signal,
     });
 
     const parsedData = parseExtractionReply(response.text, { requestId, correlationId });

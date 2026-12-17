@@ -15,10 +15,10 @@ As of 2026-12-14, end of Phase 1.
 | Rate limits fail closed on a Redis stall (K1) | integration (real network stall and real Upstash; not yet on staging) |
 | K1-FU1: abandoned Redis requests and retries keep running after a timeout (known limitation; can use up an OIDC nonce after a 503) | open (follow-up; decision deferred 2026-12-15) |
 | K1-FU2: a slow first Redis call (over 1.5 s) makes fail-closed limits answer 503. Seen twice in the integration suite on 2026-12-15 | open (needs a decision on `RATE_LIMIT_TIMEOUT_MS`) |
-| No high or critical CVEs (K2) | open |
-| Per-route body limits (K6) | open |
-| Rate limit applied before the database (B-08) | open |
-| AI spend ceiling (S-01) | open |
+| No high or critical CVEs (K2) | done locally: `npm audit --omit=dev` 0 (wave 6); 6 dev-only remain, need breaking upgrades |
+| Per-route body limits (K6) | done locally for `server.ts` (wave 6); Vercel keeps its 4.5 MB platform cap |
+| Rate limit applied before the database (B-08) | done locally (wave 6): per-IP check before the session read |
+| AI spend ceiling (S-01) | done locally (wave 6): ≤3 Gemini calls per request, 50 s budget, global 5,000/day (`AI_GLOBAL_DAILY_REQUESTS`), IPv6 /64 keys |
 | No PII in logs (S-03) | open |
 | Form 16 removed from the system prompt; PAN redacted (K4) | open |
 | Least-privilege runtime role (002) | integration (dev branch only; release-gated) |

@@ -1,4 +1,10 @@
-import { getAI, mapError, logStructured, DEFAULT_GEMINI_MODEL } from '../services/ai/googleClient.js';
+import {
+  abortOnClose,
+  DEFAULT_GEMINI_MODEL,
+  generateContentWithRetryAndFallback,
+  logStructured,
+  mapError,
+} from '../services/ai/googleClient.js';
 import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 
 // Mirrors the 3 MB client-side cap (see DocumentVault.tsx) with base64's 4/3
@@ -61,6 +67,7 @@ export default async function handler(req: any, res: any) {
 
     requestId = gate.requestId;
     correlationId = gate.correlationId;
+    const controller = abortOnClose(req, res);
 
     const body = (req.body && typeof req.body === 'object') ? req.body : {};
     const base64Data: unknown = body.fileBase64 ?? body.data;
@@ -87,16 +94,14 @@ export default async function handler(req: any, res: any) {
       endpoint: 'extract-pdf',
     });
 
-    const ai = getAI();
-
     logStructured('info', 'Sending document buffer to Gemini for extraction...', {
       requestId,
       correlationId,
       endpoint: 'extract-pdf',
       model: DEFAULT_GEMINI_MODEL,
     });
-    
-    const response = await ai.models.generateContent({
+
+    const response = await generateContentWithRetryAndFallback({
       model: DEFAULT_GEMINI_MODEL,
       contents: [
         {
@@ -106,7 +111,10 @@ export default async function handler(req: any, res: any) {
           }
         },
         'Please extract all text content from this Form 16 document. Return ONLY the plain text characters from the document, preserving labels and values. Do not summarize or format as JSON.'
-      ]
+      ],
+      requestId,
+      correlationId,
+      signal: controller.signal,
     });
 
     const latencyMs = Date.now() - startTime;
