@@ -115,8 +115,8 @@ const SANDBOX_FEATURES: Feature[] = [
   },
   {
     icon: Info,
-    title: 'Your PDF goes to Gemini',
-    description: 'Google reads the document, then we drop it',
+    title: 'Your PDF is read on your device',
+    description: 'Photos and scans go to Gemini only if you agree',
     isDividerTop: true,
   }
 ];
@@ -615,7 +615,7 @@ export default function WorkspaceSelection({
               <Shield className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> No DB in Guest mode
             </div>
             <div className="text-2xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Read by Google Gemini
+              <Zap className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Read on your device first
             </div>
             <div className="text-2xs text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1.5">
               <Cloud className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> Syncs when signed in

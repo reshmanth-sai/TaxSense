@@ -1134,7 +1134,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
               We’ve securely verified your salary, deductions, and tax information against AY 2026–27 rules. Your return is now ready for review.
             </p>
             <div className="flex items-center gap-2 pt-2 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider font-mono select-none">
-              <span>Read by Google Gemini</span>
+              <span>Values ready to check</span>
               <span>•</span>
               <span>File not saved on servers</span>
             </div>

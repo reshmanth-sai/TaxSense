@@ -91,7 +91,7 @@ export const LegalSection: React.FC = React.memo(() => {
             Tax figures you type, AI copilot messages, or an optional Form 16 (PDF or image) or Zerodha broker CSV. Guest sessions need no name, email, or phone number.
           </LegalCard>
           <LegalCard icon={<CloudOff className="w-5 h-5" />} title="What happens to a Form 16 you upload" tone="purple" delay={0.1}>
-            Form 16 (PDF or image) goes over TLS to Google's Gemini API to read text, then is discarded. Broker CSVs parse in your browser. AI copilot also sends chat, screen figures, names, and up to 1,500 Form 16 chars (PAN removed) to Gemini under Google's <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className={linkClass}>privacy policy</a>.
+            A digital Form 16 PDF is read in your browser and not uploaded. A photo, a scan, or a layout the browser can't read goes over TLS to Google's Gemini API only if you agree, and is then discarded. Broker CSVs parse in your browser. AI copilot also sends chat, screen figures, names, and up to 1,500 Form 16 chars (PAN removed) to Gemini under Google's <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className={linkClass}>privacy policy</a>.
           </LegalCard>
           <LegalCard icon={<HardDrive className="w-5 h-5" />} title="Where your figures live" tone="emerald" delay={0.15}>
             Guest sessions stay in sessionStorage only and clear after 30 min idle or tab close. Signed-in workspaces save in Postgres (Neon) for other devices, without raw files or Form 16 text.
@@ -100,7 +100,7 @@ export const LegalSection: React.FC = React.memo(() => {
             Optional. Saves your income profile (name, employer, PAN), deductions, newest 100 chat messages, saved returns, file names/sizes, and parsed broker trades on our servers (never raw files or Form 16 text). Sessions last 7 days. No Drive/Gmail access. Settings → Delete my saved data removes it from our servers and signs you out; your Google name and email stay on your sign-in record.
           </LegalCard>
           <LegalCard icon={<EyeOff className="w-5 h-5" />} title="What we don't do" tone="emerald" delay={0.25}>
-            We set only the cookies that sign-in and security need (a session cookie and an anti-forgery cookie), and no advertising trackers. Deployed sites count page views with Vercel's cookieless analytics. We never sell your data or ask for your e-filing login or OTP. Your data leaves your browser only for Google's Gemini API (uploads and copilot), our database when you sign in, and that page-view count.
+            We set only the cookies that sign-in and security need (a session cookie and an anti-forgery cookie), and no advertising trackers. Deployed sites count page views with Vercel's cookieless analytics. We never sell your data or ask for your e-filing login or OTP. Your data leaves your browser only for Google's Gemini API (Form 16s you choose to send, and the copilot), our database when you sign in, and that page-view count.
           </LegalCard>
           <LegalCard icon={<Github className="w-5 h-5" />} title="Questions" tone="purple" delay={0.3}>
             TaxSense is open source. Read the code or open an issue at <a href="https://github.com/reshmanth-sai/TaxSense" target="_blank" rel="noopener noreferrer" className={linkClass}>github.com/reshmanth-sai/TaxSense</a>.

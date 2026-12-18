@@ -66,10 +66,10 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
             <div className="p-3.5 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-200/60 dark:border-white/[0.04] space-y-1 text-left">
               <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
                 <Lock className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span>Your PDF is read by Google Gemini</span>
+                <span>Your PDF is read on your device first</span>
               </div>
               <p className="text-slate-500 leading-relaxed pl-6">
-                Form 16 (PDF/image) goes over TLS to Gemini API, then is discarded. AI copilot also sends messages, screen figures, names, and up to 1,500 Form 16 chars (PAN removed) to Gemini. Signed-in figures save on our servers.
+                A digital Form 16 PDF is read on your device; a photo, scan or unreadable PDF goes over TLS to Gemini only if you agree, then is discarded. AI copilot also sends messages, screen figures, names, and up to 1,500 Form 16 chars (PAN removed) to Gemini. Signed-in figures save on our servers.
               </p>
             </div>
 
@@ -98,7 +98,7 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
           <div className="pt-3 border-t border-slate-200 dark:border-white/[0.06] flex items-center justify-between text-[10px] text-slate-400 font-mono">
             <span className="flex items-center gap-1">
               <Cpu className="w-3.5 h-3.5 text-emerald-500" />
-              Gemini API: used for Form 16 OCR and AI copilot
+              Gemini API: AI copilot, and Form 16s you choose to send
             </span>
             <button
               onClick={onClose}

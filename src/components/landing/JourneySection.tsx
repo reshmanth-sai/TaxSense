@@ -22,7 +22,7 @@ const stepsData: StepItem[] = [
   {
     step: "02",
     title: "AI Extraction",
-    desc: "Gemini automatically reads and verifies salary components, standard deductions, and tax computed numbers.",
+    desc: "TaxSense reads your salary components, standard deductions and tax figures, and you check each one.",
     trigger: 0.33,
     icon: Sparkles
   },

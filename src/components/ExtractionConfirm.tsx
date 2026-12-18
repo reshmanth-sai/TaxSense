@@ -148,7 +148,7 @@ export default function ExtractionConfirm({
         <RefreshCw className="h-10 w-10 text-emerald-600 dark:text-emerald-400 animate-spin mb-4" />
         <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Analyzing Form 16 Structure</h3>
         <p className="text-xs text-slate-600 dark:text-slate-450 max-w-sm font-medium leading-relaxed">
-          Gemini is parsing the salary structure, standard deductions, Section 80C investments, and TDS details from your document...
+          Reading the salary structure, standard deductions, Section 80C investments and TDS details from your document...
         </p>
       </div>
     );
@@ -165,7 +165,7 @@ export default function ExtractionConfirm({
           <div className="space-y-0.5 text-left">
             <h3 className="text-base font-bold text-slate-900 dark:text-white">Form 16 Extraction Verification</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-              Verify values extracted by Gemini AI. Keep editing any fields to correct errors before starting.
+              Check every value. Edit any field to correct it before starting.
             </p>
           </div>
         </div>
