@@ -1,0 +1,13 @@
+-- 005 (forward draft): let taxsense_app bump tax_workspaces.version.
+--
+-- 002 grants UPDATE on tax_workspaces column by column (workspace_data,
+-- updated_at). Migration db/migrations/002_workspace_version.sql later added the
+-- version column for optimistic concurrency, which every save increments, so
+-- under least privilege each save failed with 42501. Proven by T11
+-- (tests/integration/repository.test.ts) before this draft was applied.
+--
+-- user_id and assessment_year stay immutable to the app.
+
+SET LOCAL ROLE taxsense_owner;
+GRANT UPDATE (version) ON public.tax_workspaces TO taxsense_app;
+RESET ROLE;

@@ -21,9 +21,9 @@ As of 2026-12-14, end of Phase 1.
 | AI spend ceiling (S-01) | done locally (wave 6): ≤3 Gemini calls per request, 50 s budget, global 5,000/day (`AI_GLOBAL_DAILY_REQUESTS`), IPv6 /64 keys |
 | No PII in logs (S-03) | open |
 | Form 16 removed from the system prompt; PAN redacted (K4) | open |
-| Least-privilege runtime role (002) | integration (dev branch only; release-gated) |
+| Least-privilege runtime role (002) | integration (dev branch only; release-gated). Draft 005 adds `UPDATE (version)`, which the versioned save needs |
 | RLS defence in depth (003) | integration (dev branch only; release-gated) |
-| Repository changes for 002/003 (R2-07) | open |
+| Repository changes for 002/003 (R2-07) | integration (wave 10, dev branch only; release-gated: needs `APP_DATABASE_URL` plus drafts 002–005 shipped together) |
 | `SESSION_SECRET` set locally | done (not yet set in Vercel; needs your approval) |
 | External credentials provided | open (yours) |
 
@@ -65,7 +65,7 @@ As of 2026-12-14, end of Phase 1.
 | Structured logs and request IDs | open |
 | Deep health checks | open |
 | Rollback runbook | open |
-| Migration runner handles `$$` (B-10) | open |
+| Migration runner handles `$$` (B-10) | local (wave 10): dollar quotes, nested comments, `E''`; the real drafts split as recorded; migrations always run as the owner, one transaction per file |
 
 ## Testing
 | Item | Status |

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { generateKeyPair, SignJWT, exportJWK, createLocalJWKSet } from 'jose';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AuthRepository } from '../../services/db/authRepository';
@@ -41,65 +42,101 @@ function createStatefulDbMock(): {
   users: Map<string, any>;
   sessions: Map<string, any>;
   workspaces: Map<string, any>;
+  transactions: { sql: string; params?: unknown[] }[][];
 } {
   const users = new Map<string, any>();
   const sessions = new Map<string, any>();
   const workspaces = new Map<string, any>();
+  const transactions: { sql: string; params?: unknown[] }[][] = [];
+
+  // One statement on a user's rows, run as user `ctx` (app.user_id). Emulates RLS: other users' rows are invisible.
+  function userStatement<T>(ctx: string, sql: string, params: unknown[]): T[] {
+    if (sql.startsWith('UPDATE public.user_sessions') && sql.includes('SET revoked_at = NOW()')) {
+      const [sessionId, userId] = params as string[];
+      const session = sessions.get(sessionId);
+      if (!session || session.user_id !== userId || session.user_id !== ctx || session.revoked_at !== null) {
+        return [] as T[];
+      }
+      session.revoked_at = new Date().toISOString();
+      return [{ id: session.id }] as T[];
+    }
+
+    const [userId, assessmentYear] = params as string[];
+    const key = `${userId}:${assessmentYear}`;
+    const existing = userId === ctx ? workspaces.get(key) : undefined;
+    if (sql.startsWith('SELECT') && sql.includes('FROM public.tax_workspaces')) {
+      return (existing ? [existing] : []) as T[];
+    }
+    if (sql.startsWith('DELETE FROM public.tax_workspaces')) {
+      if (!existing) return [] as T[];
+      workspaces.delete(key);
+      return [{ id: existing.id }] as T[];
+    }
+    if (sql.startsWith('INSERT INTO public.tax_workspaces') || sql.startsWith('UPDATE public.tax_workspaces')) {
+      if (userId !== ctx) {
+        throw Object.assign(new Error('new row violates row-level security policy'), { code: '42501' });
+      }
+      if (sql.startsWith('UPDATE') ? !existing || existing.version !== params[3] : existing && sql.includes('DO NOTHING')) {
+        return [] as T[];
+      }
+      const row = {
+        id: existing?.id || crypto.randomUUID(),
+        user_id: userId,
+        assessment_year: assessmentYear,
+        workspace_data: JSON.parse(String(params[2])),
+        updated_at: new Date().toISOString(),
+        version: existing ? existing.version + 1 : 1,
+      };
+      workspaces.set(key, row);
+      return [row] as T[];
+    }
+    throw new Error(`Unexpected statement in a user context: ${sql}`);
+  }
 
   const executor: SqlExecutor = {
     async query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
-      if (sql.includes('INSERT INTO users')) {
-        const [googleSub, email, displayName, avatarUrl] = params as string[];
-        let existing = [...users.values()].find((u) => u.google_sub === googleSub);
-        if (!existing) {
-          existing = {
-            id: crypto.randomUUID(),
-            google_sub: googleSub,
-            email,
-            display_name: displayName,
-            avatar_url: avatarUrl,
-          };
-          users.set(existing.id, existing);
-        } else {
-          existing.email = email;
-          existing.display_name = displayName;
-          existing.avatar_url = avatarUrl;
+      if (sql.includes('public.taxsense_login(')) {
+        const [googleSub, email, displayName, avatarUrl, tokenHash, userAgentHash] = params as string[];
+        let user = [...users.values()].find((u) => u.google_sub === googleSub);
+        if (!user) {
+          user = { id: crypto.randomUUID(), google_sub: googleSub };
+          users.set(user.id, user);
         }
-        return [existing] as T[];
-      }
-
-      if (sql.includes('INSERT INTO user_sessions')) {
-        const [userId, tokenHash, expiresAt, userAgentHash] = params as string[];
-        const row = {
+        Object.assign(user, { email, display_name: displayName, avatar_url: avatarUrl });
+        const session = {
           id: crypto.randomUUID(),
-          user_id: userId,
+          user_id: user.id,
           token_hash: tokenHash,
-          expires_at: expiresAt,
-          revoked_at: null,
-          last_seen_at: null as string | null,
+          expires_at: new Date(Date.now() + 168 * 3600_000).toISOString(),
+          revoked_at: null as string | null,
           user_agent_hash: userAgentHash,
         };
-        sessions.set(row.id, row);
-        return [{ id: row.id, expires_at: row.expires_at }] as T[];
+        sessions.set(session.id, session);
+        return [
+          {
+            user_id: user.id,
+            google_sub: user.google_sub,
+            email: user.email,
+            display_name: user.display_name,
+            avatar_url: user.avatar_url,
+            session_id: session.id,
+            expires_at: session.expires_at,
+          },
+        ] as T[];
       }
 
-      if (sql.includes('FROM user_sessions s') && sql.includes('INNER JOIN users u')) {
-        const [tokenHash, nowIso] = params as string[];
+      if (sql.includes('public.taxsense_find_and_touch_session(')) {
+        const [tokenHash] = params as string[];
         const session = [...sessions.values()].find(
-          (s) =>
-            s.token_hash === tokenHash &&
-            s.revoked_at === null &&
-            new Date(s.expires_at).getTime() > new Date(nowIso).getTime()
+          (s) => s.token_hash === tokenHash && s.revoked_at === null && new Date(s.expires_at).getTime() > Date.now()
         );
-        if (!session) return [] as T[];
-        const user = users.get(session.user_id);
+        const user = session && users.get(session.user_id);
         if (!user) return [] as T[];
         return [
           {
             session_id: session.id,
             user_id: user.id,
             expires_at: session.expires_at,
-            last_seen_at: session.last_seen_at,
             google_sub: user.google_sub,
             email: user.email,
             display_name: user.display_name,
@@ -108,57 +145,19 @@ function createStatefulDbMock(): {
         ] as T[];
       }
 
-      if (sql.startsWith('UPDATE user_sessions SET last_seen_at')) {
-        const session = sessions.get(String(params[0]));
-        if (session && session.revoked_at === null) {
-          session.last_seen_at = new Date().toISOString();
-        }
-        return [] as T[];
+      throw new Error(`Unexpected query outside a user context: ${sql}`);
+    },
+    async transaction(statements) {
+      transactions.push(statements);
+      const [context, statement, ...rest] = statements;
+      if (!context?.sql.includes("set_config('app.user_id'") || !statement || rest.length > 0) {
+        throw new Error('User statements must run right after set_config, in one transaction.');
       }
-
-      if (sql.includes('UPDATE user_sessions') && sql.includes('SET revoked_at = NOW()')) {
-        const [sessionId, userId] = params as string[];
-        const session = sessions.get(sessionId);
-        if (!session || session.user_id !== userId || session.revoked_at !== null) {
-          return [] as T[];
-        }
-        session.revoked_at = new Date().toISOString();
-        return [{ id: session.id }] as T[];
-      }
-
-      if (sql.includes('FROM tax_workspaces')) {
-        const [userId, assessmentYear] = params as string[];
-        const ws = workspaces.get(`${userId}:${assessmentYear}`);
-        return (ws ? [ws] : []) as T[];
-      }
-
-      if (sql.includes('INSERT INTO tax_workspaces')) {
-        const [userId, assessmentYear, jsonStr] = params as string[];
-        const row = {
-          id: workspaces.get(`${userId}:${assessmentYear}`)?.id || crypto.randomUUID(),
-          user_id: userId,
-          assessment_year: assessmentYear,
-          workspace_data: JSON.parse(jsonStr),
-          updated_at: new Date().toISOString(),
-        };
-        workspaces.set(`${userId}:${assessmentYear}`, row);
-        return [row] as T[];
-      }
-
-      if (sql.includes('DELETE FROM tax_workspaces')) {
-        const [userId, assessmentYear] = params as string[];
-        const key = `${userId}:${assessmentYear}`;
-        const existing = workspaces.get(key);
-        if (!existing) return [] as T[];
-        workspaces.delete(key);
-        return [{ id: existing.id }] as T[];
-      }
-
-      return [] as T[];
+      return [[], userStatement(String(context.params?.[0]), statement.sql, statement.params ?? [])];
     },
   };
 
-  return { executor, users, sessions, workspaces };
+  return { executor, users, sessions, workspaces, transactions };
 }
 
 function createInMemoryRedisBackend(): DistributedRateLimitBackend {
@@ -709,10 +708,14 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
         if (sql.startsWith('SELECT version FROM schema_migrations')) {
           return [...appliedVersions].map((v) => ({ version: v })) as T[];
         }
-        if (sql.startsWith('INSERT INTO schema_migrations')) {
-          appliedVersions.add(String(params[0]));
-        }
         return [] as T[];
+      },
+      async transaction(statements) {
+        for (const stmt of statements) {
+          executedSql.push(stmt.sql);
+          if (stmt.sql.startsWith('INSERT INTO schema_migrations')) appliedVersions.add(String(stmt.params![0]));
+        }
+        return statements.map(() => []);
       },
     };
 
@@ -946,6 +949,9 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
       async query() {
         throw new DatabaseUnavailableError();
       },
+      async transaction() {
+        throw new DatabaseUnavailableError();
+      },
     });
     const dbDownVerifyRes = createMockRes();
     await logoutHandler(
@@ -957,11 +963,12 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
 
     // 2. Database fails specifically on UPDATE revocation after lookup succeeds -> 503, no Set-Cookie clearing
     setDbExecutorForTests({
-      async query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
-        if (sql.includes('UPDATE user_sessions') && sql.includes('SET revoked_at = NOW()')) {
+      query: (sql, params) => mockDb.executor.query(sql, params),
+      async transaction(statements) {
+        if (statements.some((stmt) => stmt.sql.includes('SET revoked_at = NOW()'))) {
           throw new DatabaseUnavailableError();
         }
-        return mockDb.executor.query<T>(sql, params);
+        return mockDb.executor.transaction(statements);
       },
     });
     const dbDownRevokeRes = createMockRes();
@@ -1211,34 +1218,35 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
     expect(badPutRes.headers['Cache-Control']).toBe('no-store, no-cache, must-revalidate, private');
   });
 
-  it('throttles last_seen_at writes within 5 minutes and supports transactional SQL migrations', async () => {
-    const updateCalls: string[] = [];
-    const throttledDb: SqlExecutor = {
-      async query<T = any>(sql: string, params: unknown[] = []): Promise<T[]> {
-        if (sql.includes('FROM user_sessions s') && sql.includes('INNER JOIN users u')) {
-          return [
-            {
-              session_id: 'sess-throttle-1',
-              user_id: 'usr-throttle-1',
-              expires_at: new Date(Date.now() + 3600_000).toISOString(),
-              last_seen_at: new Date(Date.now() - 10_000).toISOString(), // 10s ago -> skip update
-              google_sub: 'sub-t',
-              email: 't@example.com',
-              display_name: 'Throttle User',
-              avatar_url: null,
-            },
-          ] as T[];
-        }
-        if (sql.startsWith('UPDATE user_sessions SET last_seen_at')) {
-          updateCalls.push(sql);
-        }
-        return [] as T[];
-      },
-    };
+  it('runs every user statement after set_config in one transaction, looks up sessions in one definer call, and supports transactional SQL migrations', async () => {
+    // R2-07: without app.user_id the RLS policies (003) hide every row, so the context must come first.
+    const ctxDb = createStatefulDbMock();
+    const repo = new AuthRepository(ctxDb.executor);
+    const { user, sessionId } = await repo.login({
+      googleSub: 'sub-ctx', email: 'ctx@example.com', displayName: null, avatarUrl: null, tokenHash: 'tok-ctx',
+    });
+    expect((await repo.findActiveUserSession('tok-ctx'))?.sessionId).toBe(sessionId);
+    expect(ctxDb.transactions).toHaveLength(0);
 
-    const repoThrottled = new AuthRepository(throttledDb);
-    await repoThrottled.findActiveUserSession('tok-hash-1', new Date());
-    expect(updateCalls.length).toBe(0);
+    await repo.upsertUserWorkspace(user.id, '2026-27', { formType: 'ITR-1' });
+    await repo.getUserWorkspace(user.id, '2026-27');
+    await repo.deleteUserWorkspace(user.id, '2026-27');
+    expect(await repo.revokeSessionById(sessionId, user.id)).toBe(true);
+    expect(ctxDb.transactions).toHaveLength(4);
+    for (const [first] of ctxDb.transactions) {
+      expect(first).toEqual({ sql: "SELECT pg_catalog.set_config('app.user_id', $1, true)", params: [user.id] });
+    }
+    await expect(repo.getUserWorkspace('usr-not-a-uuid', '2026-27')).rejects.toThrow('Invalid user id');
+    expect(ctxDb.transactions).toHaveLength(4);
+
+    // Static: outside withUserContext the repository only calls the two SECURITY DEFINER functions.
+    const source = readFileSync(new URL('../../services/db/authRepository.ts', import.meta.url), 'utf8');
+    const plainQueries = [...source.matchAll(/this\.db\.query(?:<[\s\S]*?>)?\(\s*'([^']*)'/g)].map((m) => m[1]);
+    expect(plainQueries).toEqual([
+      'SELECT * FROM public.taxsense_login($1, $2, $3, $4, $5, $6)',
+      'SELECT * FROM public.taxsense_find_and_touch_session($1)',
+    ]);
+    expect(source.match(/this\.db\.(\w+)/g)?.sort()).toEqual(['this.db.query', 'this.db.query', 'this.db.transaction']);
 
     // Transactional migration executor test
     let txCalls = 0;

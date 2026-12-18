@@ -1,4 +1,4 @@
-import { getDbExecutor, SqlExecutor } from './neonClient.js';
+import { getDbExecutor, SqlExecutor, SqlStatement } from './neonClient.js';
 
 export interface DbUserRecord {
   id: string;
@@ -15,18 +15,19 @@ export interface DbActiveSessionRecord {
   user: DbUserRecord;
 }
 
-export interface UpsertGoogleUserInput {
+export interface LoginInput {
   googleSub: string;
   email: string;
   displayName: string | null;
   avatarUrl: string | null;
+  tokenHash: string;
+  userAgentHash?: string | null;
 }
 
-export interface CreateSessionInput {
-  userId: string;
-  tokenHash: string;
-  expiresAt: Date;
-  userAgentHash?: string | null;
+export interface LoginResult {
+  user: DbUserRecord;
+  sessionId: string;
+  expiresAt: string;
 }
 
 export interface WorkspacePayloadRecord {
@@ -43,7 +44,7 @@ const MAX_UPLOADED_FILES = 50;
 const MAX_FILING_HISTORY_ITEMS = 50;
 const MAX_TAX_PROFILES = 20;
 const MAX_FINANCIAL_AMOUNT = 1e13;
-const LAST_SEEN_THROTTLE_MS = 5 * 60 * 1000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The save was based on an older version than the one stored (another tab or device saved first). */
 export class WorkspaceConflictError extends Error {
@@ -645,86 +646,71 @@ export function sanitizeWorkspacePayload(input: unknown): Record<string, unknown
 export class AuthRepository {
   constructor(private readonly db: SqlExecutor = getDbExecutor()) {}
 
-  async upsertUserByGoogleSub(input: UpsertGoogleUserInput): Promise<DbUserRecord> {
-    const rows = await this.db.query<DbUserRecord>(
-      `INSERT INTO users (google_sub, email, display_name, avatar_url, last_login_at, updated_at)
-       VALUES ($1, $2, $3, $4, NOW(), NOW())
-       ON CONFLICT (google_sub) DO UPDATE
-         SET email = EXCLUDED.email,
-             display_name = EXCLUDED.display_name,
-             avatar_url = EXCLUDED.avatar_url,
-             last_login_at = NOW(),
-             updated_at = NOW()
-       RETURNING id, google_sub, email, display_name, avatar_url`,
-      [input.googleSub, input.email, input.displayName, input.avatarUrl]
-    );
-
-    if (!rows[0]) {
-      throw new Error('Failed to persist authenticated user record.');
+  /**
+   * R2-07: every statement on a user's rows runs in one transaction that first sets
+   * app.user_id, which the RLS policies (003) read. No fallback to a plain query:
+   * without the context RLS would show no rows, and writes would silently do nothing.
+   */
+  private async withUserContext<T>(userId: string, statement: SqlStatement): Promise<T[]> {
+    if (!UUID_PATTERN.test(userId)) {
+      throw new Error('Invalid user id for database context.');
     }
-    return rows[0];
+    const results = await this.db.transaction([
+      { sql: "SELECT pg_catalog.set_config('app.user_id', $1, true)", params: [userId] },
+      statement,
+    ]);
+    return (results[1] ?? []) as T[];
   }
 
-  async createUserSession(input: CreateSessionInput): Promise<{ sessionId: string; expiresAt: string }> {
-    const rows = await this.db.query<{ id: string; expires_at: string }>(
-      `INSERT INTO user_sessions (user_id, token_hash, expires_at, user_agent_hash)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, expires_at`,
-      [input.userId, input.tokenHash, input.expiresAt.toISOString(), input.userAgentHash ?? null]
-    );
-
-    if (!rows[0]) {
-      throw new Error('Failed to create user session record.');
-    }
-    return { sessionId: rows[0].id, expiresAt: rows[0].expires_at };
-  }
-
-  async findActiveUserSession(tokenHash: string, now = new Date()): Promise<DbActiveSessionRecord | null> {
+  /** Upserts the Google user and creates the session in one SECURITY DEFINER call (004); the database sets the expiry. */
+  async login(input: LoginInput): Promise<LoginResult> {
     const rows = await this.db.query<{
-      session_id: string;
       user_id: string;
-      expires_at: string;
-      last_seen_at?: string | null;
       google_sub: string;
       email: string;
       display_name: string | null;
       avatar_url: string | null;
-    }>(
-      `SELECT s.id AS session_id,
-              s.user_id,
-              s.expires_at,
-              s.last_seen_at,
-              u.google_sub,
-              u.email,
-              u.display_name,
-              u.avatar_url
-       FROM user_sessions s
-       INNER JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = $1
-         AND s.revoked_at IS NULL
-         AND s.expires_at > $2
-       LIMIT 1`,
-      [tokenHash, now.toISOString()]
-    );
+      session_id: string;
+      expires_at: string;
+    }>('SELECT * FROM public.taxsense_login($1, $2, $3, $4, $5, $6)', [
+      input.googleSub,
+      input.email,
+      input.displayName,
+      input.avatarUrl,
+      input.tokenHash,
+      input.userAgentHash ?? null,
+    ]);
+    const row = rows[0];
+    if (!row) {
+      throw new Error('Failed to create user session record.');
+    }
+    return {
+      user: {
+        id: row.user_id,
+        google_sub: row.google_sub,
+        email: row.email,
+        display_name: row.display_name,
+        avatar_url: row.avatar_url,
+      },
+      sessionId: row.session_id,
+      expiresAt: row.expires_at,
+    };
+  }
+
+  /** One round trip (003): finds an active session and touches last_seen_at at most every 5 minutes. */
+  async findActiveUserSession(tokenHash: string): Promise<DbActiveSessionRecord | null> {
+    const rows = await this.db.query<{
+      session_id: string;
+      user_id: string;
+      expires_at: string;
+      google_sub: string;
+      email: string;
+      display_name: string | null;
+      avatar_url: string | null;
+    }>('SELECT * FROM public.taxsense_find_and_touch_session($1)', [tokenHash]);
 
     const row = rows[0];
     if (!row) return null;
-
-    // Throttle last_seen_at writes (at most once per 5 minutes per session)
-    const lastSeenMs = row.last_seen_at ? new Date(row.last_seen_at).getTime() : NaN;
-    const shouldUpdateLastSeen =
-      !row.last_seen_at ||
-      !Number.isFinite(lastSeenMs) ||
-      now.getTime() - lastSeenMs >= LAST_SEEN_THROTTLE_MS;
-
-    if (shouldUpdateLastSeen) {
-      await this.db
-        .query(
-          "UPDATE user_sessions SET last_seen_at = NOW() WHERE id = $1 AND revoked_at IS NULL AND (last_seen_at IS NULL OR last_seen_at < NOW() - INTERVAL '5 minutes')",
-          [row.session_id]
-        )
-        .catch(() => {});
-    }
 
     return {
       sessionId: row.session_id,
@@ -741,31 +727,31 @@ export class AuthRepository {
   }
 
   async revokeSessionById(sessionId: string, userId: string): Promise<boolean> {
-    const rows = await this.db.query<{ id: string }>(
-      `UPDATE user_sessions
+    const rows = await this.withUserContext<{ id: string }>(userId, {
+      sql: `UPDATE public.user_sessions
        SET revoked_at = NOW()
        WHERE id = $1
          AND user_id = $2
          AND revoked_at IS NULL
        RETURNING id`,
-      [sessionId, userId]
-    );
+      params: [sessionId, userId],
+    });
     return rows.length > 0;
   }
 
   async getUserWorkspace(userId: string, assessmentYear: string): Promise<WorkspacePayloadRecord | null> {
-    const rows = await this.db.query<{
+    const rows = await this.withUserContext<{
       assessment_year: string;
       workspace_data: Record<string, unknown>;
       updated_at: string;
       version: number;
-    }>(
-      `SELECT assessment_year, workspace_data, updated_at, version
-       FROM tax_workspaces
+    }>(userId, {
+      sql: `SELECT assessment_year, workspace_data, updated_at, version
+       FROM public.tax_workspaces
        WHERE user_id = $1 AND assessment_year = $2
        LIMIT 1`,
-      [userId, assessmentYear]
-    );
+      params: [userId, assessmentYear],
+    });
 
     const row = rows[0];
     if (!row) return null;
@@ -795,33 +781,33 @@ export class AuthRepository {
 
     let rows: Row[];
     if (expectedVersion === undefined) {
-      rows = await this.db.query<Row>(
-        `INSERT INTO tax_workspaces (user_id, assessment_year, workspace_data, updated_at)
+      rows = await this.withUserContext<Row>(userId, {
+        sql: `INSERT INTO public.tax_workspaces AS w (user_id, assessment_year, workspace_data, updated_at)
          VALUES ($1, $2, $3::jsonb, NOW())
          ON CONFLICT (user_id, assessment_year) DO UPDATE
            SET workspace_data = EXCLUDED.workspace_data,
                updated_at = NOW(),
-               version = tax_workspaces.version + 1
+               version = w.version + 1
          ${returning}`,
-        [userId, assessmentYear, cleanData]
-      );
+        params: [userId, assessmentYear, cleanData],
+      });
     } else if (expectedVersion === null) {
-      rows = await this.db.query<Row>(
-        `INSERT INTO tax_workspaces (user_id, assessment_year, workspace_data, updated_at)
+      rows = await this.withUserContext<Row>(userId, {
+        sql: `INSERT INTO public.tax_workspaces (user_id, assessment_year, workspace_data, updated_at)
          VALUES ($1, $2, $3::jsonb, NOW())
          ON CONFLICT (user_id, assessment_year) DO NOTHING
          ${returning}`,
-        [userId, assessmentYear, cleanData]
-      );
+        params: [userId, assessmentYear, cleanData],
+      });
       if (!rows[0]) throw new WorkspaceConflictError();
     } else {
-      rows = await this.db.query<Row>(
-        `UPDATE tax_workspaces
+      rows = await this.withUserContext<Row>(userId, {
+        sql: `UPDATE public.tax_workspaces
          SET workspace_data = $3::jsonb, updated_at = NOW(), version = version + 1
          WHERE user_id = $1 AND assessment_year = $2 AND version = $4
          ${returning}`,
-        [userId, assessmentYear, cleanData, expectedVersion]
-      );
+        params: [userId, assessmentYear, cleanData, expectedVersion],
+      });
       if (!rows[0]) throw new WorkspaceConflictError();
     }
 
@@ -838,12 +824,12 @@ export class AuthRepository {
   }
 
   async deleteUserWorkspace(userId: string, assessmentYear: string): Promise<boolean> {
-    const rows = await this.db.query<{ id: string }>(
-      `DELETE FROM tax_workspaces
+    const rows = await this.withUserContext<{ id: string }>(userId, {
+      sql: `DELETE FROM public.tax_workspaces
        WHERE user_id = $1 AND assessment_year = $2
        RETURNING id`,
-      [userId, assessmentYear]
-    );
+      params: [userId, assessmentYear],
+    });
     return rows.length > 0;
   }
 }

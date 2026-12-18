@@ -170,3 +170,19 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Not tested automatically: any of the UI wiring (no DOM test harness); no browser run. Not fixed here: F-07's "chat leaks across family profiles" (data model change).
 - Accessibility review (`ijfw-accessibility-eng`, read-only, static): 2 BLOCK (5 overlays without dialog semantics; no focus ring on the search inputs), 6 FLAG.
 - F07b (Gemini xhigh, `/Users/sai/TaxSense-wt/F07b-a11y`, 238,986 tokens / 159 s): fixed both BLOCKs and FLAGs 3–5 (Enter only from the search input; copilot opens on its input via `data-autofocus`; focus falls back to `<main>` when the opener is gone) and the mobile sidebar drawer. Mutation (ignore `data-autofocus`) caught. Left as FLAG: Cmd+K over another modal, first focus on Close in some dialogs, no Escape hint on the extraction-confirm dialog.
+
+## Wave 10: database, release-gated (2026-12-18)
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| B10 | B-10 | Gemini xhigh | `/Users/sai/TaxSense-wt/B10-split` (baseline `acbb1da`) | `db/migrate.ts` (`splitSqlStatements`), `src/services/splitSqlStatements.test.ts` (new) | integrated (uncommitted) | 155,242 / 256 s |
+| R2-07 | R2-07 | Claude | hardening | `services/db/{neonClient,authRepository}.ts`, `api/auth/{google,logout}.ts`, `services/security/session.ts`, `db/migrate.ts` (owner executor), tests, `.env.example` | integrated (uncommitted) | n/a |
+| 005 | (found by T11) | Claude | hardening | `db/proposed/005_workspace_version_grant.sql.draft` (new) | applied to `hardening-test` only | n/a |
+
+- B10: 6 of its 10 tests fail on the old splitter. The real drafts split into 19 / 20 / 8 statements, matching `TEST_BRANCH_HISTORY.md`.
+- R2-07: the runtime uses `APP_DATABASE_URL` (`taxsense_app`). Before the first statement it refuses a superuser or BYPASSRLS login. Login and session lookup are one SECURITY DEFINER call each (004, 003). Every other statement on user rows runs after `set_config('app.user_id', …, true)` in one transaction; there is no plain-query fallback. SQLSTATE 22023 → 400 `INVALID_LOGIN_INPUT`; 42501 → logged `DB_PERMISSION` (500).
+- Deviation from the design note: when the database cannot confirm a revoke, logout answers 503 and keeps the cookies (matches the wave 4 logout fix) instead of clearing them.
+- T11 (`tests/integration/repository.test.ts`, app login under RLS) failed with 42501 on the versioned save: 002 grants column UPDATE without `version`. Draft 005 fixes it; applied through `apply-forward-to-test-branch.mts` with the endpoint and branch marker checked; then T11 passed.
+- Mutation checks: no `set_config`; plain-query fallback; no role check; no 22023 mapping: each makes a test fail. The first role-check test was vacuous (the owner also lacks EXECUTE on the definer function, so it failed for the wrong reason); it now uses `SELECT 1`.
+- Not tested: the cross-user check in T11 is weak (the repository uses one id for context and filter); `rls.test.ts` covers RLS directly. Production has none of 002–005.
+

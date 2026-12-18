@@ -7,3 +7,4 @@ dotenv.config({ path: '.env', quiet: true });
 
 // Integration tests must never fall back to the production database URL.
 process.env.DATABASE_URL = '';
+process.env.APP_DATABASE_URL = '';

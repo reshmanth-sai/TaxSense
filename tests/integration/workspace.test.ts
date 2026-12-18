@@ -17,6 +17,11 @@ beforeAll(async () => {
     userId, `tstest-${userId}`, 'workspace@test.invalid',
   ]);
 });
+// Owner connection: exercises the repository SQL; rls.test.ts and repository.test.ts cover the app role.
+const ownerRepo = () => new AuthRepository({
+  query: async (text, params) => (await sql.query(text, params)) as any[],
+  transaction: async (statements) => (await sql.transaction((txn) => statements.map((s) => txn.query(s.sql, s.params ?? [])))) as any[][],
+});
 afterAll(async () => {
   await sql.query('DELETE FROM public.users WHERE id = $1', [userId]);
   expect(await sql.query('SELECT 1 FROM public.tax_workspaces WHERE user_id = $1', [userId])).toHaveLength(0);
@@ -32,7 +37,7 @@ it('I1: a guest snapshot with a broker statement is stored and read back as the 
   useTaxStore.getState().setCapitalGainsSummary({ transactions, lots, schedule112A: buildSchedule112A(lots), totalStcg, totalLtcg });
   const guest = workspaceSnapshot(useTaxStore.getState());
 
-  const repo = new AuthRepository({ query: async (text, params) => (await sql.query(text, params)) as any[] });
+  const repo = ownerRepo();
   await repo.upsertUserWorkspace(userId, '2026-27', JSON.parse(JSON.stringify(guest)));
   const stored = await repo.getUserWorkspace(userId, '2026-27');
 
@@ -42,7 +47,7 @@ it('I1: a guest snapshot with a broker statement is stored and read back as the 
 
 // Finding 12 (B-07): a save carries the version it was based on; a stale save is refused.
 it('I12: two saves from the same version: the second is refused and the first is kept', async () => {
-  const repo = new AuthRepository({ query: async (text, params) => (await sql.query(text, params)) as any[] });
+  const repo = ownerRepo();
   const ay = '2031-32';
   const created = await repo.upsertUserWorkspace(userId, ay, { formType: 'ITR-1' }, null);
   expect(created.version).toBe(1);

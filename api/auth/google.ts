@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { AuthRepository } from '../../services/db/authRepository.js';
+import { InvalidLoginInputError } from '../../services/db/neonClient.js';
 import {
   AUTH_IP_RATE_LIMIT,
   consumeOneTimeKey,
@@ -19,7 +20,6 @@ import {
   handleSecurityErrorResponse,
   hashOpaqueToken,
   setAuthenticatedSessionCookies,
-  USER_SESSION_TTL_SECONDS,
   verifyOidcNonceCookie,
 } from '../../services/security/session.js';
 
@@ -94,24 +94,19 @@ export async function googleAuthHandler(req: any, res: any, deps?: GoogleAuthDep
     }
 
     const authRepo = deps?.authRepo ?? new AuthRepository();
-    const user = await authRepo.upsertUserByGoogleSub({
-      googleSub: identity.sub,
-      email: identity.email,
-      displayName: identity.name,
-      avatarUrl: identity.picture,
-    });
-
     const rawTokenSecret = crypto.randomBytes(32).toString('hex');
     const tokenHash = hashOpaqueToken(rawTokenSecret);
-    const expiresAt = new Date(Date.now() + USER_SESSION_TTL_SECONDS * 1000);
     const uaRaw = req.headers['user-agent'];
     const ua = Array.isArray(uaRaw) ? uaRaw[0] : uaRaw;
     const userAgentHash = ua ? hashOpaqueToken(String(ua)).slice(0, 32) : null;
 
-    const { sessionId } = await authRepo.createUserSession({
-      userId: user.id,
+    // One call upserts the user and creates the session; the database sets the 168-hour expiry.
+    const { user, sessionId } = await authRepo.login({
+      googleSub: identity.sub,
+      email: identity.email,
+      displayName: identity.name,
+      avatarUrl: identity.picture,
       tokenHash,
-      expiresAt,
       userAgentHash,
     });
 
@@ -138,6 +133,10 @@ export async function googleAuthHandler(req: any, res: any, deps?: GoogleAuthDep
     if (err instanceof InvalidGoogleTokenError) {
       clearOidcNonceCookie(req, res);
       sendJson(res, 401, { error: err.message, code: 'INVALID_OIDC_CREDENTIAL', status: 401 });
+      return;
+    }
+    if (err instanceof InvalidLoginInputError) {
+      sendJson(res, 400, { error: 'Your Google account details could not be used to sign in.', code: 'INVALID_LOGIN_INPUT', status: 400 });
       return;
     }
     if (err instanceof GoogleOidcConfigError) {

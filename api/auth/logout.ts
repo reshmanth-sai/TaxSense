@@ -37,7 +37,16 @@ export async function logoutHandler(req: any, res: any, authRepo?: AuthRepositor
       if (requireCsrfHeader(req, res, session)) {
         return;
       }
-      await revokeResolvedSession(session, { authRepo });
+      // S-05: never report sign-out until the database confirms it. Cookies stay so a retry can
+      // revoke for real; if the row was already revoked, the retry finds no session and succeeds.
+      if (!(await revokeResolvedSession(session, { authRepo }))) {
+        sendJson(res, 503, {
+          error: 'Sign-out could not be confirmed. Please try again.',
+          code: 'LOGOUT_NOT_CONFIRMED',
+          status: 503,
+        });
+        return;
+      }
     }
 
     clearSessionCookies(req, res);

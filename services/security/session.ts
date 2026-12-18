@@ -387,7 +387,7 @@ export async function resolveVerifiedSession(
   }
 
   const repo = options?.authRepo ?? new AuthRepository();
-  const active = await repo.findActiveUserSession(hashOpaqueToken(payload.tok), nowDate);
+  const active = await repo.findActiveUserSession(hashOpaqueToken(payload.tok));
   if (!active || active.sessionId !== payload.sid || active.userId !== payload.uid) {
     return null;
   }
@@ -429,17 +429,18 @@ export function requireCsrfHeader(
   return false;
 }
 
+/** Returns false when a user session row was not revoked (already gone, or hidden by a missing RLS context). */
 export async function revokeResolvedSession(
   session: VerifiedSession,
   options?: { authRepo?: AuthRepository }
-): Promise<void> {
+): Promise<boolean> {
   if (session.kind === 'guest') {
     const remainingSec = Math.max(60, session.exp - Math.floor(Date.now() / 1000));
     await revokeGuestSessionInStore(session.sid, remainingSec);
-    return;
+    return true;
   }
   const repo = options?.authRepo ?? new AuthRepository();
-  await repo.revokeSessionById(session.sid, session.userId);
+  return repo.revokeSessionById(session.sid, session.userId);
 }
 
 export function handleSecurityErrorResponse(res: MinimalHeaderResponse, err: unknown): boolean {
