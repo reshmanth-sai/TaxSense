@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { 
   ShieldCheck, 
   Lock, 
@@ -39,6 +39,21 @@ import {
 import { DocumentPreviewModal } from './dashboard/DashboardComponents';
 import { SmartDocumentChecklist } from './SmartDocumentChecklist';
 import { mapExtractionToStore, type MappedDeductionKey } from './vault/extractionMapping';
+import { parseForm16Text, type Form16Fields } from '../utils/form16/parseForm16Text';
+
+type AiConsentReason = 'image' | 'unreadable' | 'unrecognised';
+
+interface AiConsentState {
+  reason: AiConsentReason;
+  fileName: string;
+  run: () => void;
+}
+
+const CONSENT_REASON_TEXT: Record<AiConsentReason, string> = {
+  image: "Photos and scans can't be read on your device.",
+  unreadable: "This PDF couldn't be read on your device (it may be a scan, protected, or damaged).",
+  unrecognised: "This doesn't look like a standard TRACES Form 16, so it couldn't be read on your device.",
+};
 
 const MAX_UPLOAD_MB = 3;
 const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
@@ -148,6 +163,27 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   const [isPasteProcessing, setIsPasteProcessing] = useState(false);
   const [activePreviewDoc, setActivePreviewDoc] = useState<any>(null);
   const [userExpandedPhases, setUserExpandedPhases] = useState<Record<number, boolean>>({ 1: true, 2: false, 3: false });
+  const [aiConsent, setAiConsent] = useState<AiConsentState | null>(null);
+  const consentHeadingId = useId();
+  const sendToGeminiRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (aiConsent) {
+      sendToGeminiRef.current?.focus();
+    }
+  }, [aiConsent]);
+
+  useEffect(() => {
+    if (!aiConsent || activePreviewDoc !== null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleConsentCancel();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [aiConsent, activePreviewDoc]);
 
   // Auto-expand active phase during processing
   useEffect(() => {
@@ -208,6 +244,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       clearInterval(activeProcessingInterval);
       activeProcessingInterval = null;
     }
+    setAiConsent(null);
     setIsPasteProcessing(false);
     setBackgroundProcessing(false);
     setIngestionState('IDLE');
@@ -215,6 +252,32 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     setBackgroundStatusMessage('Filing pipeline cancelled by user.');
     setActiveFileName(null);
     setActiveFileSize(null);
+  };
+
+  const handleConsentConfirm = () => {
+    if (!aiConsent) return;
+    const { run } = aiConsent;
+    setAiConsent(null);
+    run();
+  };
+
+  const handleConsentCancel = () => {
+    setAiConsent(null);
+    cancelProcessing();
+  };
+
+  const finishLocalExtraction = (
+    data: Form16Fields,
+    fileName: string,
+    fileSize: string,
+    rawText: string,
+    pages: number = 1
+  ) => {
+    setBackgroundProgress(100);
+    setBackgroundProcessing(false);
+    setIngestionState('COMPLETED');
+    setBackgroundStatusMessage('Your Form 16 was read on this device. Nothing was uploaded.');
+    validateAndStoreTaxData(data, fileName, fileSize, rawText, pages);
   };
 
   const validateAndStoreTaxData = (data: any, fileName: string, fileSize: string, rawText: string, pages: number = 1) => {
@@ -251,8 +314,13 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     onFileUpload(rawText);
   };
 
-  const executeExtractionFlow = async (fileName: string, fileSize: string, text: string) => {
-    const myGeneration = ++processingGeneration;
+  const runTextAiExtraction = async (
+    fileName: string,
+    fileSize: string,
+    text: string,
+    myGeneration: number
+  ) => {
+    if (myGeneration !== processingGeneration) return;
     setErrorMessage(null);
     setBackgroundProcessing(true);
     setIngestionState('UPLOADING');
@@ -326,21 +394,48 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     activeProcessingInterval = intervalId;
   };
 
-  const processFile = async (originalFile: File) => {
+  const executeExtractionFlow = async (fileName: string, fileSize: string, text: string) => {
     const myGeneration = ++processingGeneration;
     if (activeProcessingInterval) {
       clearInterval(activeProcessingInterval);
       activeProcessingInterval = null;
     }
+    setAiConsent(null);
     setErrorMessage(null);
-    const isDocument = originalFile.type === 'application/pdf' || 
-      originalFile.type.startsWith('image/') || 
-      /\.(pdf|png|jpe?g)$/i.test(originalFile.name);
-    setActiveFileName(originalFile.name);
-    setActiveFileSize(`${(originalFile.size / 1024).toFixed(1)} KB`);
+
+    const parsed = parseForm16Text(text);
+    if (parsed) {
+      try {
+        finishLocalExtraction(parsed, fileName, fileSize, text, 1);
+      } catch (err: any) {
+        if (myGeneration !== processingGeneration) return;
+        failIngestion(err?.message || 'Local extraction failed. Try manual copy/paste.');
+      }
+      return;
+    }
+
+    setBackgroundProcessing(false);
+    setIngestionState('IDLE');
+    setBackgroundProgress(0);
+    setAiConsent({
+      reason: 'unrecognised',
+      fileName,
+      run: () => {
+        void runTextAiExtraction(fileName, fileSize, text, myGeneration);
+      },
+    });
+  };
+
+  const runDocumentAiExtraction = async (originalFile: File, myGeneration: number) => {
+    if (myGeneration !== processingGeneration) return;
+    if (activeProcessingInterval) {
+      clearInterval(activeProcessingInterval);
+      activeProcessingInterval = null;
+    }
+    setErrorMessage(null);
 
     let file = originalFile;
-    if (isDocument && originalFile.size > MAX_UPLOAD_BYTES) {
+    if (originalFile.size > MAX_UPLOAD_BYTES) {
       setBackgroundStatusMessage('Optimising your photo for upload...');
       try {
         file = await downscaleImage(originalFile);
@@ -355,171 +450,256 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     // Vercel serverless functions reject request bodies over 4.5 MB at the edge
     // (413, before our handler runs), and base64 inflates the file by ~33%, so
     // the largest document that can actually reach /api/extract-pdf is ~3.3 MB.
-    if (isDocument && file.size > MAX_UPLOAD_BYTES) {
+    if (file.size > MAX_UPLOAD_BYTES) {
       failIngestion(`This file is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Maximum upload size is ${MAX_UPLOAD_MB} MB — try a smaller scan, or paste the text instead.`);
       return;
     }
 
-    if (isDocument) {
-      try {
-        setBackgroundProcessing(true);
-        setIngestionState('UPLOADING');
-        setBackgroundProgress(15);
-        setBackgroundStatusMessage('Uploading your document securely...');
+    try {
+      setBackgroundProcessing(true);
+      setIngestionState('UPLOADING');
+      setBackgroundProgress(15);
+      setBackgroundStatusMessage('Uploading your document securely...');
 
-        // Convert file to base64 for fast, reliable JSON transmission
-        const fileBase64 = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const res = reader.result as string;
-            resolve(res.split(',')[1] || '');
-          };
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
-        if (myGeneration !== processingGeneration) return;
-
-        // Non-blocking background fetch of document text via JSON POST
-        const responsePromise = apiFetch('/api/extract-pdf', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fileBase64,
-            mimeType: file.type || 'application/pdf',
-          }),
-        });
-
-        if (activeProcessingInterval) clearInterval(activeProcessingInterval);
-
-        // Progressive loading ticks
-        let pct = 15;
-        const intervalId = setInterval(() => {
-          if (myGeneration !== processingGeneration) {
-            clearInterval(intervalId);
-            if (activeProcessingInterval === intervalId) {
-              activeProcessingInterval = null;
-            }
-            return;
-          }
-          pct = Math.min(95, pct + Math.floor(Math.random() * 8) + 2);
-          setBackgroundProgress(pct);
-          if (pct < 35) {
-            setIngestionState('UPLOADING');
-            setBackgroundStatusMessage('Uploading your document securely...');
-          } else if (pct < 55) {
-            setIngestionState('OCR');
-            setBackgroundStatusMessage('Reading your document...');
-          } else if (pct < 75) {
-            setIngestionState('EXTRACTING');
-            setBackgroundStatusMessage('AI is understanding your Form 16...');
-          } else if (pct < 88) {
-            setIngestionState('VERIFYING');
-            setBackgroundStatusMessage('Extracting salary, deductions and tax details...');
-          } else {
-            setIngestionState('GENERATING_RETURN');
-            setBackgroundStatusMessage('Cross-checking against AY 2026-27 rules...');
-          }
-        }, 300);
-        activeProcessingInterval = intervalId;
-
-        const response = await responsePromise;
-        if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
-        if (!response.ok) {
-          const errMsg = await extractErrorMessage(response, 'Failed to extract PDF content');
-          throw new Error(errMsg);
-        }
-
-        const result = await response.json();
-        if (myGeneration !== processingGeneration) return;
-        if (!result.text) {
-          throw new Error('PDF parsed empty.');
-        }
-
-        // Call the structured extraction API to parse text with Gemini
-        setBackgroundStatusMessage('Analyzing extracted text with AI...');
-        
-        let data = null;
-
-        const extractResponse = await apiFetch('/api/extract', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: result.text }),
-        });
-        if (myGeneration !== processingGeneration) return;
-
-        if (!extractResponse.ok) {
-          const errMsg = await extractErrorMessage(extractResponse, 'Failed to extract structured parameters');
-          throw new Error(errMsg);
-        }
-
-        const extractResult = await extractResponse.json();
-        if (myGeneration !== processingGeneration) return;
-        if (extractResult.success && extractResult.data) {
-          data = extractResult.data;
-        } else {
-          throw new Error(extractResult.error || 'Structured data missing in API response.');
-        }
-
-        clearInterval(intervalId);
-        if (activeProcessingInterval === intervalId) {
-          activeProcessingInterval = null;
-        }
-
-        if (data) {
-          setBackgroundProgress(100);
-          setBackgroundProcessing(false);
-          setIngestionState('COMPLETED');
-          setBackgroundStatusMessage('Your Form 16 has been successfully processed.');
-
-          validateAndStoreTaxData(data, file.name, sizeStr, result.text, 3);
-        } else {
-          throw new Error('Tax Ingestion Failed: Structured details could not be parsed.');
-        }
-      } catch (err: any) {
-        if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
-        if (activeProcessingInterval) {
-          clearInterval(activeProcessingInterval);
-          activeProcessingInterval = null;
-        }
-        console.error('PDF ingestion error:', err);
-        failIngestion(err?.message || "We couldn't verify this document. Please upload another copy or use manual raw text entry.");
-      }
-    } else {
-      // Direct text files or csv fallback
-      try {
+      // Convert file to base64 for fast, reliable JSON transmission
+      const fileBase64 = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = async (event) => {
-          if (myGeneration !== processingGeneration) return;
-          const text = event.target?.result as string;
-          if (!text || !text.trim()) {
-            failIngestion('This file appears to be empty. Please upload a valid Form 16 or paste the text directly.');
-            return;
+        reader.onload = () => {
+          const res = reader.result as string;
+          resolve(res.split(',')[1] || '');
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      if (myGeneration !== processingGeneration) return;
+
+      // Non-blocking background fetch of document text via JSON POST
+      const responsePromise = apiFetch('/api/extract-pdf', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileBase64,
+          mimeType: file.type || 'application/pdf',
+        }),
+      });
+
+      if (activeProcessingInterval) clearInterval(activeProcessingInterval);
+
+      // Progressive loading ticks
+      let pct = 15;
+      const intervalId = setInterval(() => {
+        if (myGeneration !== processingGeneration) {
+          clearInterval(intervalId);
+          if (activeProcessingInterval === intervalId) {
+            activeProcessingInterval = null;
           }
-          executeExtractionFlow(file.name, sizeStr, text);
-        };
-        reader.onerror = () => {
-          if (myGeneration !== processingGeneration) return;
-          failIngestion('Failed to read files. Try copying raw text.');
-        };
-        reader.readAsText(file);
-      } catch (err: any) {
-        if (myGeneration !== processingGeneration) return;
-        failIngestion('Failed to read files. Try copying raw text.');
+          return;
+        }
+        pct = Math.min(95, pct + Math.floor(Math.random() * 8) + 2);
+        setBackgroundProgress(pct);
+        if (pct < 35) {
+          setIngestionState('UPLOADING');
+          setBackgroundStatusMessage('Uploading your document securely...');
+        } else if (pct < 55) {
+          setIngestionState('OCR');
+          setBackgroundStatusMessage('Reading your document...');
+        } else if (pct < 75) {
+          setIngestionState('EXTRACTING');
+          setBackgroundStatusMessage('AI is understanding your Form 16...');
+        } else if (pct < 88) {
+          setIngestionState('VERIFYING');
+          setBackgroundStatusMessage('Extracting salary, deductions and tax details...');
+        } else {
+          setIngestionState('GENERATING_RETURN');
+          setBackgroundStatusMessage('Cross-checking against AY 2026-27 rules...');
+        }
+      }, 300);
+      activeProcessingInterval = intervalId;
+
+      const response = await responsePromise;
+      if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
+      if (!response.ok) {
+        const errMsg = await extractErrorMessage(response, 'Failed to extract PDF content');
+        throw new Error(errMsg);
       }
+
+      const result = await response.json();
+      if (myGeneration !== processingGeneration) return;
+      if (!result.text) {
+        throw new Error('PDF parsed empty.');
+      }
+
+      // Call the structured extraction API to parse text with Gemini
+      setBackgroundStatusMessage('Analyzing extracted text with AI...');
+      
+      let data = null;
+
+      const extractResponse = await apiFetch('/api/extract', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: result.text }),
+      });
+      if (myGeneration !== processingGeneration) return;
+
+      if (!extractResponse.ok) {
+        const errMsg = await extractErrorMessage(extractResponse, 'Failed to extract structured parameters');
+        throw new Error(errMsg);
+      }
+
+      const extractResult = await extractResponse.json();
+      if (myGeneration !== processingGeneration) return;
+      if (extractResult.success && extractResult.data) {
+        data = extractResult.data;
+      } else {
+        throw new Error(extractResult.error || 'Structured data missing in API response.');
+      }
+
+      clearInterval(intervalId);
+      if (activeProcessingInterval === intervalId) {
+        activeProcessingInterval = null;
+      }
+
+      if (data) {
+        setBackgroundProgress(100);
+        setBackgroundProcessing(false);
+        setIngestionState('COMPLETED');
+        setBackgroundStatusMessage('Your Form 16 has been successfully processed.');
+
+        validateAndStoreTaxData(data, file.name, sizeStr, result.text, 3);
+      } else {
+        throw new Error('Tax Ingestion Failed: Structured details could not be parsed.');
+      }
+    } catch (err: any) {
+      if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
+      if (activeProcessingInterval) {
+        clearInterval(activeProcessingInterval);
+        activeProcessingInterval = null;
+      }
+      console.error('PDF ingestion error:', err);
+      failIngestion(err?.message || "We couldn't verify this document. Please upload another copy or use manual raw text entry.");
     }
   };
 
-  const handleManualTextSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualRawText.trim()) return;
-
-    const submittedText = manualRawText;
+  const processFile = async (originalFile: File) => {
     const myGeneration = ++processingGeneration;
     if (activeProcessingInterval) {
       clearInterval(activeProcessingInterval);
       activeProcessingInterval = null;
     }
+    setAiConsent(null);
+    setErrorMessage(null);
 
+    const isPdf =
+      originalFile.type === 'application/pdf' ||
+      /\.pdf$/i.test(originalFile.name);
+    const isImage =
+      !isPdf &&
+      (originalFile.type.startsWith('image/') ||
+        /\.(png|jpe?g|webp)$/i.test(originalFile.name));
+
+    const originalSizeStr = `${(originalFile.size / 1024).toFixed(1)} KB`;
+    setActiveFileName(originalFile.name);
+    setActiveFileSize(originalSizeStr);
+
+    if (isPdf) {
+      setBackgroundProcessing(true);
+      setIngestionState('OCR');
+      setBackgroundProgress(25);
+      setBackgroundStatusMessage('Reading your Form 16 on this device...');
+
+      let extracted: { text: string; pages: number } | null = null;
+      try {
+        await import('../utils/form16/pdfWorker');
+        const { extractPdfText } = await import('../utils/form16/pdfText');
+        const bytes = new Uint8Array(await originalFile.arrayBuffer());
+        extracted = await extractPdfText(bytes);
+      } catch {
+        extracted = null;
+      }
+
+      if (myGeneration !== processingGeneration) return;
+
+      if (extracted) {
+        const parsed = parseForm16Text(extracted.text);
+        if (parsed) {
+          try {
+            finishLocalExtraction(
+              parsed,
+              originalFile.name,
+              originalSizeStr,
+              extracted.text,
+              extracted.pages
+            );
+          } catch (err: any) {
+            if (myGeneration !== processingGeneration) return;
+            failIngestion(
+              err?.message ||
+                "We couldn't verify this document. Please upload another copy or use manual raw text entry."
+            );
+          }
+          return;
+        }
+      }
+
+      const reason: AiConsentReason =
+        extracted && extracted.text.trim() ? 'unrecognised' : 'unreadable';
+      setBackgroundProcessing(false);
+      setIngestionState('IDLE');
+      setBackgroundProgress(0);
+      setAiConsent({
+        reason,
+        fileName: originalFile.name,
+        run: () => {
+          void runDocumentAiExtraction(originalFile, myGeneration);
+        },
+      });
+      return;
+    }
+
+    if (isImage) {
+      setBackgroundProcessing(false);
+      setIngestionState('IDLE');
+      setBackgroundProgress(0);
+      setAiConsent({
+        reason: 'image',
+        fileName: originalFile.name,
+        run: () => {
+          void runDocumentAiExtraction(originalFile, myGeneration);
+        },
+      });
+      return;
+    }
+
+    // Direct text files or csv fallback
+    try {
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        if (myGeneration !== processingGeneration) return;
+        const text = event.target?.result as string;
+        if (!text || !text.trim()) {
+          failIngestion('This file appears to be empty. Please upload a valid Form 16 or paste the text directly.');
+          return;
+        }
+        executeExtractionFlow(originalFile.name, originalSizeStr, text);
+      };
+      reader.onerror = () => {
+        if (myGeneration !== processingGeneration) return;
+        failIngestion('Failed to read files. Try copying raw text.');
+      };
+      reader.readAsText(originalFile);
+    } catch (err: any) {
+      if (myGeneration !== processingGeneration) return;
+      failIngestion('Failed to read files. Try copying raw text.');
+    }
+  };
+
+  const runPasteAiExtraction = async (
+    submittedText: string,
+    fileName: string,
+    fileSize: string,
+    myGeneration: number
+  ) => {
+    if (myGeneration !== processingGeneration) return;
     setErrorMessage(null);
     setIsPasteProcessing(true);
     setBackgroundProcessing(true);
@@ -553,8 +733,8 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       
       validateAndStoreTaxData(
         result.data, 
-        'Manual_Extraction_Import.txt', 
-        `${(submittedText.length / 1024).toFixed(1)} KB`, 
+        fileName, 
+        fileSize, 
         submittedText, 
         1
       );
@@ -568,6 +748,48 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         setIsPasteProcessing(false);
       }
     }
+  };
+
+  const handleManualTextSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualRawText.trim()) return;
+
+    const submittedText = manualRawText;
+    const myGeneration = ++processingGeneration;
+    if (activeProcessingInterval) {
+      clearInterval(activeProcessingInterval);
+      activeProcessingInterval = null;
+    }
+
+    setAiConsent(null);
+    setErrorMessage(null);
+
+    const fileName = 'Manual_Extraction_Import.txt';
+    const fileSize = `${(submittedText.length / 1024).toFixed(1)} KB`;
+    const parsed = parseForm16Text(submittedText);
+    if (parsed) {
+      try {
+        finishLocalExtraction(parsed, fileName, fileSize, submittedText, 1);
+        setShowPasteArea(false);
+        setManualRawText('');
+      } catch (err: any) {
+        if (myGeneration !== processingGeneration) return;
+        failIngestion(err?.message || 'Direct text extraction failed. Please review values.');
+      }
+      return;
+    }
+
+    setIsPasteProcessing(false);
+    setBackgroundProcessing(false);
+    setIngestionState('IDLE');
+    setBackgroundProgress(0);
+    setAiConsent({
+      reason: 'unrecognised',
+      fileName,
+      run: () => {
+        void runPasteAiExtraction(submittedText, fileName, fileSize, myGeneration);
+      },
+    });
   };
 
   const deleteFile = (id: string) => {
@@ -615,6 +837,51 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     </div>
   );
 
+  const consentPanel = aiConsent ? (
+    <section
+      aria-labelledby={consentHeadingId}
+      className="bg-slate-900/90 dark:bg-slate-900/60 border border-slate-800 rounded-3xl p-6 space-y-4 text-left shadow-lg backdrop-blur-xl"
+    >
+      <div className="flex items-start gap-3">
+        <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0 mt-0.5">
+          <AlertCircle className="w-4 h-4" />
+        </div>
+        <div className="space-y-1.5 flex-1 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id={consentHeadingId} className="text-sm font-bold text-slate-100">
+              Send this document to Google Gemini?
+            </h3>
+            <span className="text-[11px] font-mono text-slate-400 truncate max-w-xs">
+              {aiConsent.fileName}
+            </span>
+          </div>
+          <p className="text-xs text-slate-300 leading-relaxed">
+            {CONSENT_REASON_TEXT[aiConsent.reason]}{' '}
+            If you continue, it goes over an encrypted connection to Google&apos;s Gemini AI to be read, and is not stored by TaxSense. You&apos;ll check every value before it is used.
+          </p>
+        </div>
+      </div>
+      <div className="flex justify-end gap-3">
+        <button
+          type="button"
+          onClick={handleConsentCancel}
+          className="px-4 py-2 bg-white/5 hover:bg-white/10 border border-white/[0.04] text-slate-400 font-bold text-xs rounded-xl cursor-pointer"
+        >
+          Cancel
+        </button>
+        <button
+          ref={sendToGeminiRef}
+          type="button"
+          onClick={handleConsentConfirm}
+          className="px-6 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:hover:bg-blue-600 text-white font-bold text-xs rounded-xl cursor-pointer shadow-lg active:scale-98 transition-all flex items-center gap-1.5"
+        >
+          <span>Send to Gemini</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </section>
+  ) : null;
+
   // ----------------------------------------------------
   // MUTUALLY EXCLUSIVE STATE 1: EMPTY / IDLE / ERROR
   // ----------------------------------------------------
@@ -632,6 +899,8 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
               onSampleClick={() => executeExtractionFlow('Demo_Form_16_Salaried.txt', '12 KB', 'FORM 16 DEMO: Gross Salary: 8,50,000, 80C: 1,50,000, 80D: 25,000')}
               errorMessage={errorMessage}
             />
+
+            {consentPanel}
 
             <AnimatePresence>
               {showPasteArea && (
@@ -692,7 +961,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
             {/* Privacy & Trust Assurances */}
             <div className="flex flex-wrap items-center justify-center gap-3 pt-6 border-t border-slate-900/50">
               <SecurityBadge icon={Lock} text="Tab-only unless signed in" />
-              <SecurityBadge icon={Cpu} text="Analyzed via Gemini AI" />
+              <SecurityBadge icon={Cpu} text="Read on your device first" />
               <SecurityBadge icon={ShieldCheck} text="Raw files never stored" />
               <SecurityBadge icon={RefreshCw} text="Encrypted transmission" />
               <SecurityBadge icon={Sparkles} text="Verified AI extraction" />
@@ -709,6 +978,8 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
                 onSampleClick={() => executeExtractionFlow('Demo_Form_16_Salaried.txt', '12 KB', 'FORM 16 DEMO: Gross Salary: 8,50,000, 80C: 1,50,000, 80D: 25,000')}
                 errorMessage={errorMessage}
               />
+
+              {consentPanel}
 
               <AnimatePresence>
                 {showPasteArea && (

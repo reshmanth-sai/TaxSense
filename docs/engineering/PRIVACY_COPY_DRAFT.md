@@ -54,3 +54,31 @@ Drafted by Gemini (G10, read-only) from facts Claude checked in the code; review
 | 35 | `src/components/landing/SecuritySection.tsx:67` (label) | No database writes | Guest: no database writes |
 | 36 | `src/components/landing/SecuritySection.tsx:70` (body) | We write no Form 16, no PAN, and no salary figure to a database. Your working session is kept in this browser's own storage and clears after 30 minutes of inactivity. | In Guest mode we write no Form 16, PAN or salary figure to a database; your session stays in this tab and clears on tab close or after 30 minutes idle. If you sign in, your workspace is saved on our servers (never raw files or Form 16 text) until you delete it in Settings. |
 | 37 | `src/components/LandingPage.tsx:607` (footer) | No account required • Nothing written to our database | No account required • Guest mode writes nothing to our database |
+
+## Wave 14: Form 16 read on the device (draft, NOT applied, needs approval)
+
+Since wave 14, a digital Form 16 PDF (or recognised pasted text) is read in the browser and never uploaded. A photo, a scan, or a layout the rules do not recognise is sent to Gemini only after the user clicks "Send to Gemini". These sentences now over-state what is sent:
+
+| # | Where | Now | Proposed |
+|---|---|---|---|
+| 1 | LegalSection.tsx:94 (first sentence) | Form 16 (PDF or image) goes over TLS to Google's Gemini API to read text, then is discarded. | A digital Form 16 PDF is read in your browser and not uploaded. A photo, a scan, or a layout the browser can't read goes over TLS to Google's Gemini API only if you agree, and is then discarded. |
+| 2 | LegalSection.tsx:103 | …only for Google's Gemini API (uploads and copilot)… | …only for Google's Gemini API (Form 16s you choose to send, and the copilot)… |
+| 3 | SecuritySection.tsx:88 (heading) | Read by Google Gemini | Read on your device first |
+| 4 | SecuritySection.tsx:92 | To read your PDF, we send it over TLS to Google's Gemini API and discard it once the text comes back. This is the one point where your document leaves your device — we would rather you knew. | A digital Form 16 PDF is read on your device. For a photo, a scan or a layout we can't read, we ask first, then send it over TLS to Google's Gemini API and discard it once the text comes back. That is the one point where your document can leave your device — we would rather you knew. |
+| 5 | SecuritySection.tsx:124 | Your PDF is sent to Google Gemini to be read, then dropped. | Your PDF is read on your device; it goes to Google Gemini only if you agree. |
+| 6 | FAQSection.tsx:16 (first sentence) | To read your Form 16 (PDF or image), TaxSense sends it over TLS to Google's Gemini API, then discards it — we never store the file or raw text. | A digital Form 16 PDF is read on your device. A photo, a scan or an unusual layout is sent over TLS to Google's Gemini API only if you agree, then discarded — we never store the file or raw text. |
+| 7 | FAQSection.tsx:36 | Gemini automatically reads Section 17(1)… | TaxSense reads Section 17(1)… |
+| 8 | JourneySection.tsx:25 | Gemini automatically reads and verifies salary components, standard deductions, and tax computed numbers. | TaxSense reads your salary components, standard deductions and tax figures, and you check each one. |
+| 9 | WorkspaceSelection.tsx:118-119 | Your PDF goes to Gemini / Google reads the document, then we drop it | Your PDF is read on your device / Photos and scans go to Gemini only if you agree |
+| 10 | WorkspaceSelection.tsx:618 | Read by Google Gemini | Read on your device first |
+| 11 | SecurityInspectorModal.tsx:69 | Your PDF is read by Google Gemini | Your PDF is read on your device first |
+| 12 | SecurityInspectorModal.tsx:72 (first sentence) | Form 16 (PDF/image) goes over TLS to Gemini API, then is discarded. | A digital Form 16 PDF is read on your device; a photo, scan or unreadable PDF goes over TLS to Gemini only if you agree, then is discarded. |
+| 13 | SecurityInspectorModal.tsx:101 | Gemini API: used for Form 16 OCR and AI copilot | Gemini API: AI copilot, and Form 16s you choose to send |
+| 14 | DocumentVault.tsx:1137 (success card) | Read by Google Gemini | Values ready to check |
+| 15 | ExtractionConfirm.tsx:168 | Verify values extracted by Gemini AI. Keep editing any fields to correct errors before starting. | Check every value. Edit any field to correct it before starting. |
+| 16 | VaultComponents.tsx:176 | Supports PDF, JPG and PNG • Maximum size: 3 MB | Supports PDF, JPG and PNG • Photos and scans: up to 3 MB |
+| 17 | useTaxStore.ts:322 (welcome chat message) | …to let Gemini analyze and extract your salary variables! | …to read your salary figures! |
+
+| 18 | ExtractionConfirm.tsx:151 (loading text) | Gemini is parsing the salary structure, standard deductions, Section 80C investments, and TDS details from your document... | Reading the salary structure, standard deductions, Section 80C investments and TDS details from your document... |
+
+Not changed: the copilot sentences stay true.

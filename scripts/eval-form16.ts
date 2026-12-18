@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateFileSignature } from '../api/extract-pdf.js';
 import { extractForm16Fields, extractForm16Text } from '../services/ai/form16Extraction.js';
+import { parseForm16Text } from '../src/utils/form16/parseForm16Text.js';
+import { extractPdfText } from '../src/utils/form16/pdfText.js';
 import {
   PRIVATE_FIELDS,
   SCORED_FIELDS,
@@ -239,14 +241,80 @@ function countScoredFields(expected: Expected): number {
   return SCORED_FIELDS.filter((field: ScoredField) => expected[field] !== undefined).length;
 }
 
+function buildMissedFields(expected: Expected): FieldScore[] {
+  return SCORED_FIELDS.filter((field) => expected[field] !== undefined).map((field) => ({
+    field,
+    expected: expected[field],
+    actual: undefined,
+    ok: false,
+  }));
+}
+
+function printFieldMisses(caseId: string, fields: readonly FieldScore[]): void {
+  for (const item of fields) {
+    if (item.ok) continue;
+    if (PRIVATE_FIELD_SET.has(item.field)) {
+      console.log(`${caseId} ${item.field} (private) miss`);
+    } else {
+      console.log(
+        `${caseId} ${item.field} expected=${formatValue(item.expected)} actual=${formatValue(item.actual)}`
+      );
+    }
+  }
+}
+
+type CaseEvalResult =
+  | { status: 'ok'; data: Record<string, unknown> }
+  | { status: 'not_recognised' }
+  | { status: 'skipped' };
+
+async function evaluateWithLive(c: EvalCase): Promise<CaseEvalResult> {
+  const text =
+    c.kind === 'binary'
+      ? await extractForm16Text({
+          base64Data: c.base64Data,
+          mimeType: c.mimeType,
+        })
+      : c.text;
+  const data = await extractForm16Fields({ text });
+  return { status: 'ok', data };
+}
+
+async function evaluateWithRules(c: EvalCase): Promise<CaseEvalResult> {
+  let text: string;
+  if (c.kind === 'binary') {
+    if (c.mimeType !== 'application/pdf') {
+      return { status: 'skipped' };
+    }
+    const pdfBytes = new Uint8Array(Buffer.from(c.base64Data, 'base64'));
+    ({ text } = await extractPdfText(pdfBytes));
+  } else {
+    text = c.text;
+  }
+
+  const parsed = parseForm16Text(text);
+  if (parsed === null) {
+    return { status: 'not_recognised' };
+  }
+  return { status: 'ok', data: parsed };
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const unknownArgs = args.filter((arg) => arg !== '--live');
+  const unknownArgs = args.filter((arg) => arg !== '--live' && arg !== '--rules');
   if (unknownArgs.length > 0) {
-    console.error(`Unknown argument(s): ${unknownArgs.join(', ')}. Supported flag: --live`);
+    console.error(
+      `Unknown argument(s): ${unknownArgs.join(', ')}. Supported flags: --live, --rules`
+    );
     process.exit(1);
   }
   const isLive = args.includes('--live');
+  const isRules = args.includes('--rules');
+
+  if (isLive && isRules) {
+    console.error('Error: --live and --rules are mutually exclusive.');
+    process.exit(1);
+  }
 
   if (isLive) {
     const apiKey = process.env.GEMINI_API_KEY;
@@ -266,7 +334,7 @@ async function main(): Promise<void> {
 
   const plannedCalls = cases.reduce((sum, c) => sum + (c.kind === 'binary' ? 2 : 1), 0);
 
-  if (!isLive) {
+  if (!isLive && !isRules) {
     for (const c of cases) {
       console.log(`${c.id} ${c.source} ${c.typeLabel} ${countScoredFields(c.expected)}`);
     }
@@ -274,47 +342,34 @@ async function main(): Promise<void> {
     process.exit(0);
   }
 
-  console.log(`Planned Gemini calls: ${plannedCalls}`);
+  if (isLive) {
+    console.log(`Planned Gemini calls: ${plannedCalls}`);
+  }
 
+  const evaluateCase = isRules ? evaluateWithRules : evaluateWithLive;
   const results: { caseId: string; fields: FieldScore[] }[] = [];
   let errorCount = 0;
 
   for (const c of cases) {
     try {
-      const text =
-        c.kind === 'binary'
-          ? await extractForm16Text({
-              base64Data: c.base64Data,
-              mimeType: c.mimeType,
-            })
-          : c.text;
-
-      const actual = await extractForm16Fields({ text });
-      const fields = scoreExtraction(c.expected, actual);
-      results.push({ caseId: c.id, fields });
-
-      for (const item of fields) {
-        if (item.ok) continue;
-        if (PRIVATE_FIELD_SET.has(item.field)) {
-          console.log(`${c.id} ${item.field} (private) miss`);
-        } else {
-          console.log(
-            `${c.id} ${item.field} expected=${formatValue(item.expected)} actual=${formatValue(item.actual)}`
-          );
-        }
+      const outcome = await evaluateCase(c);
+      if (outcome.status === 'skipped') {
+        console.log(`${c.id} SKIPPED (image needs AI)`);
+        continue;
       }
+      if (outcome.status === 'not_recognised') {
+        console.log(`${c.id} NOT_RECOGNISED`);
+        results.push({ caseId: c.id, fields: buildMissedFields(c.expected) });
+        continue;
+      }
+
+      const fields = scoreExtraction(c.expected, outcome.data);
+      results.push({ caseId: c.id, fields });
+      printFieldMisses(c.id, fields);
     } catch (err: unknown) {
       errorCount += 1;
       console.log(`${c.id} ERROR ${formatErrorMessage(err)}`);
-      const missedFields: FieldScore[] = SCORED_FIELDS.filter(
-        (field) => c.expected[field] !== undefined
-      ).map((field) => ({
-        field,
-        expected: c.expected[field],
-        actual: undefined,
-        ok: false,
-      }));
-      results.push({ caseId: c.id, fields: missedFields });
+      results.push({ caseId: c.id, fields: buildMissedFields(c.expected) });
     }
   }
 

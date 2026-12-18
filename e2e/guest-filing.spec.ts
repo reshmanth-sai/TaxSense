@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import { LIVE, stubApi, getUnstubbedPaths, launchGuestSandbox, openSidebarItem } from './fixtures';
 
 const SYNTHETIC_FORM_16_TEXT = [
-  'FORM NO. 16',
   'Assessment Year: 2026-27 (FY 2025-26)',
   'Name and address of the Employer: Synthetic Employer Pvt Ltd, Bengaluru',
   'Name and address of the Employee: Test Person',
@@ -26,10 +25,23 @@ test('guest sandbox Form 16 paste -> confirm -> Optimize -> Generate PDF flow', 
     .first()
     .fill(SYNTHETIC_FORM_16_TEXT);
 
+  await page.getByRole('button', { name: 'Submit Payload', exact: true }).click();
+
+  const consentRegion = page.getByRole('region', {
+    name: 'Send this document to Google Gemini?',
+  });
+  await expect(consentRegion).toBeVisible();
+  await expect(
+    consentRegion.getByRole('heading', {
+      name: 'Send this document to Google Gemini?',
+      exact: true,
+    }),
+  ).toBeVisible();
+
   const extractRequestPromise = page.waitForRequest(
     (req) => new URL(req.url()).pathname === '/api/extract' && req.method() === 'POST',
   );
-  await page.getByRole('button', { name: 'Submit Payload', exact: true }).click();
+  await consentRegion.getByRole('button', { name: 'Send to Gemini', exact: true }).click();
   const extractRequest = await extractRequestPromise;
 
   expect(extractRequest.postDataJSON()).toMatchObject({ text: SYNTHETIC_FORM_16_TEXT });

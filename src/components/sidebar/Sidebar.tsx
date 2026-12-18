@@ -123,7 +123,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       enterTimer.current = null;
     }
 
-    if (isHoverActive && !leaveTimer.current) {
+    // Not gated on isHoverActive: if the enter timer fired but React has not re-rendered yet,
+    // this handler still sees false and the sidebar would stay open over the page.
+    if (!leaveTimer.current) {
       leaveTimer.current = setTimeout(() => {
         setIsHoverActive(false);
         leaveTimer.current = null;

@@ -250,3 +250,28 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Fix (uncommitted): the backup list now ends with `gemini-3.5-flash-lite` instead of `gemini-2.5-flash`. New test written first and watched fail.
 - Finding, not fixed: after a 503 or 429 the app retries the same model up to 3 times and never tries the backup model, so the backup only helps on non-transient errors such as 404.
 - Busy-reply switch (uncommitted; Claude directly: a 3-line change in a loop already reviewed this session, smaller than a task card): after a 503 or 429, the app now moves straight to the next model instead of waiting and retrying the same one. On the last model it keeps the old wait-and-retry. The 3-attempt cap and the time budget are unchanged; timeouts (408) and 500s still retry the same model. Tests written first and watched fail; mutation "switch even on the last model" is caught.
+
+## Wave 14: Form 16 read on the device (2026-12-18)
+
+| ID | Item | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| deps | `pdfjs-dist` 6.5.438 (exact) | Claude | hardening | `package.json`, `package-lock.json` | installed (uncommitted) | n/a |
+| fixes | pdf.js 6 API, test paths, Escape handler, e2e race, sidebar stuck-open bug, wording draft | Claude | hardening | `src/utils/form16/pdfText.ts`, `src/utils/form16/parseForm16Text.test.ts`, `src/components/DocumentVault.tsx`, `e2e/form16-local.spec.ts`, `src/components/sidebar/Sidebar.tsx`, `docs/engineering/PRIVACY_COPY_DRAFT.md`, runbook §8 | written (uncommitted) | n/a |
+| W14A | PDF text reader, rule-based Form 16 parser, TRACES-style synthetic cases, eval `--rules` | Gemini xhigh | `/Users/sai/TaxSense-wt/W14A-reader` (baseline `f8c2a10`) | `src/utils/form16/pdfText.ts`, `src/utils/form16/parseForm16Text.ts` + test (new); `evals/form16/synthetic.ts`, `scripts/eval-form16.ts`, `src/services/form16Eval.test.ts` (only if needed) | integrated (uncommitted) | 184,319 / 374 s |
+| W14B | Read-on-device-first upload flow, Gemini consent panel, e2e | Gemini xhigh | `/Users/sai/TaxSense-wt/W14B-ui` (baseline `f8c2a10`) | `src/utils/form16/pdfWorker.ts` (new), `src/components/DocumentVault.tsx`, `e2e/guest-filing.spec.ts`, `e2e/form16-local.spec.ts` (new) | integrated (uncommitted) | 205,751 / 241 s |
+
+- Before the cards: Claude checked that the main pdf.js build crashes in Node 24 (`toHex is not a function`, a very new JavaScript feature) and that the legacy build reads the synthetic PDF in ~200 ms. Both cards use only the legacy build.
+- `npm install` warned that it did not run install scripts for `protobufjs` and `esbuild` (npm's install-script approval); the build is checked after integration.
+- Both agents stayed inside their allow-lists and ran in parallel on separate files. W14A flagged a real flaw in the card: in the two-column TRACES header, the card's name rule would have read the employer's name as the employee's. It matches names by column instead.
+- Claude fixes after integration:
+  - pdf.js 6 has no `isEvalSupported` option (it no longer uses eval) and closes through the loading task, not the document: `pdfText.ts` adjusted.
+  - The parser test imported `evals/` one folder too shallow.
+  - The consent panel's Escape key was handled twice; one page-level handler kept.
+  - `form16-local` e2e counted the stub's calls before the stub had run; it now waits for the count.
+- Under the production CSP (built `server.cjs`, no credentials, identical CSP to `vercel.json`): the digital-PDF test passes, so the pdf.js worker loads with `worker-src 'self'`. 4 specs × 3 runs green.
+- Flaky e2e found and fixed at the root: the Capital Gains test timed out in 3 of 12 full runs (alone: 5/5). Playwright's log showed the expanded sidebar covering the Zerodha button. Cause in `Sidebar.tsx`: on mouse leave, the close was only scheduled if the handler already saw the sidebar as open; if the 200 ms open timer had fired but React had not re-rendered, no close was scheduled and the sidebar stayed open over the page. A user moving quickly off the sidebar could hit this too. Now the close is always scheduled. After the fix: 9 of 9 full runs green. There is no deterministic test for this timing race.
+- Results: `--rules` scores 53/53 fields on the 3 synthetic TRACES-style PDFs, offline. The synthetic layout and the rules come from the same memory of the official format, so this proves the pieces fit, not that real certificates parse.
+- Bundle: pdf.js loads only on upload (556.9 kB chunk + 1.33 MB worker); main bundle 201 kB.
+- Mutation checks (PAN accepts any holder type; first amount on a row instead of last; 0.00 kept as 0; digital PDF never read locally; photo sent without consent): each makes a test fail.
+- Wording: 18 sentences now over-state what is sent to Google. Draft in `PRIVACY_COPY_DRAFT.md` (wave 14 table); not applied.
+- Not done: real TRACES certificates; a scanned PDF that has a text layer from OCR; password-protected PDFs (some employers send Form 16 with a password, commonly PAN plus date of birth; not checked how common): these fall back to the consent panel, and Gemini cannot read an encrypted PDF either; deduction caps are not applied on the device path (the deductible column is already capped on the form).
