@@ -19,7 +19,7 @@ As of 2026-12-14, end of Phase 1.
 | Per-route body limits (K6) | done locally for `server.ts` (wave 6); Vercel keeps its 4.5 MB platform cap |
 | Rate limit applied before the database (B-08) | done locally (wave 6): per-IP check before the session read |
 | AI spend ceiling (S-01) | done locally (wave 6): ≤3 Gemini calls per request, 50 s budget, global 5,000/day (`AI_GLOBAL_DAILY_REQUESTS`), IPv6 /64 keys |
-| No PII in logs (S-03) | open |
+| No PII in logs (S-03) | local (wave 11): request-path logs go through the redacting logger; the few remaining direct console lines (rate limiter, database role errors, startup, migration CLI) carry no user data |
 | Form 16 removed from the system prompt; PAN redacted (K4) | open |
 | Least-privilege runtime role (002) | integration (dev branch only; release-gated). Draft 005 adds `UPDATE (version)`, which the versioned save needs |
 | RLS defence in depth (003) | integration (dev branch only; release-gated) |
@@ -62,9 +62,10 @@ As of 2026-12-14, end of Phase 1.
 ## Operations
 | Item | Status |
 |---|---|
-| Structured logs and request IDs | open |
-| Deep health checks | open |
-| Rollback runbook | open |
+| Structured logs and request IDs | local (wave 11): one JSON line per event, PAN/Aadhaar/email/URL-password redaction, `X-Request-Id` on every API route, unexpected 500s now logged |
+| Deep health checks | local (wave 11): live database (as the app login) and Redis checks, 2 s timeout each, 503 when anything fails; AI is configuration-only |
+| Rollback runbook | written (`OPERATIONS_RUNBOOK.md`, wave 11); not rehearsed |
+| CI workflow (type check, unit tests, build, class check, audit) | written (`.github/workflows/ci.yml`, wave 11); runs once the branch is pushed |
 | Migration runner handles `$$` (B-10) | local (wave 10): dollar quotes, nested comments, `E''`; the real drafts split as recorded; migrations always run as the owner, one transaction per file |
 
 ## Testing

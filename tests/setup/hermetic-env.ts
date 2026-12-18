@@ -5,7 +5,9 @@
 // Empty string is treated as "not configured" by every consumer.
 const LIVE_SECRETS = [
   'DATABASE_URL',
+  'APP_DATABASE_URL',
   'TEST_DATABASE_URL',
+  'TEST_APP_DATABASE_URL',
   'UPSTASH_REDIS_REST_URL',
   'UPSTASH_REDIS_REST_TOKEN',
   'SESSION_SECRET',

@@ -3,6 +3,7 @@ import {
   enforceDistributedRateLimit,
   WORKSPACE_USER_RATE_LIMIT,
 } from '../services/rateLimit.js';
+import { logEvent } from '../services/log.js';
 import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 import { handleSecurityErrorResponse } from '../services/security/session.js';
 
@@ -125,6 +126,12 @@ export async function workspaceHandler(req: any, res: any, injectedRepo?: AuthRe
       sendJson(res, 400, { error: err.message, status: 400 });
       return;
     }
+    logEvent('error', 'workspace failed', {
+      requestId: gate.requestId,
+      endpoint: '/api/workspace',
+      errorName: err?.name,
+      errorMessage: err?.message,
+    });
     sendJson(res, 500, { error: 'Workspace operation failed.', status: 500 });
   }
 }

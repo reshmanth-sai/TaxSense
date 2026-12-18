@@ -1,5 +1,6 @@
 import { neon, NeonQueryFunction } from '@neondatabase/serverless';
 import dotenv from 'dotenv';
+import { logEvent } from '../log.js';
 
 dotenv.config();
 
@@ -64,7 +65,7 @@ function mapDbError(err: any, fallback: string): Error {
   if (err instanceof DatabaseNotConfiguredError || err instanceof DatabasePermissionError) return err;
   if (err?.code === '22023') return new InvalidLoginInputError();
   if (err?.code === '42501') {
-    console.error(JSON.stringify({ level: 'error', message: 'Database permission denied (bug, not outage)', error: err?.message }));
+    logEvent('error', 'Database permission denied (bug, not outage)', { errorMessage: err?.message });
     return new DatabasePermissionError();
   }
   return new DatabaseUnavailableError(err?.message || fallback);
@@ -110,7 +111,7 @@ export function createDbExecutor(databaseUrl: string, options: { checkRole?: boo
         throw mapDbError(err, 'Database role check failed.');
       }
       if (!row || row.rolsuper || row.rolbypassrls) {
-        console.error(JSON.stringify({ level: 'error', message: 'Refusing database role that bypasses RLS' }));
+        logEvent('error', 'Refusing database role that bypasses RLS');
         throw new DatabasePermissionError('Runtime database role bypasses row-level security.');
       }
     })();
@@ -158,6 +159,10 @@ export function getDbExecutor(): SqlExecutor {
     cachedUrl = databaseUrl;
   }
   return cachedExecutor;
+}
+
+export async function pingDatabase(): Promise<void> {
+  await getDbExecutor().query('SELECT 1');
 }
 
 export function setDbExecutorForTests(executor: SqlExecutor | null): void {

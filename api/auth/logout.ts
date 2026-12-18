@@ -4,7 +4,8 @@ import {
   LOGOUT_RATE_LIMIT,
   resolveClientIp,
 } from '../../services/rateLimit.js';
-import { applyNoStoreHeaders, sendJson } from '../../services/security/http.js';
+import { logEvent } from '../../services/log.js';
+import { applyNoStoreHeaders, applyRequestId, sendJson } from '../../services/security/http.js';
 import { enforceSameOrigin } from '../../services/security/origin.js';
 import {
   clearSessionCookies,
@@ -16,6 +17,7 @@ import {
 
 export async function logoutHandler(req: any, res: any, authRepo?: AuthRepository) {
   applyNoStoreHeaders(res);
+  const { requestId } = applyRequestId(req, res);
 
   if ((req.method || 'GET').toUpperCase() !== 'POST') {
     sendJson(res, 405, { error: 'Method Not Allowed', status: 405 });
@@ -51,12 +53,18 @@ export async function logoutHandler(req: any, res: any, authRepo?: AuthRepositor
 
     clearSessionCookies(req, res);
     sendJson(res, 200, { success: true });
-  } catch (err) {
+  } catch (err: any) {
     // Do not clear session cookies when verification/revocation fails:
     // the browser needs them to retry, and clearing them would cause a retry to falsely succeed.
     if (handleSecurityErrorResponse(res, err)) {
       return;
     }
+    logEvent('error', 'logout failed', {
+      requestId,
+      endpoint: '/api/auth/logout',
+      errorName: err?.name,
+      errorMessage: err?.message,
+    });
     sendJson(res, 503, {
       error: 'Authentication or security infrastructure is unavailable.',
       code: 'SERVICE_UNAVAILABLE',

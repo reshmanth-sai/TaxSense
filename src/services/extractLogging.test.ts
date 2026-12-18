@@ -35,9 +35,10 @@ describe('parseExtractionReply', () => {
       expect(line).not.toContain('1234567');
     }
 
-    expect(errorSpy).not.toHaveBeenCalled();
+    // Error-level lines go to console.error (one structured line; checked for PII above).
+    expect(logSpy).not.toHaveBeenCalled();
 
-    const logCalls: unknown[][] = logSpy.mock.calls;
+    const logCalls: unknown[][] = errorSpy.mock.calls;
     const structuredLogs = logCalls
       .map((args) => {
         try {

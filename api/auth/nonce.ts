@@ -5,7 +5,8 @@ import {
   resolveClientIp,
   storeOneTimeKey,
 } from '../../services/rateLimit.js';
-import { applyNoStoreHeaders, sendJson } from '../../services/security/http.js';
+import { logEvent } from '../../services/log.js';
+import { applyNoStoreHeaders, applyRequestId, sendJson } from '../../services/security/http.js';
 import { enforceSameOrigin } from '../../services/security/origin.js';
 import { getGoogleClientId, GoogleOidcConfigError } from '../../services/security/googleOidc.js';
 import {
@@ -22,6 +23,7 @@ import {
  */
 export async function oidcNonceHandler(req: any, res: any) {
   applyNoStoreHeaders(res);
+  const { requestId } = applyRequestId(req, res);
 
   if ((req.method || 'GET').toUpperCase() !== 'GET') {
     sendJson(res, 405, { error: 'Method Not Allowed', status: 405 });
@@ -49,7 +51,7 @@ export async function oidcNonceHandler(req: any, res: any) {
       nonce,
       expiresAt: new Date(exp * 1000).toISOString(),
     });
-  } catch (err) {
+  } catch (err: any) {
     if (err instanceof GoogleOidcConfigError) {
       sendJson(res, 503, { error: err.message, code: 'OIDC_NOT_CONFIGURED', status: 503 });
       return;
@@ -57,6 +59,12 @@ export async function oidcNonceHandler(req: any, res: any) {
     if (handleSecurityErrorResponse(res, err)) {
       return;
     }
+    logEvent('error', 'auth nonce failed', {
+      requestId,
+      endpoint: '/api/auth/nonce',
+      errorName: err?.name,
+      errorMessage: err?.message,
+    });
     sendJson(res, 500, { error: 'Unable to initialize Google sign-in challenge.', status: 500 });
   }
 }

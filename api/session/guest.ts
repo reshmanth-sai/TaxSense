@@ -3,7 +3,8 @@ import {
   GUEST_BOOTSTRAP_RATE_LIMIT,
   resolveClientIp,
 } from '../../services/rateLimit.js';
-import { applyNoStoreHeaders, sendJson } from '../../services/security/http.js';
+import { logEvent } from '../../services/log.js';
+import { applyNoStoreHeaders, applyRequestId, sendJson } from '../../services/security/http.js';
 import { enforceSameOrigin } from '../../services/security/origin.js';
 import {
   handleSecurityErrorResponse,
@@ -12,6 +13,7 @@ import {
 
 export async function guestSessionHandler(req: any, res: any) {
   applyNoStoreHeaders(res);
+  const { requestId } = applyRequestId(req, res);
 
   if ((req.method || 'GET').toUpperCase() !== 'POST') {
     sendJson(res, 405, { error: 'Method Not Allowed', status: 405 });
@@ -36,8 +38,14 @@ export async function guestSessionHandler(req: any, res: any) {
       csrfToken,
       expiresAt: new Date(exp * 1000).toISOString(),
     });
-  } catch (err) {
+  } catch (err: any) {
     if (handleSecurityErrorResponse(res, err)) return;
+    logEvent('error', 'guest session failed', {
+      requestId,
+      endpoint: '/api/session/guest',
+      errorName: err?.name,
+      errorMessage: err?.message,
+    });
     sendJson(res, 500, { error: 'Unable to initialize guest session.', status: 500 });
   }
 }

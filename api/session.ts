@@ -12,11 +12,13 @@ import {
   resolveVerifiedSession,
   verifyCsrfTokenValue,
 } from '../services/security/session.js';
-import { applyNoStoreHeaders, sendJson } from '../services/security/http.js';
+import { logEvent } from '../services/log.js';
+import { applyNoStoreHeaders, applyRequestId, sendJson } from '../services/security/http.js';
 import { enforceSameOrigin } from '../services/security/origin.js';
 
 export async function sessionHandler(req: any, res: any, authRepo?: AuthRepository) {
   applyNoStoreHeaders(res);
+  const { requestId } = applyRequestId(req, res);
 
   if ((req.method || 'GET').toUpperCase() !== 'GET') {
     sendJson(res, 405, { error: 'Method Not Allowed', status: 405 });
@@ -79,8 +81,14 @@ export async function sessionHandler(req: any, res: any, authRepo?: AuthReposito
       csrfToken,
       expiresAt: new Date(session.exp * 1000).toISOString(),
     });
-  } catch (err) {
+  } catch (err: any) {
     if (handleSecurityErrorResponse(res, err)) return;
+    logEvent('error', 'session failed', {
+      requestId,
+      endpoint: '/api/session',
+      errorName: err?.name,
+      errorMessage: err?.message,
+    });
     sendJson(res, 500, { error: 'Failed to validate active session.', status: 500 });
   }
 }

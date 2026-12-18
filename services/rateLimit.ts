@@ -566,6 +566,16 @@ export async function isGuestSessionRevokedInStore(sid: string): Promise<boolean
   }
 }
 
+export async function pingRedis(): Promise<void> {
+  try {
+    const backend = getUpstashBackend();
+    await backend.getKey('taxsense:health:ping');
+  } catch (err: any) {
+    if (err instanceof RateLimitUnavailableError) throw err;
+    throw new RateLimitUnavailableError(err?.message || 'Redis unavailable during health check.');
+  }
+}
+
 export function setRateLimitBackendForTests(backend: DistributedRateLimitBackend | null): void {
   testBackendOverride = backend;
 }

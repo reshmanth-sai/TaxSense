@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { AuthRepository } from '../db/authRepository.js';
+import { logEvent } from '../log.js';
 import {
   AI_GLOBAL_DAILY_LIMIT,
   AI_GUEST_DAILY_LIMIT,
@@ -86,17 +87,42 @@ export function sendJson(res: any, statusCode: number, data: unknown): void {
     res.statusCode = statusCode;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(data));
-  } catch (err) {
-    console.error('sendJson error:', err);
+  } catch (err: any) {
+    logEvent('error', 'sendJson failed', {
+      errorName: err?.name,
+      errorMessage: err?.message,
+    });
   }
 }
 
+const VALID_REQUEST_ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+
 export function getRequestIds(req: MinimalHeaderRequest): { requestId: string; correlationId: string } {
-  const reqIdRaw = req.headers['x-request-id'];
-  const corrIdRaw = req.headers['x-correlation-id'];
-  const requestId = (Array.isArray(reqIdRaw) ? reqIdRaw[0] : reqIdRaw) || crypto.randomUUID();
-  const correlationId = (Array.isArray(corrIdRaw) ? corrIdRaw[0] : corrIdRaw) || requestId;
+  const reqIdRaw = req?.headers?.['x-request-id'];
+  const corrIdRaw = req?.headers?.['x-correlation-id'];
+  const reqIdCandidate = Array.isArray(reqIdRaw) ? reqIdRaw[0] : reqIdRaw;
+  const corrIdCandidate = Array.isArray(corrIdRaw) ? corrIdRaw[0] : corrIdRaw;
+
+  const requestId =
+    typeof reqIdCandidate === 'string' && VALID_REQUEST_ID_PATTERN.test(reqIdCandidate)
+      ? reqIdCandidate
+      : crypto.randomUUID();
+  const correlationId =
+    typeof corrIdCandidate === 'string' && VALID_REQUEST_ID_PATTERN.test(corrIdCandidate)
+      ? corrIdCandidate
+      : requestId;
+
   return { requestId, correlationId };
+}
+
+/** Reads or creates the request id and echoes it as X-Request-Id, so a user can quote the id the logs carry. */
+export function applyRequestId(
+  req: MinimalHeaderRequest,
+  res: MinimalHeaderResponse
+): { requestId: string; correlationId: string } {
+  const ids = getRequestIds(req);
+  res.setHeader('X-Request-Id', ids.requestId);
+  return ids;
 }
 
 export interface ApiGateOptions {
@@ -135,7 +161,7 @@ export async function runApiSecurityGate(
   options: ApiGateOptions
 ): Promise<ApiGateSuccess | ApiGateBlocked> {
   applyNoStoreHeaders(res);
-  const { requestId, correlationId } = getRequestIds(req);
+  const { requestId, correlationId } = applyRequestId(req, res);
   const method = (req.method || 'GET').toUpperCase();
 
   if (!options.allowedMethods.includes(method)) {

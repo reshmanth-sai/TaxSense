@@ -13,7 +13,8 @@ import {
   InvalidGoogleTokenError,
   verifyGoogleIdToken,
 } from '../../services/security/googleOidc.js';
-import { applyNoStoreHeaders, sendJson } from '../../services/security/http.js';
+import { logEvent } from '../../services/log.js';
+import { applyNoStoreHeaders, applyRequestId, sendJson } from '../../services/security/http.js';
 import { enforceSameOrigin } from '../../services/security/origin.js';
 import {
   clearOidcNonceCookie,
@@ -30,6 +31,7 @@ export interface GoogleAuthDeps {
 
 export async function googleAuthHandler(req: any, res: any, deps?: GoogleAuthDeps) {
   applyNoStoreHeaders(res);
+  const { requestId } = applyRequestId(req, res);
 
   if ((req.method || 'GET').toUpperCase() !== 'POST') {
     sendJson(res, 405, { error: 'Method Not Allowed', status: 405 });
@@ -129,7 +131,7 @@ export async function googleAuthHandler(req: any, res: any, deps?: GoogleAuthDep
       csrfToken,
       expiresAt: new Date(exp * 1000).toISOString(),
     });
-  } catch (err) {
+  } catch (err: any) {
     if (err instanceof InvalidGoogleTokenError) {
       clearOidcNonceCookie(req, res);
       sendJson(res, 401, { error: err.message, code: 'INVALID_OIDC_CREDENTIAL', status: 401 });
@@ -146,6 +148,12 @@ export async function googleAuthHandler(req: any, res: any, deps?: GoogleAuthDep
     if (handleSecurityErrorResponse(res, err)) {
       return;
     }
+    logEvent('error', 'google auth failed', {
+      requestId,
+      endpoint: '/api/auth/google',
+      errorName: err?.name,
+      errorMessage: err?.message,
+    });
     sendJson(res, 500, { error: 'Authentication failed unexpectedly.', status: 500 });
   }
 }

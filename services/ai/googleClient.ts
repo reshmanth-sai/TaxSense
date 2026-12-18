@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
 import crypto from 'crypto';
+import { logEvent } from '../log.js';
 
 // Load environment variables
 dotenv.config();
@@ -11,7 +12,8 @@ let isValidated = false;
 export function validateEnvironment(): void {
   if (isValidated) return;
 
-  const apiKey = process.env.GEMINI_API_KEY || process.env.gemini || process.env.VITE_GEMINI_API_KEY;
+  // Only GEMINI_API_KEY: a VITE_-prefixed name invites someone to expose the key in the browser bundle.
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey.trim() === '') {
     throw new Error('CRITICAL: GEMINI_API_KEY environment variable is missing or empty.');
   }
@@ -101,7 +103,7 @@ export function getAI(): GoogleGenAI {
   if (!aiClient) {
     validateEnvironment();
     
-    const apiKey = (process.env.GEMINI_API_KEY || process.env.gemini || process.env.VITE_GEMINI_API_KEY)!;
+    const apiKey = process.env.GEMINI_API_KEY!;
     
     aiClient = new GoogleGenAI({
       apiKey,
@@ -140,23 +142,18 @@ export function logStructured(
   message: string,
   payload: StructuredLogPayload
 ): void {
-  console.log(
-    JSON.stringify({
-      timestamp: new Date().toISOString(),
-      level,
-      message,
-      requestId: payload.requestId || 'system',
-      correlationId: payload.correlationId || 'system',
-      endpoint: payload.endpoint,
-      model: payload.model,
-      latencyMs: payload.latencyMs,
-      tokenUsage: payload.tokenUsage,
-      retryCount: payload.retryCount,
-      errorCategory: payload.errorCategory,
-      errorMessage: payload.errorMessage,
-      stackTrace: payload.stackTrace,
-    })
-  );
+  logEvent(level, message, {
+    requestId: payload.requestId || 'system',
+    correlationId: payload.correlationId || 'system',
+    endpoint: payload.endpoint,
+    model: payload.model,
+    latencyMs: payload.latencyMs,
+    tokenUsage: payload.tokenUsage,
+    retryCount: payload.retryCount,
+    errorCategory: payload.errorCategory,
+    errorMessage: payload.errorMessage,
+    stackTrace: payload.stackTrace,
+  });
 }
 
 export interface AppError {

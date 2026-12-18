@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      # Unit tests only. Integration tests need the Neon test branch and Upstash, so they stay local
+      # until test-only secrets are added to the repository.
+      - run: npx vitest run
+      - run: npm run build
+      - run: npm run check:classes
+      - run: npm audit --omit=dev --audit-level=high

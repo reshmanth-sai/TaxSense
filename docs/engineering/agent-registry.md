@@ -186,3 +186,25 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Mutation checks: no `set_config`; plain-query fallback; no role check; no 22023 mapping: each makes a test fail. The first role-check test was vacuous (the owner also lacks EXECUTE on the definer function, so it failed for the wrong reason); it now uses `SELECT 1`.
 - Not tested: the cross-user check in T11 is weak (the repository uses one id for context and filter); `rls.test.ts` covers RLS directly. Production has none of 002–005.
 
+## Wave 11: operations (2026-12-18)
+
+| ID | Item | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| W11A | Structured logs, request IDs, redaction | Gemini xhigh | `/Users/sai/TaxSense-wt/W11A-logs` (baseline `262cf7e`) | `services/log.ts` + test (new), `googleClient.ts`, `http.ts`, 6 API handlers | integrated (uncommitted) | 185,380 / 260 s |
+| W11B | Deep health check | Gemini xhigh | `/Users/sai/TaxSense-wt/W11B-health` (baseline `262cf7e`) | `api/health.ts`, `pingRedis` in `rateLimit.ts`, `pingDatabase` in `neonClient.ts`, test (new) | integrated (uncommitted) | 129,818 / 183 s |
+| CI, runbook | CI workflow, rollback runbook, env docs | Claude | hardening | `.github/workflows/ci.yml`, `docs/engineering/OPERATIONS_RUNBOOK.md` | written (uncommitted) | n/a |
+
+- Claude wrote CI and the runbook directly: both depend on release facts from this session (drafts 002–005 ship with the wave 10 code, owner URL only for migrations) that a fresh agent does not have.
+- Claude review edits:
+  - The logger redacts the object instead of serializing, parsing and serializing again.
+  - Every route outside the security gate (`google`, `nonce`, `logout`, `session`, `guest`, `health`) now sets `X-Request-Id` on entry. In W11A as delivered, those routes made a fresh random id inside the catch block, which the user never saw.
+  - The health check logs which check failed and why (the production body hides it).
+  - Passwords inside URLs are redacted.
+  - `neonClient` logs go through the logger.
+  - The server no longer accepts `VITE_GEMINI_API_KEY` or a lowercase `gemini` variable as the Gemini key. No local `.env` uses either (checked by name only).
+  - `tests/setup/hermetic-env.ts` now also blanks `APP_DATABASE_URL` and `TEST_APP_DATABASE_URL` (a wave 10 gap).
+- Behaviour change: error-level AI log lines now go to `console.error`, not `console.log`; one test's console spy was updated.
+- Mutation checks (no redaction; any request id accepted; no header outside the gate; no health timeout; database health from configuration only; no 500 log in workspace): each makes a test fail.
+- The unit tests pass with an empty environment and no `.env`, as on CI. The built server was started without credentials from a folder with no `.env`: health answered 503 with `X-Request-Id` and no details; a valid client id was echoed, an invalid one replaced.
+- Not tested: CI on GitHub (the branch is not pushed); live database and Redis health against real services; the runbook's rollback steps.
+
