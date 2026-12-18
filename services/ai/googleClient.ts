@@ -355,7 +355,11 @@ export async function generateContentWithRetryAndFallback(params: {
           break;
         }
 
-        const isTransient = errorDetails.status === 429 || errorDetails.status === 503 || errorDetails.status === 408 || errorDetails.status === 500;
+        // A busy model rarely recovers within our budget; another model often has capacity.
+        const isBusy = errorDetails.status === 429 || errorDetails.status === 503;
+        if (isBusy && modelName !== modelsToTry[modelsToTry.length - 1]) break;
+
+        const isTransient = isBusy || errorDetails.status === 408 || errorDetails.status === 500;
         if (isTransient && totalAttempts < AI_MAX_ATTEMPTS) {
           const remainingAfterAttemptMs = getRemainingBudgetMs();
           if (

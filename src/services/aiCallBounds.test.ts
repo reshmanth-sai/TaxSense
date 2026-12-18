@@ -108,6 +108,42 @@ describe('aiCallBounds', () => {
     ]);
   });
 
+  it.each([503, 429])('switches to the backup model right after a busy %i reply', async (status) => {
+    vi.useFakeTimers();
+    const { generateContentWithRetryAndFallback } = await import('../../services/ai/googleClient');
+
+    generateContentMock
+      .mockRejectedValueOnce(Object.assign(new Error('busy'), { status }))
+      .mockResolvedValueOnce({ text: 'ok' });
+
+    const call = generateContentWithRetryAndFallback({ contents: 'x' });
+    await vi.runAllTimersAsync();
+
+    await expect(call).resolves.toMatchObject({ text: 'ok' });
+    expect(generateContentMock.mock.calls.map((c) => c[0].model)).toEqual([
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+    ]);
+  });
+
+  it('keeps retrying the last model with backoff when every model is busy', async () => {
+    vi.useFakeTimers();
+    const { generateContentWithRetryAndFallback } = await import('../../services/ai/googleClient');
+
+    generateContentMock.mockRejectedValue(Object.assign(new Error('busy'), { status: 503 }));
+
+    const call = generateContentWithRetryAndFallback({ contents: 'x' });
+    const rejection = expect(call).rejects.toMatchObject({ status: 503 });
+    await vi.runAllTimersAsync();
+    await rejection;
+
+    expect(generateContentMock.mock.calls.map((c) => c[0].model)).toEqual([
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+      'gemini-3.5-flash-lite',
+    ]);
+  });
+
   it('rejects with status 408 and calls generateContent at most 3 times when attempts hang past budget', async () => {
     vi.useFakeTimers();
 

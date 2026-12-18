@@ -249,3 +249,4 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Network to Google answered in 0.25 s.
 - Fix (uncommitted): the backup list now ends with `gemini-3.5-flash-lite` instead of `gemini-2.5-flash`. New test written first and watched fail.
 - Finding, not fixed: after a 503 or 429 the app retries the same model up to 3 times and never tries the backup model, so the backup only helps on non-transient errors such as 404.
+- Busy-reply switch (uncommitted; Claude directly: a 3-line change in a loop already reviewed this session, smaller than a task card): after a 503 or 429, the app now moves straight to the next model instead of waiting and retrying the same one. On the last model it keeps the old wait-and-retry. The 3-attempt cap and the time budget are unchanged; timeouts (408) and 500s still retry the same model. Tests written first and watched fail; mutation "switch even on the last model" is caught.
