@@ -239,3 +239,13 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Script checks: the dry run makes no network call and plans 6 calls for the 3 synthetic cases; `--live` without a key exits 1; private cases with a fake PDF, an unknown field or a missing file are each rejected by name.
 - Mutation checks (±2 tolerance; 0 accepted for "not in document"; 80C cap removed): each makes a test fail.
 - Not tested: a live run (it calls Gemini and needs approval). Private-field masking sits in the script's live loop and has no unit test.
+
+### Wave 13 follow-up: live checks and backup model (2026-12-18, Claude)
+
+- Live runs, made-up data only, key passed to each run only:
+  - `gemini-3.6-flash`: a one-word question took 54.6 s; one synthetic Form 16 PDF read took 26.7 s, over the 25 s attempt limit, so all 3 eval cases timed out.
+  - `gemini-2.5-flash` (the backup model): 404, "no longer available to new users".
+  - `gemini-3.5-flash-lite`: 4.6 s and 1.1 s. Eval run: 2 of 3 synthetic cases had every field right; case `basic` failed after 3 attempts with 503 "high demand" (31/47 fields, 66.0%, all misses from that case). The app's retries made 10 requests (5 refused with 503) against 6 planned.
+- Network to Google answered in 0.25 s.
+- Fix (uncommitted): the backup list now ends with `gemini-3.5-flash-lite` instead of `gemini-2.5-flash`. New test written first and watched fail.
+- Finding, not fixed: after a 503 or 429 the app retries the same model up to 3 times and never tries the backup model, so the backup only helps on non-transient errors such as 404.

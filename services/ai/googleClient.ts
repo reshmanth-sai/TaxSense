@@ -231,7 +231,7 @@ export async function generateContentWithRetryAndFallback(params: {
   const primaryModel = process.env.GEMINI_MODEL || 'gemini-3.6-flash';
   const modelsToTry = Array.from(
     new Set(
-      [params.model, primaryModel, 'gemini-3.6-flash', 'gemini-2.5-flash'].filter(
+      [params.model, primaryModel, 'gemini-3.6-flash', 'gemini-3.5-flash-lite'].filter(
         (m): m is string => Boolean(m)
       )
     )

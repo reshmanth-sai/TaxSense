@@ -92,6 +92,22 @@ describe('aiCallBounds', () => {
     ]);
   });
 
+  it('falls back from the default model to a model new API keys can still use', async () => {
+    delete process.env.GEMINI_MODEL;
+
+    const { generateContentWithRetryAndFallback } = await import('../../services/ai/googleClient');
+
+    generateContentMock.mockRejectedValue(Object.assign(new Error('404 Not Found'), { status: 404 }));
+
+    await expect(generateContentWithRetryAndFallback({ contents: 'x' })).rejects.toMatchObject({ status: 404 });
+
+    // gemini-2.5-flash answers 404 "no longer available to new users" (checked 2026-12-18).
+    expect(generateContentMock.mock.calls.map((call) => call[0].model)).toEqual([
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+    ]);
+  });
+
   it('rejects with status 408 and calls generateContent at most 3 times when attempts hang past budget', async () => {
     vi.useFakeTimers();
 
