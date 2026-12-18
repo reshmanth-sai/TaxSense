@@ -24,6 +24,7 @@ import { formatINR, calculateTax } from '../utils/taxCalculator';
 import { ExportService } from '../services/ExportService';
 import { TAX_CONFIG } from '../config';
 import { TaxData, FilingHistoryItem } from '../types';
+import { useDialog } from '../hooks/useDialog';
 
 interface HistoryArchiveProps {
   setActiveStep: (step: number) => void;
@@ -246,6 +247,11 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
     recommendedRegime: 'NEW' | 'OLD';
     taxData?: TaxData;
   } | null>(null);
+
+  const closePreviewDoc = React.useCallback(() => setPreviewDoc(null), []);
+  const previewDialogRef = useDialog(previewDoc !== null, closePreviewDoc);
+  const closeComparison = React.useCallback(() => setIsComparisonOpen(false), []);
+  const comparisonDialogRef = useDialog(isComparisonOpen, closeComparison);
 
   const filingHistory = useTaxStore((state) => state.filingHistory) || [];
   const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
@@ -775,6 +781,10 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                 className="fixed inset-0 bg-slate-950/75 backdrop-blur-md transition-opacity"
               />
               <motion.div
+                ref={previewDialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="history-preview-dialog-title"
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
@@ -786,7 +796,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                       <FileCheck2 className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="text-base font-bold tracking-tight">{previewDoc.id}</h3>
+                      <h3 id="history-preview-dialog-title" className="text-base font-bold tracking-tight">{previewDoc.id}</h3>
                       <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium">{previewDoc.formType} Computation</span>
                     </div>
                   </div>
@@ -856,6 +866,10 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                 className="fixed inset-0 bg-slate-950/75 backdrop-blur-md z-[200] transition-opacity"
               />
               <motion.div
+                ref={comparisonDialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="history-comparison-drawer-title"
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
@@ -869,7 +883,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                         <FileCheck2 className="h-5 w-5" />
                       </div>
                       <div>
-                        <h3 className="text-base font-bold tracking-tight">Multi-Year Exemption Comparison</h3>
+                        <h3 id="history-comparison-drawer-title" className="text-base font-bold tracking-tight">Multi-Year Exemption Comparison</h3>
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium">{yearSpanLabel}</span>
                       </div>
                     </div>

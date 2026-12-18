@@ -16,6 +16,7 @@ import {
 import { useTaxStore } from '../store/useTaxStore';
 import { calculateTax, formatINR, buildTaxData } from '../utils/taxCalculator';
 import { TaxData } from '../types';
+import { useDialog } from '../hooks/useDialog';
 
 interface WhatIfSimulatorModalProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ const parseAmountFromString = (text: string): number | null => {
 };
 
 export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOpen, onClose }) => {
+  const dialogRef = useDialog(isOpen, onClose);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const setIncomeProfile = useTaxStore((state) => state.setIncomeProfile);
@@ -276,6 +278,10 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="whatif-simulator-title"
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -290,7 +296,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                  <h2 id="whatif-simulator-title" className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
                     “What-If” Tax Simulator
                   </h2>
                   <span className="px-2 py-0.5 bg-purple-500/10 text-purple-600 dark:text-purple-400 text-[10px] font-bold uppercase tracking-wider rounded-md border border-purple-500/20 flex items-center gap-1">
@@ -314,6 +320,8 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                 <span>Reset</span>
               </button>
               <button
+                type="button"
+                aria-label="Close simulator"
                 onClick={onClose}
                 className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
               >

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Search, 
@@ -18,6 +18,7 @@ import {
   Command
 } from 'lucide-react';
 import { useTaxStore } from '../store/useTaxStore';
+import { useDialog } from '../hooks/useDialog';
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -36,6 +37,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useDialog(isOpen, onClose);
 
   const togglePrivacyBlur = useTaxStore((state) => state.togglePrivacyBlur);
 
@@ -70,7 +73,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setSelectedIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length);
-    } else if (e.key === 'Enter' && filteredItems[selectedIndex]) {
+    } else if (
+      e.key === 'Enter' &&
+      inputRef.current !== null &&
+      e.target === inputRef.current &&
+      filteredItems[selectedIndex]
+    ) {
       e.preventDefault();
       filteredItems[selectedIndex].action();
       onClose();
@@ -93,6 +101,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="command-palette-title"
           initial={{ opacity: 0, scale: 0.95, y: -10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: -10 }}
@@ -103,12 +115,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-white/[0.06]">
             <Search className="w-5 h-5 text-slate-400 shrink-0" />
             <input
+              ref={inputRef}
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Type a command or search... (e.g. 'PDF', 'Upload', 'Simulator')"
-              className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none font-medium"
-              autoFocus
+              className="w-full bg-transparent text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md font-medium"
             />
             <kbd className="px-2 py-0.5 bg-slate-100 dark:bg-white/10 text-[10px] font-mono text-slate-400 rounded-md">
               ESC
@@ -161,7 +173,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               <span>•</span>
               <span>↵ Select</span>
             </div>
-            <div>TaxSense ⌘K Palette</div>
+            <div id="command-palette-title">TaxSense ⌘K Palette</div>
           </div>
         </motion.div>
       </div>

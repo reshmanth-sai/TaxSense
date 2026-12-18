@@ -29,22 +29,4 @@ export class ConversationMemory {
           : '',
     }));
   }
-
-  /**
-   * Extracts context from recent messages to prevent the AI from repeating itself
-   */
-  static extractRecentTopics(history: ChatMessageItem[], limit: number = 4): string[] {
-    const recent = history.slice(-limit);
-    // Basic topic extraction (could be expanded with NLP if needed)
-    const topics: string[] = [];
-    
-    const combinedText = recent.map(r => r.content.toLowerCase()).join(' ');
-    
-    if (combinedText.includes('nps') || combinedText.includes('80ccd')) topics.push('NPS');
-    if (combinedText.includes('80c') || combinedText.includes('elss') || combinedText.includes('ppf')) topics.push('80C Investments');
-    if (combinedText.includes('regime') || combinedText.includes('new tax') || combinedText.includes('old tax')) topics.push('Regime Comparison');
-    if (combinedText.includes('hra') || combinedText.includes('rent')) topics.push('HRA');
-    
-    return topics;
-  }
 }

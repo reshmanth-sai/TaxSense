@@ -6,6 +6,7 @@ import {
   MessageSquare, BookOpen, Send, CheckCircle, Info, ChevronDown, ChevronRight, AlertCircle,
   Copy, Check
 } from 'lucide-react';
+import { useDialog } from '../hooks/useDialog';
 
 interface AIReasoningDrawerProps {
   isOpen: boolean;
@@ -50,7 +51,7 @@ export const AIReasoningDrawer: React.FC<AIReasoningDrawerProps> = ({
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [isChatExpanded, setIsChatExpanded] = useState<boolean>(true);
 
-  const drawerRef = useRef<HTMLDivElement>(null);
+  const drawerRef = useDialog(isOpen, onClose);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // Auto scroll to bottom when chat updates
@@ -68,17 +69,6 @@ export const AIReasoningDrawer: React.FC<AIReasoningDrawerProps> = ({
       maximumFractionDigits: 0
     }).format(val);
   };
-
-  // Close drawer on ESC
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   // Handle click outside to close
   useEffect(() => {
@@ -237,6 +227,9 @@ export const AIReasoningDrawer: React.FC<AIReasoningDrawerProps> = ({
           {/* Slide-over floating panel */}
           <motion.div
             ref={drawerRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ai-reasoning-drawer-title"
             initial={{ x: '100%', opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: '100%', opacity: 0 }}
@@ -249,7 +242,7 @@ export const AIReasoningDrawer: React.FC<AIReasoningDrawerProps> = ({
             {/* HEADER */}
             <div className="p-6 border-b border-slate-200 dark:border-white/[0.04] flex items-center justify-between shrink-0 relative z-10 bg-white/95 dark:bg-[#0B1020]/95 backdrop-blur-sm">
               <div className="space-y-1 max-w-[80%]">
-                <h2 className="text-[20px] font-semibold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
+                <h2 id="ai-reasoning-drawer-title" className="text-[20px] font-semibold text-slate-900 dark:text-white tracking-tight flex items-center gap-2">
                   <span>🧠 Why this recommendation?</span>
                 </h2>
                 <p className="text-[12px] text-slate-500 dark:text-slate-400 font-medium leading-normal">

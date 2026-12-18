@@ -6,14 +6,13 @@ import {
   ShieldCheck, 
   Lock, 
   ArrowRight, 
-  Download, 
-  FileText, 
   Sparkles, 
   FileCheck2,
   Eye
 } from 'lucide-react';
 import { formatINR, calculateTax, buildTaxData } from '../utils/taxCalculator';
 import { useTaxStore } from '../store/useTaxStore';
+import { useDialog } from '../hooks/useDialog';
 
 interface AIFilingWorkspaceModalProps {
   isOpen: boolean;
@@ -73,6 +72,7 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
   const [generationStep, setGenerationStep] = useState(0);
   const [reasoningIndex, setReasoningIndex] = useState(0);
   const [isLaunching, setIsLaunching] = useState(false);
+  const dialogRef = useDialog(isOpen, onClose);
 
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
@@ -164,6 +164,10 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
 
         {/* Floating AI Workspace OS Canvas */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ai-filing-workspace-title"
           layout
           initial={{ opacity: 0, scale: 0.94, y: 20 }}
           animate={{ 
@@ -196,7 +200,7 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
                   </span>
                 </div>
                 
-                <h2 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                <h2 id="ai-filing-workspace-title" className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                   {isComplete ? 'Your Filing Workspace Is Ready' : 'Preparing Your Filing Workspace'}
                 </h2>
                 
@@ -453,28 +457,6 @@ export const AIFilingWorkspaceModal: React.FC<AIFilingWorkspaceModalProps> = ({
                   </button>
 
                   <div className="flex items-center justify-center gap-6 text-[11px] font-bold text-slate-600 dark:text-slate-400 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => alert("Downloading package...")}
-                      className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer flex items-center gap-1.5"
-                    >
-                      <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>Download Package</span>
-                    </button>
-
-                    <span className="text-slate-400 dark:text-slate-700">•</span>
-
-                    <button
-                      type="button"
-                      onClick={() => alert("Opening Processing Log...")}
-                      className="hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer flex items-center gap-1.5"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                      <span>View Processing Log</span>
-                    </button>
-
-                    <span className="text-slate-400 dark:text-slate-700">•</span>
-
                     <button
                       type="button"
                       onClick={onClose}

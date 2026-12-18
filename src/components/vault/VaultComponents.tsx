@@ -350,6 +350,7 @@ export const ProcessingPipeline: React.FC<ProcessingPipelineProps> = ({
 
   const getStepStatus = (stepNum: number): 'completed' | 'pending' | 'running' => {
     if (ingestionState === 'COMPLETED') return 'completed';
+    if (ingestionState === 'ERROR') return 'pending';
 
     if (stepNum === 1) {
       if (['UPLOADING', 'OCR'].includes(ingestionState)) return 'running';
@@ -373,6 +374,8 @@ export const ProcessingPipeline: React.FC<ProcessingPipelineProps> = ({
       setExpandedSteps({ 1: false, 2: true, 3: false });
     } else if (['VERIFYING', 'GENERATING_RETURN'].includes(ingestionState)) {
       setExpandedSteps({ 1: false, 2: false, 3: true });
+    } else if (ingestionState === 'ERROR' || ingestionState === 'IDLE') {
+      setExpandedSteps({});
     }
   }, [ingestionState]);
 
@@ -923,6 +926,10 @@ export const ProcessingLogs: React.FC<{
       const t1 = setTimeout(() => addLog("Filing calculations verified and ready."), 1000);
       return () => clearTimeout(t1);
     }
+
+    if (ingestionState === 'ERROR') {
+      addLog("Ingestion stopped due to an error.");
+    }
   }, [ingestionState]);
 
   // Scroll to bottom when logs update
@@ -1006,7 +1013,11 @@ export const ProcessingLogs: React.FC<{
                 initial={{ opacity: 0, x: -5 }}
                 animate={{ opacity: isNewest ? 1 : 0.65, x: 0 }}
                 transition={{ duration: 0.3 }}
-                className={`flex gap-3 leading-relaxed ${isNewest ? 'text-blue-600 dark:text-blue-400 font-bold' : 'text-slate-700 dark:text-slate-400'}`}
+                className={`flex gap-3 leading-relaxed ${
+                  isNewest
+                    ? (ingestionState === 'ERROR' ? 'text-red-600 dark:text-red-400 font-bold' : 'text-blue-600 dark:text-blue-400 font-bold')
+                    : 'text-slate-700 dark:text-slate-400'
+                }`}
               >
                 <span className="text-slate-500 dark:text-slate-600 shrink-0 select-none font-semibold">{log.timestamp}</span>
                 <span className="text-slate-400 dark:text-slate-600 select-none">•</span>
@@ -1072,6 +1083,9 @@ export const ProcessingHero: React.FC<ProcessingHeroProps> = ({
     if (ingestionState === 'GENERATING_RETURN') {
       return "Final verification...";
     }
+    if (ingestionState === 'ERROR') {
+      return "Processing failed";
+    }
     return "Preparing recommendations...";
   };
 
@@ -1085,6 +1099,8 @@ export const ProcessingHero: React.FC<ProcessingHeroProps> = ({
         return "Analyzing salary details...";
       case 'VERIFYING':
         return "Verifying deductions...";
+      case 'ERROR':
+        return "Form 16 ingestion failed";
       case 'GENERATING_RETURN':
       default:
         return "Preparing your tax profile...";
@@ -1109,14 +1125,16 @@ export const ProcessingHero: React.FC<ProcessingHeroProps> = ({
             {getHumanTitle()}
           </h3>
           <p className="text-xs text-slate-600 dark:text-slate-400 font-semibold leading-relaxed font-sans max-w-xl">
-            We’re securely verifying your salary details, deductions, and tax regime using AY 2026–27 rules.
+            {ingestionState === 'ERROR'
+              ? "Processing stopped before verification could complete. Please try uploading again or paste the text directly."
+              : "We’re securely verifying your salary details, deductions, and tax regime using AY 2026–27 rules."}
           </p>
         </div>
 
         {/* Progress Bar & Indicators */}
         <div className="space-y-3.5 max-w-md">
           <div className="flex items-center justify-between text-xs font-semibold">
-            <span className="text-blue-600 dark:text-blue-400 font-mono text-xs font-black">{Math.round(smoothProgress)}%</span>
+            <span className={`font-mono text-xs font-black ${ingestionState === 'ERROR' ? 'text-red-600 dark:text-red-400' : 'text-blue-600 dark:text-blue-400'}`}>{Math.round(smoothProgress)}%</span>
             <span className="text-slate-500 text-[10px] font-mono font-bold tracking-wide">{getETA()}</span>
           </div>
 
@@ -1128,24 +1146,32 @@ export const ProcessingHero: React.FC<ProcessingHeroProps> = ({
             aria-valuemax={100}
           >
             <motion.div
-              className="h-full bg-blue-500 rounded-full"
+              className={`h-full rounded-full ${ingestionState === 'ERROR' ? 'bg-red-500' : 'bg-blue-500'}`}
               style={{ width: `${smoothProgress}%` }}
               transition={{ type: "tween", ease: "easeOut" }}
             />
           </div>
 
           <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-450 leading-relaxed font-semibold">
-            <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-ping shrink-0" />
-            <span className="truncate">Current operation: {backgroundStatusMessage || "Initializing secure workspace"}</span>
+            {ingestionState === 'ERROR' ? (
+              <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0" />
+            ) : (
+              <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-ping shrink-0" />
+            )}
+            <span className="truncate">
+              {ingestionState === 'ERROR'
+                ? (backgroundStatusMessage || "Processing stopped due to an error")
+                : `Current operation: ${backgroundStatusMessage || "Initializing secure workspace"}`}
+            </span>
           </div>
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pt-4 max-w-md border-t border-slate-200 dark:border-slate-900/60">
           <GhostButton onClick={onCancel}>
-            Cancel Upload
+            {ingestionState === 'ERROR' ? 'Back to Upload' : 'Cancel Upload'}
           </GhostButton>
 
-          <ReassuranceText />
+          {isActive && <ReassuranceText />}
         </div>
       </div>
     </div>

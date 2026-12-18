@@ -151,3 +151,22 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - G11 first run succeeded inside its allow-list. Claude review edit: one timer per attempt instead of two identical ones.
 - Mutation checks: per-IP check moved out, global cap removed, IPv6 key off, attempts reset per model, no abort signal, abort after a finished reply: each makes a test fail. Removing the "stop after caller abort" break is an equivalent mutant (the loop's next check stops it).
 - Not tested automatically: the chat loop stopping on disconnect inside `api/chat.ts` (only `abortOnClose` is unit-tested).
+
+## Wave 9: UI and lean (2026-12-17)
+
+| ID | Finding | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| G13 | 19 | Gemini xhigh | `/Users/sai/TaxSense-wt/G13-stubs` (baseline `e6d09b1`) | `AIFilingWorkspaceModal.tsx`, `App.tsx` (settings AI block) | integrated (uncommitted) | 111,975 / 63 s |
+| K5 | K5 | Gemini xhigh (2 runs) | `/Users/sai/TaxSense-wt/K5-ingest` (baseline `e6d09b1`) | `DocumentVault.tsx`, `useTaxStore.ts` (type), `Sidebar.tsx`, `VaultComponents.tsx`, `uploadViewState.test.ts` (new) | integrated (uncommitted) | 170,768 + 225,038 / 65 + 185 s |
+| F07 | F-07, F-11 | Gemini xhigh, then Claude review edit | `/Users/sai/TaxSense-wt/F07-dialogs` (baseline: hardening after G13 + 20) | `src/hooks/useDialog.ts` + test (new), `App.tsx`, 10 overlay components | integrated (uncommitted) | 329,366 / 297 s |
+| 20 | 20 | Claude | hardening | 8 dead files, `ConversationMemory.extractRecentTopics`, `autoprefixer`, stale `App.tsx` import/comment | integrated (uncommitted) | n/a |
+
+- G13: removed the "Download Package" / "View Processing Log" stubs and the AI model + temperature settings (the server fixes both).
+- K5 run 1 produced nothing: a `read_file` outside the folder was denied. Re-briefed once with exact absolute paths; permissions unchanged. Run 2 succeeded inside its allow-list (left `Sidebar.tsx` unchanged: it only passes the state through).
+- K5: every failure ends in `ERROR` with a message; pasted text survives a failure; the paste flow got the cancel/generation guard. `ingestionState` is only in sessionStorage, never in the cloud workspace, so the new value cannot break autosave.
+- F07 Claude review edit: Escape on the extraction-confirm dialog does nothing (it would discard an unreviewed AI extraction); Cancel still does.
+- 20: dead set rebuilt from an esbuild metafile over every entry point, then a whole-tree grep. `src/types.ts` and `vite-env.d.ts` appear unreached only because they are type-only; `src/lib/empty-module.ts` is used by `vite.config.ts`. Deleted about 1,070 lines (8 files: 1,049; the method: 18) plus `autoprefixer`.
+- Mutation checks: `ERROR` shown as uploading; stage keys honoured with modifiers held: each makes a test fail.
+- Not tested automatically: any of the UI wiring (no DOM test harness); no browser run. Not fixed here: F-07's "chat leaks across family profiles" (data model change).
+- Accessibility review (`ijfw-accessibility-eng`, read-only, static): 2 BLOCK (5 overlays without dialog semantics; no focus ring on the search inputs), 6 FLAG.
+- F07b (Gemini xhigh, `/Users/sai/TaxSense-wt/F07b-a11y`, 238,986 tokens / 159 s): fixed both BLOCKs and FLAGs 3–5 (Enter only from the search input; copilot opens on its input via `data-autofocus`; focus falls back to `<main>` when the opener is gone) and the mobile sidebar drawer. Mutation (ignore `data-autofocus`) caught. Left as FLAG: Cmd+K over another modal, first focus on Close in some dialogs, no Escape hint on the extraction-confirm dialog.

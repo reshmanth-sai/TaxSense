@@ -22,6 +22,7 @@ import { UserProfile } from './UserProfile';
 import { SearchModal } from './SearchModal';
 import { FamilyProfileSwitcher } from '../profile/FamilyProfileSwitcher';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useDialog } from '../../hooks/useDialog';
 
 interface SidebarProps {
   activeStep: number;
@@ -72,6 +73,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const setTheme = useSidebarStore((state) => state.setTheme);
 
   const isMobile = useIsMobile();
+  const isMobileDrawerOpen = isMobile && isMobileOpen;
+  const closeMobileDrawer = React.useCallback(() => setMobileOpen(false), [setMobileOpen]);
+  const mobileDrawerRef = useDialog<HTMLElement>(isMobileDrawerOpen, closeMobileDrawer);
 
   // Debounced hover state
   const [isHoverActive, setIsHoverActive] = useState(false);
@@ -150,23 +154,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, [setCollapsed, setMobileOpen, sidebarBehavior]);
 
-  // Global key listener for Ctrl+B and Esc
+  // Global key listener for Ctrl+B
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         toggleCollapsed();
       }
-
-      if (e.key === 'Escape' && isMobile && isMobileOpen) {
-        e.preventDefault();
-        setMobileOpen(false);
-      }
     };
 
     window.addEventListener('keydown', handleGlobalKeys);
     return () => window.removeEventListener('keydown', handleGlobalKeys);
-  }, [isMobile, isMobileOpen, toggleCollapsed, setMobileOpen]);
+  }, [toggleCollapsed]);
 
   // Menu Keyboard navigation (Up/Down arrow key focus)
   const handleNavKeyDown = (e: React.KeyboardEvent) => {
@@ -240,6 +239,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Main Sidebar Panel */}
       <motion.aside
+        ref={mobileDrawerRef}
+        role={isMobileDrawerOpen ? 'dialog' : undefined}
+        aria-modal={isMobileDrawerOpen ? true : undefined}
+        aria-label={isMobileDrawerOpen ? 'Navigation' : undefined}
         initial={false}
         animate={isMobile ? {
           width: 280,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Users, 
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useTaxStore, TaxProfile } from '../../store/useTaxStore';
 import { formatINR } from '../../utils/taxCalculator';
+import { useDialog } from '../../hooks/useDialog';
 
 interface FamilyProfileSwitcherProps {
   compact?: boolean;
@@ -32,6 +33,8 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
 
   const [isOpen, setIsOpen] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const closeAddModal = useCallback(() => setShowAddModal(false), []);
+  const addModalRef = useDialog(showAddModal, closeAddModal);
 
   // Form State for Add Member
   const [newMemberName, setNewMemberName] = useState('');
@@ -248,6 +251,10 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
             />
 
             <motion.div
+              ref={addModalRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-family-profile-title"
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -259,7 +266,7 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
                     <Users className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    <h3 id="add-family-profile-title" className="text-sm font-bold text-slate-900 dark:text-white">
                       Add Family Member Profile
                     </h3>
                     <p className="text-[11px] text-slate-500">
@@ -268,6 +275,8 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
                   </div>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close modal"
                   onClick={() => setShowAddModal(false)}
                   className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
                 >

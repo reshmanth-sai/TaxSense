@@ -202,7 +202,7 @@ export interface TaxStoreState {
   backgroundStatusMessage: string;
   backgroundProgress: number;
   uploadedFiles: UploadedFile[];
-  ingestionState: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED';
+  ingestionState: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED' | 'ERROR';
   incognito: boolean;
   isFloatingAIChatOpen: boolean;
 
@@ -219,7 +219,7 @@ export interface TaxStoreState {
   removeUploadedFile: (id: string) => void;
   updateUploadedFile: (id: string, name: string) => void;
   clearUploadedFiles: () => void;
-  setIngestionState: (val: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED') => void;
+  setIngestionState: (val: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED' | 'ERROR') => void;
   
   setIncomeProfile: (profile: Partial<IncomeProfile>) => void;
   /** Sets the capital gains summary and seeds stcg/ltcg from its totals in

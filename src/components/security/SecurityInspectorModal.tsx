@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldCheck, Lock, CheckCircle2, X, Cpu, RefreshCw, KeyRound } from 'lucide-react';
+import { useDialog } from '../../hooks/useDialog';
 
 interface SecurityInspectorModalProps {
   isOpen: boolean;
@@ -8,6 +9,7 @@ interface SecurityInspectorModalProps {
 }
 
 export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ isOpen, onClose }) => {
+  const dialogRef = useDialog(isOpen, onClose);
   if (!isOpen) return null;
 
   return (
@@ -24,6 +26,10 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="security-inspector-title"
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -36,7 +42,7 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                <h3 id="security-inspector-title" className="text-base font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Trust & Security Inspector
                 </h3>
                 <p className="text-xs text-slate-400 font-mono">
@@ -46,6 +52,8 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
             </div>
 
             <button
+              type="button"
+              aria-label="Close security inspector"
               onClick={onClose}
               className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-xl cursor-pointer"
             >

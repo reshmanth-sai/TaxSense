@@ -50,14 +50,14 @@ As of 2026-12-14, end of Phase 1.
 |---|---|
 | Chat works with Form 16 text (B-01) | open |
 | Extraction shown in the confirm screen (F-01) | open |
-| Ingestion ERROR state (K5) | open |
+| Ingestion ERROR state (K5) | done locally (wave 9) |
 
 ## Frontend
 | Item | Status |
 |---|---|
 | Real exports (F-02) | open |
 | 404 page (F-10) | open |
-| Dialog accessibility (F-07, F-11) | open |
+| Dialog accessibility (F-07, F-11) | done locally (wave 9); no browser or screen-reader run yet |
 
 ## Operations
 | Item | Status |

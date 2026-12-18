@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useTaxStore } from '../../store/useTaxStore';
 import { calculateTax, formatINR, buildTaxData } from '../../utils/taxCalculator';
+import { useDialog } from '../../hooks/useDialog';
 
 interface PDFComputationExporterProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ interface PDFComputationExporterProps {
 
 export const PDFComputationExporter: React.FC<PDFComputationExporterProps> = ({ isOpen, onClose }) => {
   const [copied, setCopied] = useState(false);
+  const dialogRef = useDialog(isOpen, onClose);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const taxProfiles = useTaxStore((state) => state.taxProfiles) || [];
@@ -91,6 +93,10 @@ Generated via TaxSense AI Copilot Workspace
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pdf-exporter-title"
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -103,7 +109,7 @@ Generated via TaxSense AI Copilot Workspace
                 <FileText className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-base md:text-lg font-black text-slate-900 dark:text-white tracking-tight uppercase">
+                <h2 id="pdf-exporter-title" className="text-base md:text-lg font-black text-slate-900 dark:text-white tracking-tight uppercase">
                   Tax Computation Statement
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
@@ -130,6 +136,8 @@ Generated via TaxSense AI Copilot Workspace
               </button>
 
               <button
+                type="button"
+                aria-label="Close statement"
                 onClick={onClose}
                 className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-xl cursor-pointer"
               >

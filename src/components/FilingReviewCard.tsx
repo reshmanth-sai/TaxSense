@@ -15,6 +15,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../store/useTaxStore';
 import { buildTaxData, calculateTax, formatINR } from '../utils/taxCalculator';
 import RegimeComparison from './RegimeComparison';
+import { useDialog } from '../hooks/useDialog';
 
 // Animated Counter for dynamic savings figures
 const AnimatedCounter: React.FC<{ value: number }> = React.memo(({ value }) => {
@@ -110,6 +111,8 @@ interface FilingReviewCardProps {
 export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ onContinue, onBack }) => {
   const [expandedRow, setExpandedRow] = React.useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = React.useState(false);
+  const closeDrawer = React.useCallback(() => setIsDrawerOpen(false), []);
+  const drawerRef = useDialog(isDrawerOpen, closeDrawer);
 
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
@@ -290,6 +293,10 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
               className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 transition-opacity"
             />
             <motion.div
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="filing-review-drawer-title"
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
@@ -300,7 +307,7 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
                 <div className="flex justify-between items-center pb-4 border-b border-slate-200 dark:border-white/[0.04]">
                   <div className="flex items-center gap-2">
                     <FileCheck2 className="h-5 w-5 text-blue-500 dark:text-blue-400" />
-                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Verification Ledger Details</span>
+                    <span id="filing-review-drawer-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">Verification Ledger Details</span>
                   </div>
                   <button
                     onClick={() => setIsDrawerOpen(false)}

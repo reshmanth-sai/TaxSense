@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense, useRef, useSyncExternalStore } from 'react';
-import CountUp from './components/CountUp';
 import { motion, AnimatePresence } from 'motion/react';
 import { TaxData } from './types';
 import { TAX_CONFIG } from './config';
@@ -12,10 +11,6 @@ const DocumentVault = lazy(() => import('./components/DocumentVault'));
 const CapitalGainsUpload = lazy(() => import('./components/CapitalGainsUpload'));
 const AICopilot = lazy(() => import('./components/copilot/AICopilot').then(m => ({ default: m.AICopilot })));
 const HistoryArchive = lazy(() => import('./components/HistoryArchive'));
-// SmartDocumentChecklist, VisualTaxBreakdown, CTCEfficiencyScorecard,
-// FamilyProfileSwitcher and FilingDeadlineBar were imported here but never
-// referenced anywhere in this file -- removed rather than lazy-loaded.
-//
 // The rest are lazy: this file's very first render, when currentStep === 'HOME',
 // returns <LandingPage/> and nothing else (see the early return below). Every
 // component here only ever mounts after that branch, but a static import still
@@ -70,6 +65,7 @@ const AuditPanel = lazy(() => import('./components/vault/VaultComponents').then(
 const RecommendationsPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.RecommendationsPanel })));
 const FilingWorkspacePanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.FilingWorkspacePanel })));
 import { useSidebarStore } from './components/sidebar/useSidebarStore';
+import { useDialog, shouldHandleStageKey } from './hooks/useDialog';
 
 import {
   Lock,
@@ -207,7 +203,7 @@ export default function App() {
   // Global ⌘K / Ctrl+K keyboard shortcut listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsCommandPaletteOpen((prev) => !prev);
       }
@@ -215,8 +211,6 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
-  const [aiModel, setAiModel] = useState(() => localStorage.getItem('taxsense_ai_model') || 'Gemini 1.5 Pro');
-  const [aiTemperature, setAiTemperature] = useState(() => Number(localStorage.getItem('taxsense_ai_temp')) || 0.7);
   const [complianceYear, setComplianceYear] = useState(() => localStorage.getItem('taxsense_compliance_year') || 'AY 2026-27 (New regime focus)');
 
   const handleLoadPreset = (profileType: 'developer' | 'freelancer' | 'executive') => {
@@ -293,6 +287,22 @@ export default function App() {
   const [showPasteArea, setShowPasteArea] = useState(false);
   const [manualRawText, setManualRawText] = useState('');
   const [isPasteProcessing, setIsPasteProcessing] = useState(false);
+
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
+  const settingsDialogRef = useDialog(isSettingsOpen, closeSettings);
+
+  const closeConfirmScreen = useCallback(() => {
+    setShowConfirmScreen(false);
+    setExtractedData(null);
+  }, []);
+  // Escape must not discard an AI extraction the user has not reviewed; Cancel still does.
+  const confirmDialogRef = useDialog(showConfirmScreen, () => {});
+
+  const closeCelebration = useCallback(() => setShowCelebration(false), []);
+  const celebrationDialogRef = useDialog(showCelebration, closeCelebration);
+
+  const closeSaveProgressModal = useCallback(() => setShowSaveProgressModal(false), []);
+  const saveProgressDialogRef = useDialog(showSaveProgressModal, closeSaveProgressModal);
 
   // Zustand Store variables
   const filingHistory = useTaxStore((state) => state.filingHistory) || [];
@@ -909,14 +919,28 @@ export default function App() {
   // Global keyboard shortcut listeners
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Toggle sidebar: Cmd/Ctrl + B
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        useSidebarStore.getState().toggleCollapsed();
-      }
-
-      // Stage jumps: only when activeStep >= 3 and not typing in input
-      if (activeStep >= 3 && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+      // Stage jumps: only when activeStep >= 3, no modal open, no modifiers, and not typing in an editable element
+      const dialogOpen = Boolean(
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"]:not([inert]):not([aria-hidden="true"]), [role="alertdialog"][aria-modal="true"]:not([inert]):not([aria-hidden="true"])'
+        )
+      );
+      const effectiveTarget =
+        e.target && typeof (e.target as HTMLElement).tagName === 'string'
+          ? e.target
+          : document.activeElement;
+      if (
+        activeStep >= 3 &&
+        shouldHandleStageKey(
+          {
+            metaKey: e.metaKey,
+            ctrlKey: e.ctrlKey,
+            altKey: e.altKey,
+            target: effectiveTarget,
+          },
+          dialogOpen
+        )
+      ) {
         switch (e.key) {
           case '1':
             navigateToStep(11); // Dashboard Hub
@@ -944,7 +968,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeStep]);
+  }, [activeStep, navigateToStep]);
 
   // Derive taxData state from Zustand store for calculations and reviews
   const taxData: TaxData = useMemo(
@@ -1412,20 +1436,24 @@ export default function App() {
                           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
                         >
                           <motion.div
+                            ref={confirmDialogRef}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="extraction-confirm-dialog-title"
                             initial={{ opacity: 0, scale: 0.95, y: 15 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: 15 }}
                             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl relative z-50 space-y-6"
                           >
+                            <h2 id="extraction-confirm-dialog-title" className="sr-only">
+                              Confirm Extracted Tax Fields
+                            </h2>
                             <Suspense fallback={<div className="h-96 bg-slate-900/10 animate-pulse rounded-2xl" />}>
                               <ExtractionConfirm
                                 extractedData={extractedData}
                                 onConfirm={acceptExtractedData}
-                                onCancel={() => {
-                                  setShowConfirmScreen(false);
-                                  setExtractedData(null);
-                                }}
+                                onCancel={closeConfirmScreen}
                                 isProcessing={isExtracting}
                               />
                             </Suspense>
@@ -1627,13 +1655,7 @@ export default function App() {
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.8, y: 10 }}
                     transition={{ duration: 0.2 }}
-                    onClick={() => {
-                      if (activeStep === 10) {
-                        setIsPdfModalOpen(true);
-                      } else {
-                        setIsFloatingAIChatOpen(true);
-                      }
-                    }}
+                    onClick={() => setIsFloatingAIChatOpen(true)}
                     title="Open TaxSense AI Copilot"
                     className="fixed right-4 bottom-4 sm:right-6 sm:bottom-6 z-40 px-4 py-2.5 bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs rounded-full shadow-[0_4px_20px_rgba(139,92,246,0.4)] dark:shadow-[0_6px_25px_rgba(139,92,246,0.6)] cursor-pointer transition-all hover:scale-105 active:scale-95 flex items-center gap-2 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 border border-purple-400/30 ring-2 ring-purple-500/20 font-sans"
                   >
@@ -1660,6 +1682,10 @@ export default function App() {
                     className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
                   >
                     <motion.div
+                      ref={settingsDialogRef}
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="settings-dialog-title"
                       initial={{ opacity: 0, scale: 0.95, y: 15 }}
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -1669,9 +1695,11 @@ export default function App() {
                       <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
                         <div className="flex items-center gap-2">
                           <Settings className="w-4.5 h-4.5 text-slate-500 dark:text-slate-400" />
-                          <span className="font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wider text-[11px]">Filing Preferences & Sandbox Settings</span>
+                          <span id="settings-dialog-title" className="font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wider text-[11px]">Filing Preferences & Sandbox Settings</span>
                         </div>
                         <button
+                          type="button"
+                          aria-label="Close settings"
                           onClick={() => setIsSettingsOpen(false)}
                           className="p-1 hover:bg-slate-100 dark:hover:bg-white/[0.04] rounded text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
                         >
@@ -1740,52 +1768,6 @@ export default function App() {
                                 />
                                 <span className="font-semibold text-slate-600 dark:text-slate-400 text-[10px]">Multi House</span>
                               </label>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* AI Engine & Temperature */}
-                        <div className="grid grid-cols-2 gap-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-                          <div className="space-y-1.5">
-                            <span className="font-bold text-slate-900 dark:text-slate-200 block">AI Copilot Brain</span>
-                            <select
-                              value={aiModel}
-                              onChange={(e) => {
-                                setAiModel(e.target.value);
-                                localStorage.setItem('taxsense_ai_model', e.target.value);
-                                showToast(`AI Copilot engine upgraded to ${e.target.value}`, 'success');
-                              }}
-                              className="w-full bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-xl p-2.5 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer font-medium"
-                            >
-                              <option value="Gemini 1.5 Pro">Gemini 1.5 Pro (Default)</option>
-                              <option value="Gemini 1.5 Flash">Gemini 1.5 Flash (Ultra Fast)</option>
-                              <option value="Gemini 2.0 Flash (Experimental)">Gemini 2.0 Flash (Advanced)</option>
-                            </select>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <div className="flex justify-between items-center">
-                              <span className="font-bold text-slate-900 dark:text-slate-200">AI Temperature</span>
-                              <span className="font-mono text-[10px] text-blue-600 dark:text-blue-400 font-bold">{aiTemperature}</span>
-                            </div>
-                            <div className="flex items-center gap-2 pt-2">
-                              <input
-                                type="range"
-                                min="0.1"
-                                max="1.0"
-                                step="0.1"
-                                value={aiTemperature}
-                                onChange={(e) => {
-                                  const temp = parseFloat(e.target.value);
-                                  setAiTemperature(temp);
-                                  localStorage.setItem('taxsense_ai_temp', temp.toString());
-                                }}
-                                className="w-full accent-blue-600 dark:accent-blue-500 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg cursor-pointer"
-                              />
-                            </div>
-                            <div className="flex justify-between text-[8px] text-slate-550 pl-0.5">
-                              <span>Precise</span>
-                              <span>Creative</span>
                             </div>
                           </div>
                         </div>
@@ -1904,6 +1886,10 @@ export default function App() {
                     className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 dark:bg-black/80 backdrop-blur-md select-none"
                   >
                     <motion.div
+                      ref={celebrationDialogRef}
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="celebration-dialog-title"
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95 }}
@@ -1917,7 +1903,7 @@ export default function App() {
                       </div>
 
                       <div className="space-y-2 z-10 relative">
-                        <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">ITR Return Logged Successfully!</h2>
+                        <h2 id="celebration-dialog-title" className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">ITR Return Logged Successfully!</h2>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
                           Your filing draft has been compiled, checked against AY 2026-27 rules, and saved to this browser database.
                         </p>
@@ -1979,6 +1965,10 @@ export default function App() {
             className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md"
           >
             <motion.div
+              ref={saveProgressDialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="save-progress-dialog-title"
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1993,6 +1983,8 @@ export default function App() {
                   <ShieldCheck className="w-5.5 h-5.5" />
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close save progress dialog"
                   onClick={() => setShowSaveProgressModal(false)}
                   className="p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer transition-colors"
                 >
@@ -2001,7 +1993,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5">
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                <h3 id="save-progress-dialog-title" className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
                   Save Your Tax Filing Progress?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">

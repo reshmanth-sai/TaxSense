@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../../store/useTaxStore';
 import { buildTaxData, formatINR } from '../../utils/taxCalculator';
+import { useDialog } from '../../hooks/useDialog';
 import {
   CheckCircle,
   AlertCircle,
@@ -470,6 +471,7 @@ interface PreviewProps {
 }
 
 export const DocumentPreviewModal: React.FC<PreviewProps> = ({ isOpen, onClose, document: doc }) => {
+  const dialogRef = useDialog(isOpen, onClose);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const formType = useTaxStore((state) => state.formType);
@@ -499,6 +501,10 @@ export const DocumentPreviewModal: React.FC<PreviewProps> = ({ isOpen, onClose, 
 
         {/* Modal content */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="document-preview-modal-title"
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -510,7 +516,7 @@ export const DocumentPreviewModal: React.FC<PreviewProps> = ({ isOpen, onClose, 
             <div className="flex items-center gap-3">
               <FileText className="w-5 h-5 text-blue-500" />
               <div className="text-left">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white truncate max-w-[280px]">
+                <h3 id="document-preview-modal-title" className="text-sm font-semibold text-slate-900 dark:text-white truncate max-w-[280px]">
                   {doc.name}
                 </h3>
                 <p className="text-[10px] text-slate-500">

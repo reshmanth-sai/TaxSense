@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Share2, Check, Copy, X, Sparkles, ShieldCheck } from 'lucide-react';
+import { useDialog } from '../../hooks/useDialog';
 
 interface ShareSavingsModalProps {
   isOpen: boolean;
@@ -16,6 +17,7 @@ export const ShareSavingsModal: React.FC<ShareSavingsModalProps> = ({
   ctcAmount = 1850000
 }) => {
   const [copied, setCopied] = useState(false);
+  const dialogRef = useDialog(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -46,6 +48,10 @@ export const ShareSavingsModal: React.FC<ShareSavingsModalProps> = ({
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md">
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="share-savings-title"
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -53,6 +59,8 @@ export const ShareSavingsModal: React.FC<ShareSavingsModalProps> = ({
         >
           {/* Close button */}
           <button
+            type="button"
+            aria-label="Close share dialog"
             onClick={onClose}
             className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white transition-colors cursor-pointer rounded-full"
           >
@@ -63,7 +71,7 @@ export const ShareSavingsModal: React.FC<ShareSavingsModalProps> = ({
             <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-[#16E27A] text-2xs font-mono font-bold uppercase tracking-wider">
               <Sparkles className="w-3 h-3" /> Viral Share Card
             </div>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Share Your Tax Savings</h3>
+            <h3 id="share-savings-title" className="text-lg font-bold text-slate-900 dark:text-white">Share Your Tax Savings</h3>
             <p className="text-xs text-slate-500">Inspire your network to check their tax regime optimization.</p>
           </div>
 

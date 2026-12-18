@@ -17,7 +17,7 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { useTaxStore, UploadedFile } from '../store/useTaxStore';
+import { useTaxStore, UploadedFile, type TaxStoreState } from '../store/useTaxStore';
 import { apiFetch } from '../services/apiClient';
 import { calculateTax, formatINR } from '../utils/taxCalculator';
 import { 
@@ -104,6 +104,16 @@ async function extractErrorMessage(res: Response, fallback: string): Promise<str
   }
 }
 
+export type UploadViewState = 'empty' | 'uploading' | 'completed';
+
+export function uploadViewState(
+  state: TaxStoreState['ingestionState'] | (string & {})
+): UploadViewState {
+  if (state === 'COMPLETED') return 'completed';
+  if (state === 'IDLE' || state === 'ERROR') return 'empty';
+  return 'uploading';
+}
+
 export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtractedFields }: DocumentVaultProps) {
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
@@ -156,9 +166,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   const uploadPercentage = backgroundProgress;
   const statusMessage = backgroundStatusMessage || 'Waiting for document...';
   
-  const uploadState = ingestionState === 'COMPLETED' 
-    ? 'completed' 
-    : (ingestionState === 'IDLE' ? 'empty' : 'uploading');
+  const uploadState = uploadViewState(ingestionState);
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -186,6 +194,13 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     }
   };
 
+  const failIngestion = (message: string) => {
+    setBackgroundProcessing(false);
+    setIngestionState('ERROR');
+    setBackgroundProgress(0);
+    setErrorMessage(message);
+  };
+
   // Safe cancellation
   const cancelProcessing = () => {
     processingGeneration++;
@@ -193,6 +208,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       clearInterval(activeProcessingInterval);
       activeProcessingInterval = null;
     }
+    setIsPasteProcessing(false);
     setBackgroundProcessing(false);
     setIngestionState('IDLE');
     setBackgroundProgress(0);
@@ -259,13 +275,23 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     });
 
     let pct = 15;
-    activeProcessingInterval = setInterval(async () => {
+    const intervalId = setInterval(async () => {
+      if (myGeneration !== processingGeneration) {
+        clearInterval(intervalId);
+        if (activeProcessingInterval === intervalId) {
+          activeProcessingInterval = null;
+        }
+        return;
+      }
+
       pct = Math.min(100, pct + Math.floor(Math.random() * 20) + 10);
       setBackgroundProgress(pct);
       
       if (pct === 100) {
-        if (activeProcessingInterval) clearInterval(activeProcessingInterval);
-        activeProcessingInterval = null;
+        clearInterval(intervalId);
+        if (activeProcessingInterval === intervalId) {
+          activeProcessingInterval = null;
+        }
         
         try {
           const result = await extractPromise;
@@ -281,10 +307,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
           validateAndStoreTaxData(result.data, fileName, fileSize, text, 1);
         } catch (err: any) {
           if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
-          setBackgroundProcessing(false);
-          setIngestionState('IDLE');
-          setBackgroundProgress(0);
-          setErrorMessage(err.message || 'AI extraction failed. Try manual copy/paste.');
+          failIngestion(err?.message || 'AI extraction failed. Try manual copy/paste.');
         }
       } else if (pct < 35) {
         setIngestionState('OCR');
@@ -300,10 +323,15 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         setBackgroundStatusMessage('Cross-checking against AY 2026-27 rules...');
       }
     }, 250);
+    activeProcessingInterval = intervalId;
   };
 
   const processFile = async (originalFile: File) => {
     const myGeneration = ++processingGeneration;
+    if (activeProcessingInterval) {
+      clearInterval(activeProcessingInterval);
+      activeProcessingInterval = null;
+    }
     setErrorMessage(null);
     const isDocument = originalFile.type === 'application/pdf' || 
       originalFile.type.startsWith('image/') || 
@@ -328,7 +356,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     // (413, before our handler runs), and base64 inflates the file by ~33%, so
     // the largest document that can actually reach /api/extract-pdf is ~3.3 MB.
     if (isDocument && file.size > MAX_UPLOAD_BYTES) {
-      setErrorMessage(`This file is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Maximum upload size is ${MAX_UPLOAD_MB} MB — try a smaller scan, or paste the text instead.`);
+      failIngestion(`This file is ${(file.size / (1024 * 1024)).toFixed(1)} MB. Maximum upload size is ${MAX_UPLOAD_MB} MB — try a smaller scan, or paste the text instead.`);
       return;
     }
 
@@ -349,6 +377,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
           reader.onerror = reject;
           reader.readAsDataURL(file);
         });
+        if (myGeneration !== processingGeneration) return;
 
         // Non-blocking background fetch of document text via JSON POST
         const responsePromise = apiFetch('/api/extract-pdf', {
@@ -364,7 +393,14 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
 
         // Progressive loading ticks
         let pct = 15;
-        activeProcessingInterval = setInterval(() => {
+        const intervalId = setInterval(() => {
+          if (myGeneration !== processingGeneration) {
+            clearInterval(intervalId);
+            if (activeProcessingInterval === intervalId) {
+              activeProcessingInterval = null;
+            }
+            return;
+          }
           pct = Math.min(95, pct + Math.floor(Math.random() * 8) + 2);
           setBackgroundProgress(pct);
           if (pct < 35) {
@@ -384,6 +420,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
             setBackgroundStatusMessage('Cross-checking against AY 2026-27 rules...');
           }
         }, 300);
+        activeProcessingInterval = intervalId;
 
         const response = await responsePromise;
         if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
@@ -393,6 +430,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         }
 
         const result = await response.json();
+        if (myGeneration !== processingGeneration) return;
         if (!result.text) {
           throw new Error('PDF parsed empty.');
         }
@@ -407,6 +445,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: result.text }),
         });
+        if (myGeneration !== processingGeneration) return;
 
         if (!extractResponse.ok) {
           const errMsg = await extractErrorMessage(extractResponse, 'Failed to extract structured parameters');
@@ -414,18 +453,17 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         }
 
         const extractResult = await extractResponse.json();
+        if (myGeneration !== processingGeneration) return;
         if (extractResult.success && extractResult.data) {
           data = extractResult.data;
         } else {
           throw new Error(extractResult.error || 'Structured data missing in API response.');
         }
 
-        if (activeProcessingInterval) {
-          clearInterval(activeProcessingInterval);
+        clearInterval(intervalId);
+        if (activeProcessingInterval === intervalId) {
           activeProcessingInterval = null;
         }
-
-        if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
 
         if (data) {
           setBackgroundProgress(100);
@@ -438,33 +476,35 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
           throw new Error('Tax Ingestion Failed: Structured details could not be parsed.');
         }
       } catch (err: any) {
+        if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
         if (activeProcessingInterval) {
           clearInterval(activeProcessingInterval);
           activeProcessingInterval = null;
         }
-        if (myGeneration !== processingGeneration) return; // cancelled or superseded while awaiting
         console.error('PDF ingestion error:', err);
-        setErrorMessage(err.message || "We couldn't verify this document. Please upload another copy or use manual raw text entry.");
-        setBackgroundProcessing(false);
-        setIngestionState('IDLE');
-        setBackgroundProgress(0);
+        failIngestion(err?.message || "We couldn't verify this document. Please upload another copy or use manual raw text entry.");
       }
     } else {
       // Direct text files or csv fallback
       try {
         const reader = new FileReader();
         reader.onload = async (event) => {
+          if (myGeneration !== processingGeneration) return;
           const text = event.target?.result as string;
-          if (text) {
-            executeExtractionFlow(file.name, sizeStr, text);
+          if (!text || !text.trim()) {
+            failIngestion('This file appears to be empty. Please upload a valid Form 16 or paste the text directly.');
+            return;
           }
+          executeExtractionFlow(file.name, sizeStr, text);
+        };
+        reader.onerror = () => {
+          if (myGeneration !== processingGeneration) return;
+          failIngestion('Failed to read files. Try copying raw text.');
         };
         reader.readAsText(file);
       } catch (err: any) {
-        setErrorMessage('Failed to read files. Try copying raw text.');
-        setBackgroundProcessing(false);
-        setIngestionState('IDLE');
-        setBackgroundProgress(0);
+        if (myGeneration !== processingGeneration) return;
+        failIngestion('Failed to read files. Try copying raw text.');
       }
     }
   };
@@ -473,6 +513,14 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     e.preventDefault();
     if (!manualRawText.trim()) return;
 
+    const submittedText = manualRawText;
+    const myGeneration = ++processingGeneration;
+    if (activeProcessingInterval) {
+      clearInterval(activeProcessingInterval);
+      activeProcessingInterval = null;
+    }
+
+    setErrorMessage(null);
     setIsPasteProcessing(true);
     setBackgroundProcessing(true);
     setIngestionState('UPLOADING');
@@ -483,8 +531,9 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       const response = await apiFetch('/api/extract', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: manualRawText }),
+        body: JSON.stringify({ text: submittedText }),
       });
+      if (myGeneration !== processingGeneration) return;
 
       if (!response.ok) {
         const errMsg = await extractErrorMessage(response, 'Failed to extract structured parameters');
@@ -492,6 +541,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       }
 
       const result = await response.json();
+      if (myGeneration !== processingGeneration) return;
       if (!result.success || !result.data) {
         throw new Error(result.error || 'Structured data missing in API response.');
       }
@@ -504,19 +554,19 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       validateAndStoreTaxData(
         result.data, 
         'Manual_Extraction_Import.txt', 
-        `${(manualRawText.length / 1024).toFixed(1)} KB`, 
-        manualRawText, 
+        `${(submittedText.length / 1024).toFixed(1)} KB`, 
+        submittedText, 
         1
       );
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Direct text extraction failed. Please review values.');
-      setBackgroundProcessing(false);
-      setIngestionState('IDLE');
-      setBackgroundProgress(0);
-    } finally {
-      setIsPasteProcessing(false);
       setShowPasteArea(false);
       setManualRawText('');
+    } catch (err: any) {
+      if (myGeneration !== processingGeneration) return;
+      failIngestion(err?.message || 'Direct text extraction failed. Please review values.');
+    } finally {
+      if (myGeneration === processingGeneration) {
+        setIsPasteProcessing(false);
+      }
     }
   };
 
@@ -566,9 +616,9 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   );
 
   // ----------------------------------------------------
-  // MUTUALLY EXCLUSIVE STATE 1: EMPTY / IDLE
+  // MUTUALLY EXCLUSIVE STATE 1: EMPTY / IDLE / ERROR
   // ----------------------------------------------------
-  if (ingestionState === 'IDLE') {
+  if (uploadState === 'empty') {
     return (
       <div className="space-y-8 font-sans">
         {renderHeader()}
@@ -755,7 +805,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   // ----------------------------------------------------
   // MUTUALLY EXCLUSIVE STATE 2 & 3: UPLOADING / PROCESSING
   // ----------------------------------------------------
-  if (['UPLOADING', 'OCR', 'EXTRACTING', 'VERIFYING', 'GENERATING_RETURN'].includes(ingestionState)) {
+  if (uploadState === 'uploading') {
     return (
       <div className="space-y-8 font-sans animate-fade-in">
         {renderHeader()}
