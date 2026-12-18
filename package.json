@@ -15,7 +15,8 @@
     "check:classes": "node scripts/check-tailwind-classes.mjs",
     "test": "vitest run",
     "verify": "tsc --noEmit && npm run build && npm run check:classes",
-    "db:migrate": "tsx db/migrate.ts"
+    "db:migrate": "tsx db/migrate.ts",
+    "eval:form16": "tsx scripts/eval-form16.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

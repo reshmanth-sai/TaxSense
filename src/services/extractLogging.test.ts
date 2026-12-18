@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseExtractionReply } from '../../api/extract';
+import { parseExtractionReply } from '../../services/ai/form16Extraction';
 
 function spyConsole() {
   const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});

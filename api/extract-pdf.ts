@@ -1,10 +1,10 @@
 import {
   abortOnClose,
   DEFAULT_GEMINI_MODEL,
-  generateContentWithRetryAndFallback,
   logStructured,
   mapError,
 } from '../services/ai/googleClient.js';
+import { extractForm16Text } from '../services/ai/form16Extraction.js';
 import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 
 // Mirrors the 3 MB client-side cap (see DocumentVault.tsx) with base64's 4/3
@@ -101,17 +101,9 @@ export default async function handler(req: any, res: any) {
       model: DEFAULT_GEMINI_MODEL,
     });
 
-    const response = await generateContentWithRetryAndFallback({
-      model: DEFAULT_GEMINI_MODEL,
-      contents: [
-        {
-          inlineData: {
-            data: base64Data,
-            mimeType
-          }
-        },
-        'Please extract all text content from this Form 16 document. Return ONLY the plain text characters from the document, preserving labels and values. Do not summarize or format as JSON.'
-      ],
+    const text = await extractForm16Text({
+      base64Data,
+      mimeType,
       requestId,
       correlationId,
       signal: controller.signal,
@@ -126,7 +118,7 @@ export default async function handler(req: any, res: any) {
       latencyMs,
     });
 
-    return sendJson(res, 200, { text: response.text || '' });
+    return sendJson(res, 200, { text });
   } catch (error: any) {
     const latencyMs = Date.now() - startTime;
     const appErr = mapError(error);

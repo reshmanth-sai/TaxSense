@@ -78,3 +78,10 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 ## 7. CI
 
 `.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: type check, unit tests, build, Tailwind class check, and `npm audit --omit=dev --audit-level=high`; a second job runs the stubbed end-to-end tests and keeps traces of any failure for 7 days. Integration tests are not in CI: they need the Neon test branch and Upstash credentials as repository secrets.
+
+## 8. Form 16 accuracy test
+
+- `npm run eval:form16` checks the test cases and prints how many Gemini calls a live run would make. It makes no network call.
+- `npm run eval:form16 -- --live` runs every case through the same extraction code as `/api/extract-pdf` and `/api/extract`, then prints each wrong field and a per-field accuracy table. It uses `GEMINI_API_KEY` from the environment or `.env`, and costs 2 Gemini calls per PDF or image and 1 per `.txt` case.
+- Cases: 3 synthetic Form 16s built in memory, plus real ones in `evals/form16/private/` (gitignored; never commit them). Add `evals/form16/private/cases.json`: `[{ "id": "...", "file": "name.pdf", "expected": { "grossSalary": 1250000, "deduction80C": 150000, "hraExemption": null } }]`. `null` means "not in the document"; a field left out is not scored. Names and PANs are never printed.
+- Run it before and after any change to the extraction prompt, the Gemini model, or the Form 16 reader.

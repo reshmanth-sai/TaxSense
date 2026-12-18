@@ -226,3 +226,16 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Findings, not fixed (outside this wave): with the sidebar collapsed, sign-out is only a clickable `<div>` (no keyboard access), and a click anywhere on the profile card signs out. Some landing cards animate without end (WCAG 2.2.2 asks for a way to pause motion that lasts over 5 s), though the app does respect the reduced-motion setting.
 - Not done: the staging part of wave 12 (preview deployment, live run, real Google sign-in, Redis outage drill, load smoke test). It needs approval to push and to set preview variables.
 
+
+## Wave 13: AI test set (2026-12-18)
+
+| ID | Item | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| W13A | Shared Form 16 extraction module, scorer, synthetic cases, eval script | Gemini xhigh | `/Users/sai/TaxSense-wt/W13A-eval` (baseline `4fc7033`) | `services/ai/form16Extraction.ts`, `evals/form16/score.ts`, `evals/form16/synthetic.ts`, `scripts/eval-form16.ts`, `src/services/form16Eval.test.ts` (all new); `api/extract.ts`, `api/extract-pdf.ts`, `src/services/extractLogging.test.ts` (import only), `package.json` (one script), `.gitignore` (one line) | integrated (uncommitted) | 172,763 / 217 s |
+
+- Gemini delivered inside its allow-list. Claude checked that the extraction prompt is byte-identical after the move and that the caps and sanitising were moved verbatim. The routes' replies, validation and logs are unchanged.
+- Gemini flagged one wrong fact in the card: `authSessionSecurity.test.ts` does not mock `googleClient`. It wrote the mock in standard Vitest style instead.
+- The script loads the local `.env` (through `googleClient`, as the server does), so `--live` uses the Gemini key in `.env`. The key is only checked for emptiness, never printed.
+- Script checks: the dry run makes no network call and plans 6 calls for the 3 synthetic cases; `--live` without a key exits 1; private cases with a fake PDF, an unknown field or a missing file are each rejected by name.
+- Mutation checks (±2 tolerance; 0 accepted for "not in document"; 80C cap removed): each makes a test fail.
+- Not tested: a live run (it calls Gemini and needs approval). Private-field masking sits in the script's live loop and has no unit test.
