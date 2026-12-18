@@ -69,6 +69,12 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 | AI cost rising fast | Abuse or a loop | Lower `AI_GLOBAL_DAILY_REQUESTS` and redeploy. Per-user and per-IP limits are already on. |
 | Everyone signed out at once | `SESSION_SECRET` changed | Expected after a rotation. |
 
-## 6. CI
+## 6. End-to-end tests
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: type check, unit tests, build, Tailwind class check, and `npm audit --omit=dev --audit-level=high`. Integration tests are not in CI: they need the Neon test branch and Upstash credentials as repository secrets.
+- `npx playwright test`: builds the app, serves it as `taxsense.test` (so the localhost-only demo history stays off), stubs every `/api` call in the browser and runs the journeys in `e2e/`. Needs no secrets.
+- Against a deployment: `E2E_BASE_URL=<preview URL> E2E_LIVE=1 npx playwright test`. No stubs; the guest journey then calls the real Gemini extraction (costs one AI call), and the signed-in sign-out journey is skipped (it needs a real Google account).
+- The tests ask the browser for reduced motion: some landing cards animate forever and never hold still for a click.
+
+## 7. CI
+
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: type check, unit tests, build, Tailwind class check, and `npm audit --omit=dev --audit-level=high`; a second job runs the stubbed end-to-end tests and keeps traces of any failure for 7 days. Integration tests are not in CI: they need the Neon test branch and Upstash credentials as repository secrets.

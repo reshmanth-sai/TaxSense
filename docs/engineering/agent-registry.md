@@ -208,3 +208,21 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - The unit tests pass with an empty environment and no `.env`, as on CI. The built server was started without credentials from a folder with no `.env`: health answered 503 with `X-Request-Id` and no details; a valid client id was echoed, an invalid one replaced.
 - Not tested: CI on GitHub (the branch is not pushed); live database and Redis health against real services; the runbook's rollback steps.
 
+## Wave 12, part 1: local end-to-end tests (2026-12-18)
+
+| ID | Item | Agent | Workdir | Allow-list (write) | Status | Tokens / time |
+|---|---|---|---|---|---|---|
+| W12 | E2E journeys | Gemini xhigh | `/Users/sai/TaxSense-wt/W12-e2e` (baseline: hardening `8be6850` plus the Playwright config) | `e2e/fixtures.ts`, `e2e/guest-filing.spec.ts`, `e2e/signout-failure.spec.ts`, `e2e/capital-gains.spec.ts` (all new) | integrated (uncommitted) | 139,552 / 215 s |
+| harness | Playwright config, preview host, smoke spec, CI job | Claude | hardening | `playwright.config.ts`, `e2e/vite.e2e.config.ts`, `e2e/smoke.spec.ts`, `.github/workflows/ci.yml`, `.gitignore`, `package.json` | written (uncommitted) | n/a |
+
+- `@playwright/test` pinned to 1.65.2, the version whose Chromium was already cached (no browser download). Dev dependency only; `npm audit --omit=dev` stays 0.
+- Claude explored the real UI first (stubbed API, production build) and gave Gemini exact selectors and reply shapes. Gemini flagged one wrong fact in the card instead of guessing: the PDF statement does not show the employer name.
+- Claude fixes after running the specs:
+  - `openSidebarItem` moves the pointer off the sidebar after a click, because hovering expands the sidebar over the page.
+  - The signed-in test opens `/dashboard`, because `/` is always the landing page.
+  - A confirmed sign-out lands on `/start?redirect=…`, not the landing page; the test now checks for that.
+  - The salary check matches only a visible copy of the figure.
+- Mutation checks (no CSRF header; no sign-out failure dialog; gross salary dropped in the extraction mapping; STCG always shown as zero): each makes a journey fail. The suite passed 3 runs in a row.
+- Findings, not fixed (outside this wave): with the sidebar collapsed, sign-out is only a clickable `<div>` (no keyboard access), and a click anywhere on the profile card signs out. Some landing cards animate without end (WCAG 2.2.2 asks for a way to pause motion that lasts over 5 s), though the app does respect the reduced-motion setting.
+- Not done: the staging part of wave 12 (preview deployment, live run, real Google sign-in, Redis outage drill, load smoke test). It needs approval to push and to set preview variables.
+

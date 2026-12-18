@@ -20,3 +20,7 @@ CLAUDE.md
 # Test screenshots
 mobile_*.png
 
+
+# Playwright output
+test-results/
+playwright-report/

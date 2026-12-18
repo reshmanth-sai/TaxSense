@@ -71,6 +71,6 @@ As of 2026-12-14, end of Phase 1.
 ## Testing
 | Item | Status |
 |---|---|
-| Hermetic unit tests | done (150/150) |
-| Integration harness with production guards | done (51/51) |
-| End-to-end journeys | open |
+| Hermetic unit tests | done (350/350, wave 11) |
+| Integration harness with production guards | done (82/82, wave 11) |
+| End-to-end journeys | local (wave 12): 4 Playwright journeys on the production build with a stubbed API (guest Form 16 → confirm → regime → PDF statement; sign-out failure and retry; Capital Gains CSV; smoke). Not yet run live on a preview deployment |
