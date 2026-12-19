@@ -85,53 +85,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Reset hover state when behavior changes
   useEffect(() => {
     setIsHoverActive(false);
-    if (enterTimer.current) clearTimeout(enterTimer.current);
-    if (leaveTimer.current) clearTimeout(leaveTimer.current);
   }, [sidebarBehavior]);
 
-  // Clean timers on unmount
+  // React's leave event is lost when the node under the pointer is redrawn as it leaves, so we track where the pointer is instead.
   useEffect(() => {
-    return () => {
-      if (enterTimer.current) clearTimeout(enterTimer.current);
-      if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    if (sidebarBehavior !== 'auto_hover') return;
+
+    const clearTimer = (timerRef: typeof enterTimer) => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
     };
-  }, []);
 
-  const handleMouseEnter = () => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
-    if (sidebarBehavior !== 'auto_hover') return;
+    const scheduleLeave = () => {
+      clearTimer(enterTimer);
+      if (!leaveTimer.current) {
+        leaveTimer.current = setTimeout(() => {
+          setIsHoverActive(false);
+          leaveTimer.current = null;
+        }, 400);
+      }
+    };
 
-    if (leaveTimer.current) {
-      clearTimeout(leaveTimer.current);
-      leaveTimer.current = null;
-    }
+    const handlePointerOver = (event: PointerEvent) => {
+      if (window.innerWidth < 1024) return;
+      const isInside = mobileDrawerRef.current?.contains(event.target as Node);
+      if (isInside) {
+        clearTimer(leaveTimer);
+        if (!enterTimer.current) {
+          enterTimer.current = setTimeout(() => {
+            setIsHoverActive(true);
+            enterTimer.current = null;
+          }, 200);
+        }
+      } else {
+        scheduleLeave();
+      }
+    };
 
-    if (!isHoverActive && !enterTimer.current) {
-      enterTimer.current = setTimeout(() => {
-        setIsHoverActive(true);
-        enterTimer.current = null;
-      }, 200); // 150-250 ms delay
-    }
-  };
+    const handlePointerOut = (event: PointerEvent) => {
+      if (window.innerWidth < 1024) return;
+      if (event.relatedTarget === null) {
+        scheduleLeave();
+      }
+    };
 
-  const handleMouseLeave = () => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
-    if (sidebarBehavior !== 'auto_hover') return;
+    document.addEventListener('pointerover', handlePointerOver);
+    document.addEventListener('pointerout', handlePointerOut);
 
-    if (enterTimer.current) {
-      clearTimeout(enterTimer.current);
-      enterTimer.current = null;
-    }
-
-    // Not gated on isHoverActive: if the enter timer fired but React has not re-rendered yet,
-    // this handler still sees false and the sidebar would stay open over the page.
-    if (!leaveTimer.current) {
-      leaveTimer.current = setTimeout(() => {
-        setIsHoverActive(false);
-        leaveTimer.current = null;
-      }, 400); // 300-500 ms delay
-    }
-  };
+    return () => {
+      document.removeEventListener('pointerover', handlePointerOver);
+      document.removeEventListener('pointerout', handlePointerOut);
+      clearTimer(enterTimer);
+      clearTimer(leaveTimer);
+    };
+  }, [sidebarBehavior]);
 
   // Responsive layout tracking (runs on window resize only)
   useEffect(() => {
@@ -254,8 +263,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           x: 0
         }}
         transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
         className={`glass-sidebar-blur flex flex-col justify-between shrink-0 font-sans z-50 overflow-hidden ${
           isMobile
             ? 'fixed top-0 bottom-0 left-0 h-screen w-[280px] rounded-r-3xl shadow-2xl border-r border-slate-200/80 dark:border-white/[0.08] bg-white/95 dark:bg-[#0c121e]/95 backdrop-blur-2xl'
