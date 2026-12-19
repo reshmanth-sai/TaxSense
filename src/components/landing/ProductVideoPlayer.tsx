@@ -569,7 +569,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                     <p className="text-xs text-slate-600 dark:text-slate-400 mb-6 max-w-sm font-medium leading-relaxed">
                       {currentTimeMs >= 2200 
                         ? 'Form 16 successfully verified. No inconsistencies detected.'
-                        : 'Supports PDF, JPG and PNG • Read by Google Gemini, then discarded.'}
+                        : 'Supports PDF, JPG and PNG • PDFs are read on your device; photos and scans go to Gemini only if you agree.'}
                     </p>
 
                     <div

@@ -284,3 +284,7 @@ Liveness gate re-run first: READY passed; the file probe failed twice with relat
 - Claude did the investigation and test directly: they depended on live debugging in this session.
 - Checks: tsc OK; 372 unit tests; build; class check. Full e2e suite 80 times after the fix: Capital Gains 0 failures; 78 runs fully green; 2 runs failed in `form16-local.spec.ts` "unrecognised PDF falls back to consent" (timed out waiting for `#vault-file-input`, so the Vault page had not opened). It passes 24/24 alone and 50 later full runs were green; its traces were overwritten before they could be read, so its cause is not known. Open.
 - The Gemini agent was checked again on 2026-12-19: READY in 17 s.
+
+## ProductVideoPlayer wording (2026-12-19)
+- Approved by the user: the landing demo line "Read by Google Gemini, then discarded" now reads "PDFs are read on your device; photos and scans go to Gemini only if you agree", matching the approved wave 14 wording. `ProductVideoPlayer.tsx`: no other "Read by Google Gemini" text left in `src/`.
+- W15C, Gemini xhigh: did not start. agy returned 429 RESOURCE_EXHAUSTED ("Individual quota reached", resets in about 4 h 49 min); no edits made. Claude made the one-string edit directly: a Claude subagent for one string was not worth it. tsc and build pass.
