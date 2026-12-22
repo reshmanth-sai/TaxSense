@@ -32,3 +32,29 @@ test('age, rent and home-loan interest reach the regime comparison', async ({ pa
 
   expect(getUnstubbedPaths(page)).toEqual([]);
 });
+
+test('rented-property interest without rent asks the user to check it', async ({ page }) => {
+  await stubApi(page);
+  await launchGuestSandbox(page);
+  await openSidebarItem(page, 'Tax Return');
+  await page.getByRole('button', { name: 'Deductions', exact: true }).click();
+  const notice = page.getByRole('note').filter({ hasText: 'Check your home-loan interest' });
+  await expect(notice).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Need changes? Edit Deductions' }).click();
+  await page.getByRole('button', { name: 'Home Loan & Rent (Section 24b)' }).click();
+  const rented = page.getByLabel(/^Loan interest, property you rent out/);
+  const rent = page.getByLabel(/^Rent received in the year/);
+  await rented.fill('150000');
+  await expect(notice).toContainText('₹1,50,000');
+  if (process.env.SHOTS) await notice.screenshot({ path: `${process.env.SHOTS}/notice.png` });
+
+  await rent.fill('300000');
+  await expect(notice).toHaveCount(0);
+  await rent.fill('');
+  await expect(notice).toBeVisible();
+
+  await page.getByLabel(/^Loan interest, home you live in/).fill('150000');
+  await rented.fill('');
+  await expect(notice).toHaveCount(0);
+});

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../store/useTaxStore';
-import { AboutYouPanel, HousePropertyPanel } from './TaxDetails';
+import { AboutYouPanel, HomeLoanCheckNotice, HousePropertyPanel } from './TaxDetails';
 import { buildTaxData, calculateTax, formatINR } from '../utils/taxCalculator';
 
 // ---------------------------------------------------------
@@ -344,6 +344,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
 
   return (
     <div className="w-full text-slate-800 dark:text-slate-100 font-sans max-w-[1200px] mx-auto py-4">
+      <HomeLoanCheckNotice />
       <AnimatePresence mode="wait">
         {/* PAGE 3A: Deduction Summary & Regime Comparison */}
         {subStage === '3A' && (
