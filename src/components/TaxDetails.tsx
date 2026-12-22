@@ -119,7 +119,6 @@ export const AboutYouPanel: React.FC<PanelProps> = (props) => {
 
 export const HousePropertyPanel: React.FC<PanelProps> = (props) => {
   const rentReceived = useTaxStore((s) => s.incomeProfile.rentReceived);
-  const pastPropertyLoss = useTaxStore((s) => s.incomeProfile.broughtForwardPropertyLoss);
   const deductions = useTaxStore((s) => s.confirmedDeductions);
   const setIncomeProfile = useTaxStore((s) => s.setIncomeProfile);
   const updateDeduction = useTaxStore((s) => s.updateDeduction);
@@ -143,12 +142,6 @@ export const HousePropertyPanel: React.FC<PanelProps> = (props) => {
         hint="Reduces rent in both regimes. Beyond the rent, the old regime allows up to ₹2,00,000 against other income; the new regime allows none."
         value={deductions.section24bLetOut}
         onChange={(v) => updateDeduction('section24bLetOut', v)}
-      />
-      <AmountField
-        label="House-property loss from earlier years"
-        hint="Only losses from the last 8 years. Old regime only, and it can only reduce rent."
-        value={pastPropertyLoss}
-        onChange={(v) => setIncomeProfile({ broughtForwardPropertyLoss: v })}
       />
     </Panel>
   );
