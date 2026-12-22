@@ -406,6 +406,19 @@ export const emptyTaxProfiles: TaxProfile[] = [
 
 const defaultTaxProfiles: TaxProfile[] = isDev ? demoTaxProfiles : emptyTaxProfiles;
 
+// The active person's figures live at the top level; copy them back before leaving that profile.
+const withActiveProfileSaved = (state: TaxStoreState): TaxProfile[] =>
+  state.taxProfiles.map((p) =>
+    p.id === state.activeProfileId
+      ? {
+          ...p,
+          incomeProfile: state.incomeProfile,
+          confirmedDeductions: state.confirmedDeductions,
+          uploadedFiles: state.uploadedFiles,
+        }
+      : p
+  );
+
 export const useTaxStore = create<TaxStoreState>()(
   persist(
     (set, get) => ({
@@ -414,24 +427,12 @@ export const useTaxStore = create<TaxStoreState>()(
 
       switchProfile: (profileId) =>
         set((state) => {
-          const target = state.taxProfiles.find((p) => p.id === profileId);
+          const taxProfiles = withActiveProfileSaved(state);
+          const target = taxProfiles.find((p) => p.id === profileId);
           if (!target) return state;
 
-          // Sync current active profile state back into taxProfiles array
-          const updatedProfiles = state.taxProfiles.map((p) => {
-            if (p.id === state.activeProfileId) {
-              return {
-                ...p,
-                incomeProfile: state.incomeProfile,
-                confirmedDeductions: state.confirmedDeductions,
-                uploadedFiles: state.uploadedFiles,
-              };
-            }
-            return p;
-          });
-
           return {
-            taxProfiles: updatedProfiles,
+            taxProfiles,
             activeProfileId: profileId,
             incomeProfile: target.incomeProfile,
             confirmedDeductions: target.confirmedDeductions,
@@ -441,7 +442,7 @@ export const useTaxStore = create<TaxStoreState>()(
 
       addTaxProfile: (newProfile) =>
         set((state) => ({
-          taxProfiles: [...state.taxProfiles, newProfile],
+          taxProfiles: [...withActiveProfileSaved(state), newProfile],
           activeProfileId: newProfile.id,
           incomeProfile: newProfile.incomeProfile,
           confirmedDeductions: newProfile.confirmedDeductions,
