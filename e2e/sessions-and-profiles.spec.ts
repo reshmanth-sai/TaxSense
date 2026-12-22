@@ -186,3 +186,68 @@ test('a Form 16 still being read when the user switches person is dropped, not g
   expect(saves.at(-1).incomeProfile.grossSalary).toBe(900_000);
   expect(JSON.stringify(saves.at(-1))).not.toContain('7777777');
 });
+
+test('a new family member starts empty', async ({ page }) => {
+  const saves = await signedInFamily(page, {});
+  await page.goto('/dashboard');
+  const add = async (name: string, salary?: string) => {
+    await page.keyboard.press('Escape');
+    const switcher = page.getByRole('button', { name: /(Self|Spouse)$/ }).first();
+    await expect(async () => {
+      await page.mouse.move(1000, 450);
+      await page.getByRole('button', { name: 'Dashboard', exact: true }).first().hover();
+      await expect(switcher).toBeVisible({ timeout: 1_500 });
+    }).toPass({ timeout: 15_000 });
+    await switcher.click();
+    await page.getByRole('button', { name: /Add Family Profile/ }).click();
+    const form = page.getByRole('dialog', { name: 'Add Family Member Profile' });
+    await expect(form.getByLabel(/Gross Salary/)).toHaveValue('');
+    await form.getByPlaceholder('e.g. Priya Sharma').fill(name);
+    if (salary) await form.getByLabel(/Gross Salary/).fill(salary);
+    await form.getByRole('button', { name: 'Create Profile' }).click();
+    await page.mouse.move(1000, 450);
+    await page.clock.runFor('00:05');
+    await expect.poll(() => saves.at(-1)?.taxProfiles.at(-1).name).toBe(name);
+  };
+  await add('Meera Test', '640001');
+  expect(saves.at(-1).incomeProfile).toMatchObject({ grossSalary: 640_001, basicSalary: 0, employerName: '', pan: '' });
+  await add('Kiran Test');
+  expect(saves.at(-1).incomeProfile).toMatchObject({ grossSalary: 0, basicSalary: 0, employerName: '', employeeName: 'Kiran Test', pan: '' });
+  expect(saves.at(-1).taxProfiles.at(-1).pan).toBe('');
+});
+
+test('Delete my account asks first, reports a failure honestly, then deletes and signs out', async ({ page }) => {
+  let deletes = 0;
+  let logouts = 0;
+  await signedInFamily(page, {
+    '/api/account': (route) => {
+      expect(route.request().method()).toBe('DELETE');
+      deletes++;
+      return deletes === 1
+        ? route.fulfill({ ...json({ error: 'We could not confirm that your account was deleted. Please try again.' }), status: 503 })
+        : route.fulfill(json({ deleted: true }));
+    },
+    '/api/auth/logout': (route) => {
+      logouts++;
+      return route.fulfill(json({ success: true }));
+    },
+  });
+  await page.goto('/dashboard');
+  await page.getByRole('button', { name: /settings/i }).first().click();
+  const askToDelete = page.getByRole('button', { name: 'Delete my account', exact: true });
+  await askToDelete.click();
+  await expect(page.getByText(/every family member/)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+  expect(deletes).toBe(0);
+
+  await askToDelete.click();
+  const confirm = page.getByRole('button', { name: 'Delete account', exact: true });
+  await confirm.click();
+  await expect(page.getByText(/could not confirm/)).toBeVisible();
+  expect(logouts).toBe(0);
+
+  await confirm.click();
+  await expect.poll(() => logouts).toBe(1);
+  await expect(page.getByText('Your account was deleted from our servers.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Document Vault', exact: true })).toHaveCount(0);
+});

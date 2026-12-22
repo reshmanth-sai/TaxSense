@@ -1223,7 +1223,7 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
 
     const sanitized = sanitizeWorkspacePayload(validRichWorkspace);
     expect(JSON.stringify(sanitized)).not.toContain('OCR_MUST_BE_REMOVED');
-    expect((sanitized.incomeProfile as any).pan).toBe('ABCDE1234F');
+    expect((sanitized.incomeProfile as any).pan).toBe('AB*****34F');
     expect((sanitized.filingHistory as any)[0].taxData.deduction80TTA).toBe(10000);
     expect((sanitized.uploadedFiles as any)[0].pages).toBe(4);
 
@@ -1296,14 +1296,16 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
     await expect(repo.getUserWorkspace('usr-not-a-uuid', '2026-27')).rejects.toThrow('Invalid user id');
     expect(ctxDb.transactions).toHaveLength(4);
 
-    // Static: outside withUserContext the repository only calls the two SECURITY DEFINER functions.
+    // Static: outside withUserContext the repository only calls the SECURITY DEFINER functions.
     const source = readFileSync(new URL('../../services/db/authRepository.ts', import.meta.url), 'utf8');
     const plainQueries = [...source.matchAll(/this\.db\.query(?:<[\s\S]*?>)?\(\s*'([^']*)'/g)].map((m) => m[1]);
     expect(plainQueries).toEqual([
       'SELECT * FROM public.taxsense_login($1, $2, $3, $4, $5, $6)',
       'SELECT * FROM public.taxsense_find_and_touch_session($1)',
+      'SELECT public.taxsense_delete_account($1, $2) AS deleted',
+      'SELECT * FROM public.taxsense_cleanup()',
     ]);
-    expect(source.match(/this\.db\.(\w+)/g)?.sort()).toEqual(['this.db.query', 'this.db.query', 'this.db.transaction']);
+    expect(source.match(/this\.db\.(\w+)/g)?.sort()).toEqual([...Array(4).fill('this.db.query'), 'this.db.transaction']);
 
     // Transactional migration executor test
     let txCalls = 0;

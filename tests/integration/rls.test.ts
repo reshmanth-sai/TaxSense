@@ -123,7 +123,7 @@ describe('T0 roles, ownership and function configuration', () => {
       FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'taxsense_%'
       ORDER BY proname`) as Array<{ proname: string; owner: string; prosecdef: boolean; proconfig: string[]; acl: string[] }>;
     expect(rows.map((r) => r.proname)).toEqual([
-      'taxsense_current_user_id', 'taxsense_find_and_touch_session', 'taxsense_login',
+      'taxsense_cleanup', 'taxsense_current_user_id', 'taxsense_delete_account', 'taxsense_find_and_touch_session', 'taxsense_login',
     ]);
     for (const r of rows) {
       expect(r.owner).toBe('taxsense_owner');
@@ -133,7 +133,7 @@ describe('T0 roles, ownership and function configuration', () => {
     }
     expect(rows.find((r) => r.proname === 'taxsense_current_user_id')!.prosecdef).toBe(false);
     expect(rows.filter((r) => r.prosecdef).map((r) => r.proname)).toEqual([
-      'taxsense_find_and_touch_session', 'taxsense_login',
+      'taxsense_cleanup', 'taxsense_delete_account', 'taxsense_find_and_touch_session', 'taxsense_login',
     ]);
   });
 });

@@ -165,6 +165,18 @@ export class SessionService {
     );
   }
 
+  /** Removes the account, its sign-ins on every device and all saved tax data. Resolves only when the server confirmed it. */
+  static async deleteAccount(): Promise<void> {
+    const res = await apiFetch('/api/account', { method: 'DELETE', signal: AbortSignal.timeout(30_000) }).catch(() => {
+      throw new Error('We could not confirm that your account was deleted. Check your connection and try again.');
+    });
+    if (res.status === 401) throw new Error('You are no longer signed in. Sign in again if you still want to delete your account.');
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.error || `Failed to delete your account (${res.status})`);
+    }
+  }
+
   static async deleteCloudWorkspace(assessmentYear = '2026-27'): Promise<void> {
     const res = await apiFetch(`/api/workspace?ay=${encodeURIComponent(assessmentYear)}`, {
       method: 'DELETE',

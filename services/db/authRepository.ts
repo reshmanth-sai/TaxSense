@@ -1,3 +1,4 @@
+import { maskPan } from '../maskPan.js';
 import { getDbExecutor, SqlExecutor, SqlStatement } from './neonClient.js';
 
 export interface DbUserRecord {
@@ -492,6 +493,22 @@ function validateFilingHistoryItem(input: unknown, path: string): Record<string,
   return out;
 }
 
+function copyFilingChoices(input: Record<string, unknown>, out: Record<string, unknown>, prefix: string): void {
+  if (input.formType !== undefined) {
+    if (input.formType !== 'ITR-1' && input.formType !== 'ITR-2') {
+      throw new WorkspaceValidationError(`Workspace payload field "${prefix}formType" must be ITR-1 or ITR-2.`);
+    }
+    out.formType = input.formType;
+  }
+  for (const key of ['multiHouse', 'foreignAssets']) {
+    if (input[key] === undefined) continue;
+    if (typeof input[key] !== 'boolean') {
+      throw new WorkspaceValidationError(`Workspace payload field "${prefix}${key}" must be a boolean.`);
+    }
+    out[key] = input[key];
+  }
+}
+
 function validateTaxProfile(input: unknown, path: string): Record<string, unknown> {
   if (!isPlainObject(input)) {
     throw new WorkspaceValidationError(`Workspace payload field "${path}" must be an object.`);
@@ -505,6 +522,9 @@ function validateTaxProfile(input: unknown, path: string): Record<string, unknow
     'confirmedDeductions',
     'uploadedFiles',
     'chatHistory',
+    'formType',
+    'multiHouse',
+    'foreignAssets',
   ]);
   for (const key of Object.keys(input)) {
     if (!allowedKeys.has(key)) {
@@ -539,6 +559,7 @@ function validateTaxProfile(input: unknown, path: string): Record<string, unknow
     }
     out.chatHistory = input.chatHistory.map((msg, idx) => validateChatMessage(msg, `${path}.chatHistory[${idx}]`));
   }
+  copyFilingChoices(input, out, `${path}.`);
   return out;
 }
 
@@ -587,24 +608,7 @@ export function sanitizeWorkspacePayload(input: unknown): Record<string, unknown
       'confirmedDeductions'
     );
   }
-  if (stripped.formType !== undefined) {
-    if (stripped.formType !== 'ITR-1' && stripped.formType !== 'ITR-2') {
-      throw new WorkspaceValidationError('Workspace payload field "formType" must be ITR-1 or ITR-2.');
-    }
-    sanitized.formType = stripped.formType;
-  }
-  if (stripped.multiHouse !== undefined) {
-    if (typeof stripped.multiHouse !== 'boolean') {
-      throw new WorkspaceValidationError('Workspace payload field "multiHouse" must be a boolean.');
-    }
-    sanitized.multiHouse = stripped.multiHouse;
-  }
-  if (stripped.foreignAssets !== undefined) {
-    if (typeof stripped.foreignAssets !== 'boolean') {
-      throw new WorkspaceValidationError('Workspace payload field "foreignAssets" must be a boolean.');
-    }
-    sanitized.foreignAssets = stripped.foreignAssets;
-  }
+  copyFilingChoices(stripped, sanitized, '');
   if (stripped.activeProfileId !== undefined) {
     sanitized.activeProfileId = validateBoundedString(stripped.activeProfileId, 128, 'activeProfileId');
   }
@@ -642,12 +646,13 @@ export function sanitizeWorkspacePayload(input: unknown): Record<string, unknown
     );
   }
 
-  const bytes = Buffer.byteLength(JSON.stringify(sanitized), 'utf8');
+  const json = JSON.stringify(sanitized, maskPan);
+  const bytes = Buffer.byteLength(json, 'utf8');
   if (bytes > MAX_WORKSPACE_JSON_BYTES) {
     throw new WorkspaceValidationError(`Workspace payload is too large to save (limit ${MAX_WORKSPACE_JSON_BYTES / 1024} KB). A large broker statement is the usual cause.`);
   }
 
-  return sanitized;
+  return JSON.parse(json);
 }
 
 export class AuthRepository {
@@ -744,6 +749,21 @@ export class AuthRepository {
       params: [sessionId, userId],
     });
     return rows.length > 0;
+  }
+
+  /** Deletes the user, all their sessions and their workspace (006). False: nothing matched, so nothing was deleted. */
+  async deleteAccount(sessionId: string, userId: string): Promise<boolean> {
+    const rows = await this.db.query<{ deleted: boolean }>('SELECT public.taxsense_delete_account($1, $2) AS deleted', [
+      sessionId,
+      userId,
+    ]);
+    return rows[0]?.deleted === true;
+  }
+
+  /** Removes expired sessions, and accounts unused for 24 months whose owner was warned (006). */
+  async cleanup(): Promise<{ sessions: number; accounts: number }> {
+    const rows = await this.db.query<{ sessions: string; accounts: string }>('SELECT * FROM public.taxsense_cleanup()');
+    return { sessions: Number(rows[0]?.sessions ?? 0), accounts: Number(rows[0]?.accounts ?? 0) };
   }
 
   async getUserWorkspace(userId: string, assessmentYear: string): Promise<WorkspacePayloadRecord | null> {

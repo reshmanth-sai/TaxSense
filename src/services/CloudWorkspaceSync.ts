@@ -1,3 +1,4 @@
+import { maskPan } from '../../services/maskPan';
 import { CloudWorkspaceConflictError, SessionService, type CloudWorkspaceResponse } from './SessionService';
 import {
   defaultChatHistory,
@@ -91,7 +92,7 @@ function profileSnapshot(profile: any, activeProfileId: string) {
 }
 
 export function workspaceSnapshot(state: CloudWorkspaceSnapshot): CloudWorkspaceSnapshot {
-  return {
+  const snapshot = {
     incomeProfile: withoutLots(state.incomeProfile),
     confirmedDeductions: state.confirmedDeductions,
     chatHistory: trimmedChat(state.chatHistory, MAX_CHAT_HISTORY_ITEMS),
@@ -105,6 +106,8 @@ export function workspaceSnapshot(state: CloudWorkspaceSnapshot): CloudWorkspace
       : state.taxProfiles,
     activeProfileId: state.activeProfileId,
   };
+  // The server masks too; doing it here keeps the PAN off the network and lets the two copies compare as equal.
+  return JSON.parse(JSON.stringify(snapshot, maskPan));
 }
 
 // Key order is not preserved by jsonb, and undefined values do not survive JSON.

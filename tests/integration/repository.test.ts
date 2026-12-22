@@ -130,3 +130,69 @@ describe('T11: AuthRepository as taxsense_app under RLS', () => {
     expect(ws.name).toBe('A');
   });
 });
+
+describe('T16: account deletion and clean-up (006)', () => {
+  const countFor = async (userId: string) => {
+    const [row] = (await owner.query(
+      `SELECT (SELECT count(*) FROM public.users WHERE id = $1)::int AS users,
+              (SELECT count(*) FROM public.user_sessions WHERE user_id = $1)::int AS sessions,
+              (SELECT count(*) FROM public.tax_workspaces WHERE user_id = $1)::int AS workspaces`,
+      [userId]
+    )) as Array<{ users: number; sessions: number; workspaces: number }>;
+    return row;
+  };
+
+  it('removes the user, every session and the workspace, and nobody else', async () => {
+    const hash = tokenHash();
+    const a = await login('DA', hash);
+    await login('DA'); // a second device
+    const b = await login('DB');
+    for (const u of [a, b]) await repo.upsertUserWorkspace(u.user.id, AY, { incomeProfile: { employerName: 'X' } }, null);
+
+    // Wrong pairings and a revoked session delete nothing.
+    expect(await repo.deleteAccount(b.sessionId, a.user.id)).toBe(false);
+    expect(await repo.deleteAccount(crypto.randomUUID(), a.user.id)).toBe(false);
+    const revoked = await login('DA');
+    await repo.revokeSessionById(revoked.sessionId, a.user.id);
+    expect(await repo.deleteAccount(revoked.sessionId, a.user.id)).toBe(false);
+    expect(await countFor(a.user.id)).toEqual({ users: 1, sessions: 3, workspaces: 1 });
+
+    expect(await repo.deleteAccount(a.sessionId, a.user.id)).toBe(true);
+    expect(await countFor(a.user.id)).toEqual({ users: 0, sessions: 0, workspaces: 0 });
+    expect(await countFor(b.user.id)).toEqual({ users: 1, sessions: 1, workspaces: 1 });
+    expect(await repo.findActiveUserSession(hash)).toBeNull();
+
+    // A tab still open elsewhere cannot write the data back, and signing in again starts empty.
+    await expect(repo.upsertUserWorkspace(a.user.id, AY, {})).rejects.toThrow();
+    const again = await login('DA');
+    expect(again.user.id).not.toBe(a.user.id);
+    expect(await repo.getUserWorkspace(again.user.id, AY)).toBeNull();
+  });
+
+  it('clean-up removes expired sessions, and only accounts that are both unused and warned', async () => {
+    const months = (n: number) => `now() - interval '${n} months'`;
+    const cases: Array<[label: string, lastLogin: string, warned: string, kept: number]> = [
+      ['CGone', months(25), months(2), 0],
+      ['CNoWarning', months(25), 'NULL', 1],
+      ['CJustWarned', months(25), "now() - interval '5 days'", 1],
+      ['CCameBack', months(1), months(2), 1],
+      ['CNotYet', months(23), months(2), 1],
+      ['COldWarning', months(25), months(30), 1],
+    ];
+    const ids: string[] = [];
+    for (const [label, lastLogin, warned] of cases) {
+      const { user } = await login(label);
+      ids.push(user.id);
+      await owner.query(`UPDATE public.users SET last_login_at = ${lastLogin}, deletion_warned_at = ${warned} WHERE id = $1`, [user.id]);
+    }
+    const s = await login('CSession');
+    const expired = await login('CSession');
+    await owner.query(`UPDATE public.user_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1`, [expired.sessionId]);
+
+    const result = await repo.cleanup();
+    expect(result.accounts).toBeGreaterThanOrEqual(1);
+    expect(result.sessions).toBeGreaterThanOrEqual(1);
+    for (const [i, [label, , , kept]] of cases.entries()) expect((await countFor(ids[i])).users, label).toBe(kept);
+    expect(await countFor(s.user.id)).toMatchObject({ users: 1, sessions: 1 });
+  });
+});

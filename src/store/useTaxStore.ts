@@ -183,6 +183,9 @@ export interface TaxProfile {
   confirmedDeductions: ConfirmedDeductions;
   uploadedFiles: UploadedFile[];
   chatHistory?: ChatMessageItem[];
+  formType?: 'ITR-1' | 'ITR-2';
+  multiHouse?: boolean;
+  foreignAssets?: boolean;
 }
 
 export type CurrentStep = 'HOME' | 'LANDING' | 'CONFIRM_EXTRACTION' | 'CHAT_QA' | 'FINAL_EXPORT';
@@ -261,20 +264,7 @@ export interface TaxStoreState {
   startGuestWorkspace: () => void;
 }
 
-export const defaultIncomeProfile: IncomeProfile = isDev ? {
-  grossSalary: 850000,
-  tdsDeducted: 15000,
-  basicSalary: 340000,
-  hraReceived: 100000,
-  standardDeduction: 75000, // standard default under AY 2026-27 rules
-  otherIncome: 12000,
-  employerName: 'Acme Corp Technologies',
-  employeeName: 'Mohit Kumar',
-  pan: 'MK*****32F',
-  pfContribution: 40800,
-  stcg: 0,
-  ltcg: 0,
-} : {
+const emptyIncomeProfile: IncomeProfile = {
   grossSalary: 0,
   tdsDeducted: 0,
   basicSalary: 0,
@@ -288,6 +278,21 @@ export const defaultIncomeProfile: IncomeProfile = isDev ? {
   stcg: 0,
   ltcg: 0,
 };
+
+export const defaultIncomeProfile: IncomeProfile = isDev ? {
+  grossSalary: 850000,
+  tdsDeducted: 15000,
+  basicSalary: 340000,
+  hraReceived: 100000,
+  standardDeduction: 75000, // standard default under AY 2026-27 rules
+  otherIncome: 12000,
+  employerName: 'Acme Corp Technologies',
+  employeeName: 'Mohit Kumar',
+  pan: 'MK*****32F',
+  pfContribution: 40800,
+  stcg: 0,
+  ltcg: 0,
+} : emptyIncomeProfile;
 
 export const defaultConfirmedDeductions: ConfirmedDeductions = {
   '80C': 0,
@@ -406,6 +411,13 @@ export const emptyTaxProfiles: TaxProfile[] = [
   }
 ];
 
+/** What a newly added person starts with: nothing filled in, also in development where the defaults are demo data. */
+export const emptyProfileData = (): Pick<TaxProfile, 'incomeProfile' | 'confirmedDeductions' | 'uploadedFiles'> => ({
+  incomeProfile: { ...emptyIncomeProfile },
+  confirmedDeductions: { ...defaultConfirmedDeductions },
+  uploadedFiles: [],
+});
+
 const defaultTaxProfiles: TaxProfile[] = isDev ? demoTaxProfiles : emptyTaxProfiles;
 
 // The active person's figures live at the top level; copy them back before leaving that profile.
@@ -418,9 +430,30 @@ const withActiveProfileSaved = (state: TaxStoreState): TaxProfile[] =>
           confirmedDeductions: state.confirmedDeductions,
           uploadedFiles: state.uploadedFiles,
           chatHistory: state.chatHistory,
+          formType: state.formType,
+          multiHouse: state.multiHouse,
+          foreignAssets: state.foreignAssets,
         }
       : p
   );
+
+const formTypeFor = (income: IncomeProfile, multiHouse: boolean, foreignAssets: boolean): 'ITR-1' | 'ITR-2' =>
+  (income.stcg ?? 0) > 0 || (income.ltcg ?? 0) > 0 || income.grossSalary > 5000000 || multiHouse || foreignAssets
+    ? 'ITR-2'
+    : 'ITR-1';
+
+// The person's own figures, to show at the top level.
+const openProfile = (profile: TaxProfile) => ({
+  activeProfileId: profile.id,
+  incomeProfile: profile.incomeProfile,
+  confirmedDeductions: profile.confirmedDeductions,
+  uploadedFiles: profile.uploadedFiles,
+  chatHistory: profile.chatHistory ?? defaultChatHistory,
+  // Profiles saved before this field existed, and new ones, get it from their figures.
+  formType: profile.formType ?? formTypeFor(profile.incomeProfile, profile.multiHouse ?? false, profile.foreignAssets ?? false),
+  multiHouse: profile.multiHouse ?? false,
+  foreignAssets: profile.foreignAssets ?? false,
+});
 
 export const useTaxStore = create<TaxStoreState>()(
   persist(
@@ -436,11 +469,7 @@ export const useTaxStore = create<TaxStoreState>()(
 
           return {
             taxProfiles,
-            activeProfileId: profileId,
-            incomeProfile: target.incomeProfile,
-            confirmedDeductions: target.confirmedDeductions,
-            uploadedFiles: target.uploadedFiles,
-            chatHistory: target.chatHistory ?? defaultChatHistory,
+            ...openProfile(target),
             // Kept in memory only, so it is dropped rather than stored per person.
             rawForm16Text: profileId === state.activeProfileId ? state.rawForm16Text : '',
           };
@@ -449,11 +478,7 @@ export const useTaxStore = create<TaxStoreState>()(
       addTaxProfile: (newProfile) =>
         set((state) => ({
           taxProfiles: [...withActiveProfileSaved(state), newProfile],
-          activeProfileId: newProfile.id,
-          incomeProfile: newProfile.incomeProfile,
-          confirmedDeductions: newProfile.confirmedDeductions,
-          uploadedFiles: newProfile.uploadedFiles,
-          chatHistory: newProfile.chatHistory ?? defaultChatHistory,
+          ...openProfile(newProfile),
           rawForm16Text: '',
         })),
 
@@ -561,12 +586,9 @@ export const useTaxStore = create<TaxStoreState>()(
           }
 
           const updatedProfile = { ...state.incomeProfile, ...sanitizedProfile };
-          const hasCapitalGains = (updatedProfile.stcg && updatedProfile.stcg > 0) || (updatedProfile.ltcg && updatedProfile.ltcg > 0);
-          const isHighSalary = updatedProfile.grossSalary > 5000000;
-          const needsITR2 = hasCapitalGains || isHighSalary || state.multiHouse || state.foreignAssets;
           return {
             incomeProfile: updatedProfile,
-            formType: needsITR2 ? 'ITR-2' : 'ITR-1',
+            formType: formTypeFor(updatedProfile, state.multiHouse, state.foreignAssets),
           };
         }),
 
@@ -658,23 +680,17 @@ export const useTaxStore = create<TaxStoreState>()(
 
       setMultiHouse: (val) =>
         set((state) => {
-          const hasCapitalGains = (state.incomeProfile.stcg && state.incomeProfile.stcg > 0) || (state.incomeProfile.ltcg && state.incomeProfile.ltcg > 0);
-          const isHighSalary = state.incomeProfile.grossSalary > 5000000;
-          const needsITR2 = hasCapitalGains || isHighSalary || val || state.foreignAssets;
           return {
             multiHouse: val,
-            formType: needsITR2 ? 'ITR-2' : 'ITR-1',
+            formType: formTypeFor(state.incomeProfile, val, state.foreignAssets),
           };
         }),
 
       setForeignAssets: (val) =>
         set((state) => {
-          const hasCapitalGains = (state.incomeProfile.stcg && state.incomeProfile.stcg > 0) || (state.incomeProfile.ltcg && state.incomeProfile.ltcg > 0);
-          const isHighSalary = state.incomeProfile.grossSalary > 5000000;
-          const needsITR2 = hasCapitalGains || isHighSalary || state.multiHouse || val;
           return {
             foreignAssets: val,
-            formType: needsITR2 ? 'ITR-2' : 'ITR-1',
+            formType: formTypeFor(state.incomeProfile, state.multiHouse, val),
           };
         }),
 
@@ -718,6 +734,9 @@ export const useTaxStore = create<TaxStoreState>()(
           localStorage.removeItem('taxsense_session_cache');
           sessionStorage.removeItem('taxsense_incognito');
           sessionStorage.removeItem('taxsense_last_active');
+          for (const key of Object.keys(sessionStorage)) {
+            if (key.startsWith('taxsense_filing_guide_progress')) sessionStorage.removeItem(key);
+          }
         }
         set(() => ({
           incomeProfile: defaultIncomeProfile,

@@ -193,7 +193,7 @@ export default function App() {
   const sidebarBehavior = useSidebarStore((state) => state.sidebarBehavior);
   const setSidebarBehavior = useSidebarStore((state) => state.setSidebarBehavior);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<'data' | 'account' | null>(null);
   const [isDeletingSavedData, setIsDeletingSavedData] = useState(false);
   const [isWhatIfOpen, setIsWhatIfOpen] = useState(false);
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
@@ -749,7 +749,8 @@ export default function App() {
   ]);
 
   const handleDeleteSavedData = async () => {
-    if (isDeletingSavedData) return;
+    if (isDeletingSavedData || !deleteTarget) return;
+    const deleted = deleteTarget === 'account' ? 'Your account was deleted' : 'Your saved tax data was deleted';
     setIsDeletingSavedData(true);
     try {
       const result = await deleteSavedWorkspace({
@@ -759,15 +760,18 @@ export default function App() {
         },
         resumeAutosave: () => updateCloudSyncStatus('ready'),
         waitForAutosave: () => autosaveControllerRef.current?.idle() ?? Promise.resolve(),
-        deleteRemote: () => SessionService.deleteCloudWorkspace(TAX_CONFIG.assessmentYear),
+        deleteRemote: () =>
+          deleteTarget === 'account'
+            ? SessionService.deleteAccount()
+            : SessionService.deleteCloudWorkspace(TAX_CONFIG.assessmentYear),
         signOut,
       });
-      setIsDeleteConfirmOpen(false);
+      setDeleteTarget(null);
       setIsSettingsOpen(false);
       showToast(
         result === 'deleted'
-          ? 'Your saved tax data was deleted from our servers.'
-          : 'Your saved tax data was deleted, but sign-out is not finished yet.',
+          ? `${deleted} from our servers.`
+          : `${deleted}, but sign-out is not finished yet.`,
         result === 'deleted' ? 'success' : 'info'
       );
     } catch (err: any) {
@@ -1755,20 +1759,27 @@ export default function App() {
                             >
                               Clear archives history
                             </button>
-                            {authMode === 'GOOGLE' && !isDeleteConfirmOpen && (
-                              <button
-                                type="button"
-                                onClick={() => setIsDeleteConfirmOpen(true)}
-                                className="flex-1 py-2 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-900/30 border border-red-200 dark:border-red-500/20 hover:border-red-300 dark:hover:border-red-500/40 text-red-600 dark:text-red-400 font-bold rounded-xl cursor-pointer text-center select-none active:scale-95 transition-all text-[11px]"
-                              >
-                                Delete my saved data
-                              </button>
+                            {authMode === 'GOOGLE' && !deleteTarget && (
+                              <>
+                                {([['data', 'Delete my saved data'], ['account', 'Delete my account']] as const).map(([target, label]) => (
+                                  <button
+                                    key={target}
+                                    type="button"
+                                    onClick={() => setDeleteTarget(target)}
+                                    className="flex-1 py-2 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-900/30 border border-red-200 dark:border-red-500/20 hover:border-red-300 dark:hover:border-red-500/40 text-red-600 dark:text-red-400 font-bold rounded-xl cursor-pointer text-center select-none active:scale-95 transition-all text-[11px]"
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </>
                             )}
                           </div>
-                          {authMode === 'GOOGLE' && isDeleteConfirmOpen && (
+                          {authMode === 'GOOGLE' && deleteTarget && (
                             <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-500/20 space-y-2.5">
                               <p className="text-[11px] text-red-700 dark:text-red-300 font-medium leading-relaxed">
-                                This deletes your saved tax data from our servers and signs you out. It cannot be undone.
+                                {deleteTarget === 'account'
+                                  ? 'This deletes your account now: your name, email and saved tax data for every family member, and signs you out on every device. It cannot be undone.'
+                                  : 'This deletes your saved tax data from our servers and signs you out. It cannot be undone.'}
                               </p>
                               <div className="flex gap-2.5">
                                 <button
@@ -1777,12 +1788,12 @@ export default function App() {
                                   onClick={handleDeleteSavedData}
                                   className="flex-1 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl cursor-pointer text-center select-none active:scale-95 transition-all text-[11px]"
                                 >
-                                  {isDeletingSavedData ? 'Deleting...' : 'Delete'}
+                                  {isDeletingSavedData ? 'Deleting...' : deleteTarget === 'account' ? 'Delete account' : 'Delete'}
                                 </button>
                                 <button
                                   type="button"
                                   disabled={isDeletingSavedData}
-                                  onClick={() => setIsDeleteConfirmOpen(false)}
+                                  onClick={() => setDeleteTarget(null)}
                                   className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300 font-bold rounded-xl cursor-pointer text-center select-none active:scale-95 transition-all text-[11px]"
                                 >
                                   Cancel

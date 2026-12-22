@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { sanitizeWorkspacePayload } from '../../services/db/authRepository';
 import { workspaceSnapshot } from '../services/CloudWorkspaceSync';
-import { defaultChatHistory, useTaxStore } from './useTaxStore';
+import { defaultChatHistory, emptyProfileData, useTaxStore } from './useTaxStore';
 
 it('adding a family member keeps the current person\'s figures', () => {
   const store = useTaxStore.getState;
@@ -74,4 +74,26 @@ it('saved profiles carry the other people\'s recent chat once, in a form the ser
   expect(byId(first.id).chatHistory).toEqual(many.slice(-30));
   expect(byId('aunt').chatHistory).toBeUndefined();
   expect(saved.chatHistory).toEqual(store().chatHistory);
+});
+
+it('a new person starts empty, and the form type and yes/no answers stay with the person who gave them', () => {
+  const store = useTaxStore.getState;
+  const [first] = store().taxProfiles;
+  store().switchProfile(first.id);
+  store().setMultiHouse(true);
+  store().setForeignAssets(true);
+  expect(store().formType).toBe('ITR-2');
+
+  store().addTaxProfile({ id: 'fresh', name: 'Fresh', relation: 'Spouse', ...emptyProfileData() });
+  expect(store()).toMatchObject({ formType: 'ITR-1', multiHouse: false, foreignAssets: false, uploadedFiles: [] });
+  const { standardDeduction, ...money } = store().incomeProfile;
+  expect(standardDeduction).toBe(75_000);
+  expect(Object.values(money).filter(Boolean)).toEqual([]);
+  expect(Object.values(store().confirmedDeductions).filter(Boolean)).toEqual([]);
+
+  const saved: any = sanitizeWorkspacePayload(JSON.parse(JSON.stringify(workspaceSnapshot(store()))));
+  expect(saved.taxProfiles.find((p: any) => p.id === first.id)).toMatchObject({ formType: 'ITR-2', multiHouse: true, foreignAssets: true });
+
+  store().switchProfile(first.id);
+  expect(store()).toMatchObject({ formType: 'ITR-2', multiHouse: true, foreignAssets: true });
 });

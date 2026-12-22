@@ -13,7 +13,7 @@ const faqsData: FAQItem[] = [
   {
     category: 'security',
     q: "Where does my Form 16 actually go?",
-    a: "A digital Form 16 PDF is read on your device. A photo, a scan or an unusual layout is sent over TLS to Google's Gemini API only if you agree, then discarded — we never store the file or raw text. In Guest mode, your session stays in this tab's sessionStorage only and clears on tab close or 30 minutes of inactivity. If you sign in with Google, your extracted profile (including PAN and salary) and workspace are saved in our database so you can open them on another device."
+    a: "A digital Form 16 PDF is read on your device. A photo, a scan or an unusual layout is sent over TLS to Google's Gemini API only if you agree, then discarded — we never store the file or raw text. In Guest mode, your session stays in this tab's sessionStorage only and clears on tab close or 30 minutes of inactivity. If you sign in with Google, your extracted profile (including salary and a masked PAN) and workspace are saved in our database so you can open them on another device. You can delete your account at any time in Settings."
   },
   {
     category: 'security',

@@ -112,6 +112,14 @@ export async function googleAuthHandler(req: any, res: any, deps?: GoogleAuthDep
       userAgentHash,
     });
 
+    // Runs on sign-in, so clean-up needs no scheduler. After login(), so a returning user is never cleaned up.
+    // shortcut: no sign-ins means no clean-up; move to a daily job when warning emails are added.
+    try {
+      await authRepo.cleanup();
+    } catch (err: any) {
+      logEvent('error', 'clean-up failed', { requestId, errorName: err?.name, errorMessage: err?.message });
+    }
+
     const { csrfToken, exp } = setAuthenticatedSessionCookies(req, res, {
       sessionId,
       userId: user.id,

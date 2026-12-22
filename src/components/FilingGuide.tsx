@@ -289,11 +289,16 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
   const formType = useTaxStore((state) => state.formType);
   const [selectedItr, setSelectedItr] = useState<'itr1' | 'itr2'>('itr1');
 
-  // Load state from sessionStorage on mount (with legacy localStorage migration)
+  // Each person has their own checklist. The first one keeps the original key.
+  const activeProfileId = useTaxStore((state) => state.activeProfileId);
+  const progressKey = `taxsense_filing_guide_progress${activeProfileId === 'self' ? '' : `:${activeProfileId}`}`;
+
+  // Load state from sessionStorage (with legacy localStorage migration)
   useEffect(() => {
     try {
-      let stored = sessionStorage.getItem('taxsense_filing_guide_progress');
-      if (!stored) {
+      setCompletedItems([]);
+      let stored = sessionStorage.getItem(progressKey);
+      if (!stored && activeProfileId === 'self') {
         const legacyStored = localStorage.getItem('taxsense_filing_guide_progress');
         if (legacyStored) {
           sessionStorage.setItem('taxsense_filing_guide_progress', legacyStored);
@@ -307,7 +312,7 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
     } catch (e) {
       console.error('Failed to load filing guide progress:', e);
     }
-  }, []);
+  }, [progressKey, activeProfileId]);
 
   // Sync state when global formType recommendation changes
   useEffect(() => {
@@ -325,7 +330,7 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
         ? prev.filter(item => item !== id)
         : [...prev, id];
       try {
-        sessionStorage.setItem('taxsense_filing_guide_progress', JSON.stringify(updated));
+        sessionStorage.setItem(progressKey, JSON.stringify(updated));
         localStorage.removeItem('taxsense_filing_guide_progress');
       } catch {}
       return updated;
@@ -336,7 +341,7 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
     if (window.confirm('Are you sure you want to reset your checklist progress?')) {
       setCompletedItems([]);
       try {
-        sessionStorage.removeItem('taxsense_filing_guide_progress');
+        sessionStorage.removeItem(progressKey);
         localStorage.removeItem('taxsense_filing_guide_progress');
       } catch {}
     }

@@ -11,6 +11,7 @@ import workspaceHandler from './api/workspace.js';
 import extractPdfHandler from './api/extract-pdf.js';
 import extractHandler from './api/extract.js';
 import chatHandler from './api/chat.js';
+import accountHandler from './api/account.js';
 import { apiJsonErrorHandler } from './services/security/http.js';
 import { perRouteJsonParser } from './services/security/bodyLimits.js';
 
@@ -61,6 +62,7 @@ app.get('/api/session', sessionHandler as any);
 app.post('/api/session/guest', guestSessionHandler as any);
 app.get('/api/auth/nonce', oidcNonceHandler as any);
 app.post('/api/auth/google', googleAuthHandler as any);
+app.delete('/api/account', accountHandler as any);
 app.post('/api/auth/logout', logoutHandler as any);
 app.get('/api/workspace', workspaceHandler as any);
 app.put('/api/workspace', workspaceHandler as any);
