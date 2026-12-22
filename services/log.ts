@@ -10,8 +10,11 @@ const TWELVE_DIGIT_NUMBER_PATTERN = /^\d{12}$/;
 // Raw error messages are logged, and a driver error can quote a connection string.
 const URL_CREDENTIALS_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@:]+:[^\s/@]+@/gi;
 
+// Upstash errors quote the failed command, whose key can hold an IP address or session id.
+const REDIS_COMMAND_PATTERN = /,? command was: [\s\S]*$/;
+
 function redactPlainText(text: string): string {
-  const withoutCredentials = text.replace(URL_CREDENTIALS_PATTERN, '$1[CREDENTIALS REDACTED]@');
+  const withoutCredentials = text.replace(REDIS_COMMAND_PATTERN, ' [COMMAND REDACTED]').replace(URL_CREDENTIALS_PATTERN, '$1[CREDENTIALS REDACTED]@');
   const withoutEmails = withoutCredentials.replace(EMAIL_PATTERN, '[EMAIL REDACTED]');
   const withoutPan = redactPan(withoutEmails);
   return withoutPan.replace(UUID_OR_AADHAAR_PATTERN, (match) =>

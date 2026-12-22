@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
  */
 // 'stall': every command never answers. 'late-reject': every command fails,
 // but only after the bound has already expired.
-const redisMode = vi.hoisted(() => ({ value: 'stall' as 'stall' | 'late-reject', lateMs: 0 }));
+const redisMode = vi.hoisted(() => ({ value: 'stall' as 'stall' | 'late-reject', lateMs: 0, message: 'late redis failure' }));
 
 vi.mock('@upstash/redis', () => {
   class StalledRedis {
@@ -26,7 +26,7 @@ vi.mock('@upstash/redis', () => {
           return () =>
             redisMode.value === 'stall'
               ? new Promise(() => {})
-              : new Promise((_, reject) => setTimeout(() => reject(new Error('late redis failure')), redisMode.lateMs));
+              : new Promise((_, reject) => setTimeout(() => reject(new Error(redisMode.message)), redisMode.lateMs));
         },
       });
     }
@@ -153,6 +153,29 @@ describe('K1 rate limits fail closed when Redis stalls', () => {
       spy.mockRestore();
     }
   }, 10_000);
+
+  // Upstash appends the failed command, whose key holds the IP or session id, to its error text.
+  it('a rejected Redis token is logged with its reason but without the quoted command', async () => {
+    const { logEvent, redactLogText } = await import('../../services/log');
+    const text =
+      'WRONGPASS invalid or missing auth token., command was: [["evalsha","abc",1,"taxsense:rl:api_ip:ip:203.0.113.7:1",300]]';
+    expect(redactLogText(text)).toBe('WRONGPASS invalid or missing auth token. [COMMAND REDACTED]');
+
+    const rl = await load();
+    Object.assign(redisMode, { value: 'late-reject', lateMs: 0, message: text });
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { res } = fakeRes();
+      await rl.enforceDistributedRateLimit(req, res, rl.AUTH_IP_RATE_LIMIT, '203.0.113.7');
+      logEvent('error', 'x', { errorMessage: text });
+      const raw = spy.mock.calls.map((args) => String(args[0])).join('\n');
+      expect(raw).toContain('WRONGPASS');
+      expect(raw).not.toContain('203.0.113.7');
+    } finally {
+      spy.mockRestore();
+      Object.assign(redisMode, { value: 'stall', message: 'late redis failure' });
+    }
+  });
 
   it('a parallel fail-closed 503 logs every policy once, without identifiers', async () => {
     const rl = await load();

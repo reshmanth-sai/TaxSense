@@ -1,3 +1,4 @@
+import { redactLogText } from './log.js';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Redis } from '@upstash/redis';
 import crypto from 'node:crypto';
@@ -388,7 +389,7 @@ function logFailClosed(policies: RateLimitPolicy[], err: any, startedAt: number)
       level: 'error',
       message: 'Rate limiter unavailable (fail-closed 503)',
       policies: policies.map((p) => p.name),
-      error: err?.message || 'Redis unavailable',
+      error: redactLogText(err?.message || 'Redis unavailable'),
       durationMs: Date.now() - startedAt,
     })
   );
@@ -429,7 +430,7 @@ export async function enforceDistributedRateLimit(
         JSON.stringify({
           level: 'warn',
           message: `Rate limiter degraded (fail-open) on ${policy.name}`,
-          error: err?.message || 'Redis unavailable',
+          error: redactLogText(err?.message || 'Redis unavailable'),
         })
       );
       return false;
@@ -506,7 +507,7 @@ export async function enforceDistributedRateLimitsParallel(
         JSON.stringify({
           level: 'warn',
           message: 'Rate limiter degraded (fail-open) on parallel check',
-          error: err?.message || 'Redis unavailable',
+          error: redactLogText(err?.message || 'Redis unavailable'),
         })
       );
       return false;
