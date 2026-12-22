@@ -393,65 +393,69 @@ export async function generateContentStreamWithLogging(params: {
   correlationId?: string;
   signal?: AbortSignal;
 }) {
-  const modelName = params.model || DEFAULT_GEMINI_MODEL;
+  const modelsToTry = Array.from(new Set([params.model || DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash-lite']));
   const reqId = params.requestId || crypto.randomUUID();
   const corrId = params.correlationId || crypto.randomUUID();
-  const startTime = Date.now();
   const callerSignal = combineSignals([params.signal, params.config?.abortSignal]);
+  // One deadline for the whole reply, shared by both models.
+  const replySignal = combineSignals([AbortSignal.timeout(AI_STREAM_TIMEOUT_MS), callerSignal]);
+  let lastError: any = null;
 
-  try {
-    if (callerSignal?.aborted) {
-      throw callerSignal.reason ?? new DOMException('Request aborted', 'AbortError');
+  for (const modelName of modelsToTry) {
+    const startTime = Date.now();
+    // Limits only the wait for the reply to start; cleared once it does.
+    const attemptControl = createAttemptAbortControl(AI_ATTEMPT_TIMEOUT_MS, replySignal);
+
+    try {
+      if (callerSignal?.aborted) {
+        throw callerSignal.reason ?? new DOMException('Request aborted', 'AbortError');
+      }
+
+      logStructured('info', `Attempting content stream generation with model: ${modelName}`, {
+        requestId: reqId,
+        correlationId: corrId,
+        endpoint: 'generateContentStream',
+        model: modelName,
+      });
+
+      const stream = await getAI().models.generateContentStream({
+        model: modelName,
+        contents: params.contents,
+        config: { ...(params.config ?? {}), abortSignal: attemptControl.signal },
+      });
+
+      logStructured('info', `Successfully initialized stream with model: ${modelName}`, {
+        requestId: reqId,
+        correlationId: corrId,
+        endpoint: 'generateContentStream',
+        model: modelName,
+        latencyMs: Date.now() - startTime,
+      });
+
+      return stream;
+    } catch (error: any) {
+      // The SDK drops the abort reason, so a timeout has to be named here.
+      lastError =
+        attemptControl.isTimedOut() && !callerSignal?.aborted
+          ? new DOMException(error?.message || 'The operation was aborted due to timeout', 'TimeoutError')
+          : error;
+
+      logStructured('error', `Stream generation failed for model: ${modelName}`, {
+        requestId: reqId,
+        correlationId: corrId,
+        endpoint: 'generateContentStream',
+        model: modelName,
+        latencyMs: Date.now() - startTime,
+        errorCategory: mapError(lastError).category,
+        errorMessage: error?.message || String(error),
+        stackTrace: error?.stack,
+      });
+
+      if (callerSignal?.aborted) break;
+    } finally {
+      attemptControl.cleanup();
     }
-
-    logStructured('info', `Attempting content stream generation with model: ${modelName}`, {
-      requestId: reqId,
-      correlationId: corrId,
-      endpoint: 'generateContentStream',
-      model: modelName,
-    });
-
-    const abortSignal = AbortSignal.any([
-      AbortSignal.timeout(AI_STREAM_TIMEOUT_MS),
-      ...(callerSignal ? [callerSignal] : []),
-    ]);
-    const config = {
-      ...(params.config ?? {}),
-      abortSignal,
-    };
-
-    const aiInstance = getAI();
-    const stream = await aiInstance.models.generateContentStream({
-      model: modelName,
-      contents: params.contents,
-      config,
-    });
-
-    const latencyMs = Date.now() - startTime;
-    logStructured('info', `Successfully initialized stream with model: ${modelName}`, {
-      requestId: reqId,
-      correlationId: corrId,
-      endpoint: 'generateContentStream',
-      model: modelName,
-      latencyMs,
-    });
-
-    return stream;
-  } catch (error: any) {
-    const latencyMs = Date.now() - startTime;
-    const errorDetails = mapError(error);
-
-    logStructured('error', `Stream generation failed for model: ${modelName}`, {
-      requestId: reqId,
-      correlationId: corrId,
-      endpoint: 'generateContentStream',
-      model: modelName,
-      latencyMs,
-      errorCategory: errorDetails.category,
-      errorMessage: error?.message || String(error),
-      stackTrace: error?.stack,
-    });
-
-    throw errorDetails;
   }
+
+  throw mapError(lastError);
 }

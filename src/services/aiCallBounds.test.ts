@@ -279,6 +279,69 @@ describe('aiCallBounds', () => {
     expect(streamArg.config.abortSignal.aborted).toBe(true);
   });
 
+  it.each([503, 429])('chat switches to the backup model after a busy %i reply', async (status) => {
+    const { generateContentStreamWithLogging } = await import('../../services/ai/googleClient');
+    const stream = (async function* () {
+      yield { text: 'ok' };
+    })();
+    generateContentStreamMock
+      .mockRejectedValueOnce(Object.assign(new Error('busy'), { status }))
+      .mockResolvedValueOnce(stream);
+
+    await expect(generateContentStreamWithLogging({ contents: 'x' })).resolves.toBe(stream);
+    expect(generateContentStreamMock.mock.calls.map((c) => c[0].model)).toEqual([
+      'gemini-3.6-flash',
+      'gemini-3.5-flash-lite',
+    ]);
+  });
+
+  it('chat reports the failure after both models are busy', async () => {
+    const { generateContentStreamWithLogging } = await import('../../services/ai/googleClient');
+    generateContentStreamMock.mockRejectedValue(Object.assign(new Error('busy'), { status: 503 }));
+
+    await expect(generateContentStreamWithLogging({ contents: 'x' })).rejects.toMatchObject({ status: 503 });
+    expect(generateContentStreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('chat gives up on a model that never answers, then reports a timeout', async () => {
+    vi.useFakeTimers();
+    const { AI_ATTEMPT_TIMEOUT_MS, generateContentStreamWithLogging } = await import('../../services/ai/googleClient');
+    // The SDK drops the abort reason, so a timeout arrives as a plain AbortError.
+    generateContentStreamMock.mockImplementation(
+      ({ config }) =>
+        new Promise((_, reject) =>
+          config.abortSignal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        )
+    );
+
+    const rejection = expect(generateContentStreamWithLogging({ contents: 'x' })).rejects.toMatchObject({ status: 408 });
+    await vi.advanceTimersByTimeAsync(AI_ATTEMPT_TIMEOUT_MS * 2);
+    await rejection;
+    expect(generateContentStreamMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('chat lets a started reply run past the first-answer limit', async () => {
+    vi.useFakeTimers();
+    const { AI_ATTEMPT_TIMEOUT_MS, generateContentStreamWithLogging } = await import('../../services/ai/googleClient');
+    generateContentStreamMock.mockResolvedValue((async function* () {})());
+
+    await generateContentStreamWithLogging({ contents: 'x' });
+    await vi.advanceTimersByTimeAsync(AI_ATTEMPT_TIMEOUT_MS + 1_000);
+    expect(generateContentStreamMock.mock.calls[0][0].config.abortSignal.aborted).toBe(false);
+  });
+
+  it('chat does not try the backup model once the user has left', async () => {
+    const { generateContentStreamWithLogging } = await import('../../services/ai/googleClient');
+    const caller = new AbortController();
+    generateContentStreamMock.mockImplementation(async () => {
+      caller.abort();
+      throw Object.assign(new Error('busy'), { status: 503 });
+    });
+
+    await expect(generateContentStreamWithLogging({ contents: 'x', signal: caller.signal })).rejects.toBeDefined();
+    expect(generateContentStreamMock).toHaveBeenCalledTimes(1);
+  });
+
   it('abortOnClose aborts only when res emits close before writableEnded is true', async () => {
     const { abortOnClose } = await import('../../services/ai/googleClient');
 
