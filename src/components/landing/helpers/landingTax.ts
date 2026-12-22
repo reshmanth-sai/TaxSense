@@ -30,3 +30,25 @@ export function landingRegimeTax(
     newTax: result.newRegime.totalTaxPayable,
   };
 }
+
+/**
+ * Smallest total deduction (to the nearest ₹1,000 up) at which the Old Regime
+ * is strictly cheaper than the New Regime, or null if no claim gets there.
+ * Old Regime tax never rises as deductions grow, so a binary search is enough.
+ */
+export function regimeTippingPoint(salary: number): number | null {
+  const oldWins = (thousands: number) => {
+    const { oldTax, newTax } = landingRegimeTax(salary, { hra: thousands * 1000 });
+    return oldTax < newTax;
+  };
+
+  let low = 0;
+  let high = Math.floor(salary / 1000);
+  if (!oldWins(high)) return null;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (oldWins(mid)) high = mid;
+    else low = mid + 1;
+  }
+  return low * 1000;
+}

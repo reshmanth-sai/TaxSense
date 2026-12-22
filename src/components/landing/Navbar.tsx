@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Sun, Moon, ArrowRight, ChevronDown, Menu, X, ShieldCheck, Sparkles, FileText, ExternalLink } from 'lucide-react';
 import { useSidebarStore } from '../sidebar/useSidebarStore';
+import { scrollToSection } from './helpers/scrollToSection';
 
 interface NavbarProps {
   onStart: () => void;
@@ -44,10 +45,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onStart, activeSection, bannerVi
   const handleScrollTo = (id: string) => {
     setIsMoreOpen(false);
     setIsMobileMenuOpen(false);
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    }
+    scrollToSection(id);
   };
 
   const primaryLinks = [

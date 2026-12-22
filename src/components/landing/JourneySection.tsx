@@ -1,7 +1,18 @@
-import React, { useState, useRef } from 'react';
-import { motion, useMotionValueEvent, MotionValue, useScroll, useSpring } from 'motion/react';
+import React, { useState, useRef, useSyncExternalStore, Suspense, lazy } from 'react';
+import { motion, useMotionValue, useMotionValueEvent, MotionValue, useScroll, useSpring } from 'motion/react';
 import { Upload, Sparkles, TrendingUp, CheckCircle2, LucideIcon } from 'lucide-react';
 import { PremiumCard } from './helpers/PremiumCard';
+
+const JourneyPin = lazy(() => import('./helpers/JourneyPin'));
+
+// The pinned version needs all four cards side by side and fully on screen.
+const PIN_QUERY = '(min-width: 1024px) and (min-height: 740px) and (prefers-reduced-motion: no-preference)';
+
+const subscribeToPinQuery = (onChange: () => void) => {
+  const query = window.matchMedia(PIN_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+};
 
 interface StepItem {
   step: string;
@@ -149,18 +160,27 @@ const JourneyStepNode: React.FC<JourneyStepNodeProps> = ({ item, idx, progress }
 
 export const JourneySection: React.FC = React.memo(() => {
   const journeyRef = useRef<HTMLDivElement>(null);
+  const pinRef = useRef<HTMLDivElement>(null);
+  const isPinned = useSyncExternalStore(subscribeToPinQuery, () => window.matchMedia(PIN_QUERY).matches);
 
   const { scrollYProgress: journeyScrollProgress } = useScroll({
     target: journeyRef,
     offset: ["start end", "end end"]
   });
 
-  const journeyLineScaleX = useSpring(journeyScrollProgress, { stiffness: 80, damping: 25, restDelta: 0.001 });
+  // Driven by the pin on desktop, and by the section's own scroll position elsewhere.
+  const progress = useMotionValue(0);
+  useMotionValueEvent(journeyScrollProgress, 'change', (latest) => {
+    if (!isPinned) progress.set(latest);
+  });
+
+  const journeyLineScaleX = useSpring(progress, { stiffness: 80, damping: 25, restDelta: 0.001 });
 
   return (
-    <section ref={journeyRef} className="relative py-32 md:py-36 px-6 max-w-6xl mx-auto space-y-20 z-10 overflow-hidden bg-transparent">
+    <section ref={journeyRef} className="relative py-32 md:py-36 px-6 max-w-6xl mx-auto z-10 overflow-hidden bg-transparent">
       <div className="absolute top-[180px] left-1/2 -translate-x-1/2 w-[700px] h-[300px] bg-blue-500/[0.045] dark:bg-blue-500/[0.03] blur-[100px] rounded-full pointer-events-none z-0" />
 
+      <div ref={pinRef} className="space-y-20">
       <motion.div
         initial={{ opacity: 0, y: 20 }}
         whileInView={{ opacity: 1, y: 0 }}
@@ -197,10 +217,18 @@ export const JourneySection: React.FC = React.memo(() => {
             key={idx}
             item={item}
             idx={idx}
-            progress={journeyScrollProgress}
+            progress={progress}
           />
         ))}
       </div>
+      </div>
+
+      {/* After its target: effects run in tree order, so the ref must attach first. */}
+      {isPinned && (
+        <Suspense fallback={null}>
+          <JourneyPin target={pinRef} progress={progress} />
+        </Suspense>
+      )}
     </section>
   );
 });

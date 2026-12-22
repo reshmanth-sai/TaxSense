@@ -6,6 +6,7 @@ import HeroSection from './HeroSection';
 import { RollingText } from './landing/helpers/RollingText';
 import { DeadlineBanner } from './landing/DeadlineBanner';
 import { Navbar } from './landing/Navbar';
+import { scrollToSection } from './landing/helpers/scrollToSection';
 
 // Below-the-fold sections are lazy, imported one file at a time rather than
 // through the ./landing barrel -- importing from the barrel would pull all
@@ -152,7 +153,9 @@ export default function LandingPage({ onStart }: LandingPageProps) {
       });
     }, {
       rootMargin: "-45% 0px -45% 0px",
-      threshold: 0.05
+      // 0, not a ratio: the pinned journey is so tall that the band above
+      // never covers 5% of it.
+      threshold: 0
     });
 
     sections.forEach((s) => {
@@ -165,13 +168,6 @@ export default function LandingPage({ onStart }: LandingPageProps) {
 
   const handleStartWorkspace = () => {
     onStart();
-  };
-
-  const handleScrollTo = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    }
   };
 
   const activeIndex = sections.findIndex(s => s.id === activeSection);
@@ -311,7 +307,7 @@ export default function LandingPage({ onStart }: LandingPageProps) {
                 onMouseLeave={() => setHoveredDot(null)}
                 onFocus={() => setHoveredDot(s.id)}
                 onBlur={() => setHoveredDot(null)}
-                onClick={() => handleScrollTo(s.id)}
+                onClick={() => scrollToSection(s.id)}
                 className="relative flex items-center justify-center w-5 h-5 cursor-pointer z-20 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#16E27A] rounded-full"
               >
                 {isActive ? (
@@ -433,12 +429,15 @@ export default function LandingPage({ onStart }: LandingPageProps) {
       */}
 
       {/* SECTION 2: 4-STEP JOURNEY (moved up from position 6) */}
-      <div id="journey" className="w-full scroll-mt-28">
-        <LazySection>
-          <Suspense fallback={<div className="min-h-[70vh] bg-transparent opacity-0" aria-hidden="true" />}>
-            <JourneySection />
-          </Suspense>
-        </LazySection>
+      {/* min-height = section (839px) + pin distance (1400px in JourneyPin), under
+          the same query as PIN_QUERY in JourneySection. Reserving it up front
+          stops nav jumps to later sections landing short when the pin loads. */}
+      <div id="journey" className="w-full scroll-mt-28 [@media(min-width:1024px)_and_(min-height:740px)_and_(prefers-reduced-motion:no-preference)]:min-h-[2239px]">
+        {/* Not in a LazySection: setting up the pin mid-scroll cancels a nav jump
+            that is passing through, so it has to be ready before one starts. */}
+        <Suspense fallback={<div className="min-h-[70vh] bg-transparent opacity-0" aria-hidden="true" />}>
+          <JourneySection />
+        </Suspense>
       </div>
 
       {/* SECTION 3: WHY TAXSENSE / COMPARISON */}
@@ -497,11 +496,13 @@ export default function LandingPage({ onStart }: LandingPageProps) {
 
       {/* Privacy Policy + Terms of Service -- own real content, not a
           second scroll target aliased to Security */}
-      <LazySection>
-        <Suspense fallback={<div className="min-h-[40vh] bg-transparent opacity-0" aria-hidden="true" />}>
-          <LegalSection />
-        </Suspense>
-      </LazySection>
+      <div id="legal" className="w-full scroll-mt-28">
+        <LazySection>
+          <Suspense fallback={<div className="min-h-[40vh] bg-transparent opacity-0" aria-hidden="true" />}>
+            <LegalSection />
+          </Suspense>
+        </LazySection>
+      </div>
 
       {/* SECTION 9: FAQ */}
       <div id="faq" className="w-full scroll-mt-28">
@@ -568,10 +569,10 @@ export default function LandingPage({ onStart }: LandingPageProps) {
                 <div className="space-y-2.5">
                   <h4 className="text-2xs font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Product</h4>
                   <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400 font-medium">
-                    <li><button onClick={() => handleScrollTo('comparison')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Regime Optimizer</button></li>
-                    <li><button onClick={() => handleScrollTo('interactive-showcase')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">OCR Form 16 Parser</button></li>
-                    <li><button onClick={() => handleScrollTo('copilot')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">AI Copilot Chat</button></li>
-                    <li><button onClick={() => handleScrollTo('refund-finder')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Deduction Vault</button></li>
+                    <li><button onClick={() => scrollToSection('comparison')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Regime Optimizer</button></li>
+                    <li><button onClick={() => scrollToSection('interactive-showcase')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">OCR Form 16 Parser</button></li>
+                    <li><button onClick={() => scrollToSection('copilot')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">AI Copilot Chat</button></li>
+                    <li><button onClick={() => scrollToSection('refund-finder')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Deduction Vault</button></li>
                   </ul>
                 </div>
 
@@ -579,9 +580,9 @@ export default function LandingPage({ onStart }: LandingPageProps) {
                 <div className="space-y-2.5">
                   <h4 className="text-2xs font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Resources</h4>
                   <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400 font-medium">
-                    <li><button onClick={() => handleScrollTo('comparison')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Tax Slabs 2025-26</button></li>
-                    <li><button onClick={() => handleScrollTo('interactive-showcase')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">AY 2026-27 Guide</button></li>
-                    <li><button onClick={() => handleScrollTo('security')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Security Specs</button></li>
+                    <li><button onClick={() => scrollToSection('comparison')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Tax Slabs 2025-26</button></li>
+                    <li><button onClick={() => scrollToSection('interactive-showcase')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">AY 2026-27 Guide</button></li>
+                    <li><button onClick={() => scrollToSection('security')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Security Specs</button></li>
                   </ul>
                 </div>
 
@@ -589,9 +590,9 @@ export default function LandingPage({ onStart }: LandingPageProps) {
                 <div className="space-y-2.5">
                   <h4 className="text-2xs font-mono font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Legal & Trust</h4>
                   <ul className="space-y-2 text-xs text-slate-600 dark:text-slate-400 font-medium">
-                    <li><button onClick={() => handleScrollTo('privacy-policy')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Privacy Policy</button></li>
-                    <li><button onClick={() => handleScrollTo('terms-of-service')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Terms of Service</button></li>
-                    <li><button onClick={() => handleScrollTo('security')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Trust Center</button></li>
+                    <li><button onClick={() => scrollToSection('privacy-policy', 'legal')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Privacy Policy</button></li>
+                    <li><button onClick={() => scrollToSection('terms-of-service', 'legal')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Terms of Service</button></li>
+                    <li><button onClick={() => scrollToSection('security')} className="hover:text-[#0B1730] dark:hover:text-white transition-colors">Trust Center</button></li>
                   </ul>
                 </div>
               </div>

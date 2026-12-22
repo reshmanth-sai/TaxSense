@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildTaxData, calculateTax } from '../../../utils/taxCalculator';
-import { landingRegimeTax } from './landingTax';
+import { landingRegimeTax, regimeTippingPoint } from './landingTax';
 
 describe('landingRegimeTax', () => {
   it('computes zero new-regime tax for 12,75,000 salary with no deductions', () => {
@@ -45,5 +45,26 @@ describe('landingRegimeTax', () => {
       oldTax: expected.oldRegime.totalTaxPayable,
       newTax: expected.newRegime.totalTaxPayable,
     });
+  });
+});
+
+describe('regimeTippingPoint', () => {
+  it('returns null when the new regime charges nothing', () => {
+    expect(regimeTippingPoint(600000)).toBeNull();
+    expect(regimeTippingPoint(1200000)).toBeNull();
+  });
+
+  // Every salary the landing-page slider can select.
+  it('is the first ₹1,000 step at which the old regime wins, across the slider range', () => {
+    for (let salary = 600000; salary <= 3000000; salary += 50000) {
+      let expected: number | null = null;
+      for (let claim = 0; claim <= salary; claim += 1000) {
+        const { oldTax, newTax } = landingRegimeTax(salary, { hra: claim });
+        if (oldTax < newTax) { expected = claim; break; }
+      }
+      expect(regimeTippingPoint(salary), `salary ${salary}`).toBe(expected);
+      // The deductions slider stops at ₹10,00,000, so the crossover must be reachable.
+      if (expected !== null) expect(expected).toBeLessThanOrEqual(1000000);
+    }
   });
 });

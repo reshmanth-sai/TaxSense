@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { TrendingUp, Sparkles, CheckCircle2, ArrowRight, HelpCircle } from 'lucide-react';
 import { PremiumCard } from './helpers/PremiumCard';
-import { landingRegimeTax } from './helpers/landingTax';
+import { landingRegimeTax, regimeTippingPoint } from './helpers/landingTax';
 
 export const TippingPointVisualizer: React.FC = React.memo(() => {
   const [ctc, setCtc] = useState(1500000);
@@ -13,9 +13,7 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
   const diff = Math.abs(oldTax - newTax);
   const winner = newTax <= oldTax ? 'New Tax Regime' : 'Old Tax Regime';
 
-  // Tipping point calculation: Deductions threshold required to make Old Regime better than New Regime
-  // Approximately if deductions exceed ~₹3.75L to ₹4.25L depending on CTC slab
-  const requiredDeductionThreshold = Math.round(ctc * 0.22);
+  const tippingPoint = useMemo(() => regimeTippingPoint(ctc), [ctc]);
 
   return (
     <section className="py-24 md:py-28 px-6 max-w-5xl mx-auto space-y-16">
@@ -76,7 +74,7 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
             <input
               type="range"
               min="0"
-              max="600000"
+              max="1000000"
               step="25000"
               value={claimedDeductions}
               onChange={(e) => setClaimedDeductions(Number(e.target.value))}
@@ -84,8 +82,8 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
             />
             <div className="flex justify-between text-2xs font-mono text-slate-400">
               <span>₹0 (No Claims)</span>
-              <span>₹3 Lakhs</span>
-              <span>₹6 Lakhs (High Claims)</span>
+              <span>₹5 Lakhs</span>
+              <span>₹10 Lakhs (High Claims)</span>
             </div>
           </div>
         </div>
@@ -136,7 +134,11 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
           <div className="space-y-1">
             <span className="font-bold text-slate-900 dark:text-white block">Tipping Point Insight:</span>
             <p className="leading-relaxed">
-              At your CTC of <strong>₹{ctc.toLocaleString('en-IN')}</strong>, you need total tax deductions exceeding <strong>₹{requiredDeductionThreshold.toLocaleString('en-IN')}</strong> to make the Old Tax Regime cheaper than the New Regime.
+              {tippingPoint === null ? (
+                <>At your CTC of <strong>₹{ctc.toLocaleString('en-IN')}</strong>, no amount of deductions makes the Old Tax Regime cheaper than the New Regime.</>
+              ) : (
+                <>At your CTC of <strong>₹{ctc.toLocaleString('en-IN')}</strong>, you need total tax deductions of about <strong>₹{tippingPoint.toLocaleString('en-IN')}</strong> or more to make the Old Tax Regime cheaper than the New Regime.</>
+              )}
             </p>
           </div>
         </div>
