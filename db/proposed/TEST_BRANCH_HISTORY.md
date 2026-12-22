@@ -2,7 +2,20 @@
 
 The branch is `hardening-test` (`br-crimson-shadow-bie9ckml`, endpoint `ep-holy-night-biiolezu`). **Production (`br-rough-resonance-bifecb2f`) has none of these drafts.**
 
-Rules:
+**Since 2026-12-22 the drafts are real migrations**, `db/migrations/003` to `008` (002 was already taken by `002_workspace_version.sql`). New changes go in `db/migrations/` and run with `npm run db:migrate`, not through this folder. The drafts stay only as the record of what was applied when.
+
+| Draft | Migration | sha256 of the migration |
+|---|---|---|
+| 002_least_privilege | `003_least_privilege.sql` | `cd1541b770d9a23570b459a6b44a9901c34b4e46297a2a958c69f9d5022610ca` |
+| 003_rls | `004_rls.sql` | `3bbd7e2c9a1bd2ad16cbfaec1bf771c489da5a7acc22d33423dcb81c0560144f` |
+| 004_login_function | `005_login_function.sql` | `d49321a680521531462fa6f6c3506e32a38e2a0962f8dcfbf166f4c29dddc5cc` |
+| 005_workspace_version_grant | `006_workspace_version_grant.sql` | `862256721d6208c94574360bba99688a7395c5a83bed0235de9f728a240715c7` |
+| 006_account_deletion | `007_account_deletion.sql` | `8636c5eb1e85dfe830493b734620ce93c57944dcb96d061fe7b80c6111d0d869` |
+| 007_idle_sessions | `008_idle_sessions.sql` | `cf14e2125acc8a39f6041bc374ff3be3aa5ddf1126af5b26a1dca87a54166b42` |
+
+Only comments differ from the drafts. Applied to `hardening-test` on 2026-12-22 with `npm run db:migrate`, after the endpoint and branch marker checks. `tests/integration/migrations.test.ts` runs them from a production-like start (001 only, with data) and compares the result with this branch.
+
+Rules for the drafts:
 - **Forward-only.** A file listed here is never edited again; any further change is a new numbered draft.
 - `apply-forward-to-test-branch.mts` refuses to apply any file that is already listed.
 

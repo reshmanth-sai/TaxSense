@@ -52,13 +52,15 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 ### Database
 - Migrations only go forward; there are no down scripts. Every migration runs in one transaction, so a failed migration leaves nothing half-applied.
 - Before applying a migration to production, create a Neon branch (or note the time) so production can be restored to that point with Neon's branch restore.
-- **The 002–007 release (least-privilege role, RLS, login function, version grant, account deletion, idle sign-out)** ships together with the wave 10 app code:
+- **`npm run db:migrate` runs against whatever `DATABASE_URL` is, including the one in a local `.env`, and asks nothing.** Check the endpoint first. To rehearse, run `npx vitest run --config vitest.integration.config.ts tests/integration/migrations.test.ts`.
+- `003_least_privilege.sql` creates `taxsense_app` without a login. After the first production run, give it a password as the owner (`ALTER ROLE taxsense_app LOGIN PASSWORD …`; create it with SQL only, never in the Neon console, which would let it bypass RLS) and put its URL in `APP_DATABASE_URL`.
+- **The 002–008 release (workspace version, least-privilege role, RLS, login function, version grant, account deletion, idle sign-out)** ships together with the wave 10 app code:
   - Rolling the app back to a build from before wave 10 needs `DATABASE_URL` (owner) in the runtime environment again, because older builds connect as the owner. Re-add it, redeploy the old build, and remove it again once the new build is back.
   - Rolling the database back instead (restoring the pre-release branch) drops every sign-in and workspace saved since the release. Prefer fixing forward.
 
 ### Bad configuration
 - `Refusing database role that bypasses RLS`: `APP_DATABASE_URL` points at the owner. Set it to the `taxsense_app` URL and redeploy.
-- `Database permission denied`: a migration grant is missing (draft 005 was found this way). Apply the missing grant; do not switch the app to the owner login.
+- `Database permission denied`: a migration grant is missing (`006_workspace_version_grant.sql` was found this way). Apply the missing grant; do not switch the app to the owner login.
 
 ## 5. Common incidents
 

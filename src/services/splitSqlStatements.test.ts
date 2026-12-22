@@ -86,7 +86,7 @@ describe('splitSqlStatements', () => {
     expect(splitSqlStatements(sql)).toEqual(['SELECT 1']);
   });
 
-  it('h. splits a realistic migration modelled on 004_login_function.sql.draft cleanly', () => {
+  it('h. splits a realistic migration modelled on 005_login_function.sql cleanly', () => {
     const sql = `
 -- DRAFT 004: login function; comments may contain ; and $1, $2.
 SET LOCAL ROLE taxsense_owner;
@@ -187,7 +187,7 @@ RESET ROLE;
     expect(statements[7]).toBe('RESET ROLE');
   });
 
-  it('splits an RLS migration block modelled on 003_rls.sql.draft cleanly', () => {
+  it('splits an RLS migration block modelled on 004_rls.sql cleanly', () => {
     const sql = `
 -- 003 RLS draft; comments with $1 and ;
 SET LOCAL ROLE taxsense_owner;

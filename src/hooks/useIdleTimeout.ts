@@ -7,7 +7,7 @@ const SHARED_ACTIVE_KEY = 'taxsense_last_active_any_tab';
 const IDLE_LIMIT_MS = 30 * 60 * 1000;
 const CHECK_EVERY_MS = 30_000;
 const WRITE_EVERY_MS = 5_000;
-const RENEW_EVERY_MS = 10 * 60 * 1000; // see GUEST_SESSION_TTL_SECONDS in services/security/session.ts and db/proposed/007
+const RENEW_EVERY_MS = 10 * 60 * 1000; // see GUEST_SESSION_TTL_SECONDS in services/security/session.ts and db/migrations/008
 const RENEW_RETRY_MS = 60_000;
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'];
 

@@ -4,7 +4,7 @@ import { neon } from '@neondatabase/serverless';
 import { assertTestDatabaseIdentity, assertTestDatabaseUrl } from './guards';
 
 /**
- * Proofs for db/proposed/002 + 003 (rev 2) + 004 (rev 3, login option B) on the
+ * Proofs for db/migrations/003 to 005 (roles, RLS, login function) on the
  * Neon hardening-test branch. Test ids follow the independent reviews (R1 Claude
  * architect, R2 and R3 Gemini).
  *
