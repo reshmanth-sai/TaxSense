@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { useState, useEffect } from 'react';
 import { TaxData, CapitalGainsSummary, TaxpayerDetails } from '../types';
+import { buildTaxData, calculateTax } from '../utils/taxCalculator';
 import { lotsFromTransactions } from '../utils/capitalGains/fifoEngine';
 
 // K11-FU1: the cloud copy leaves out lots; rebuild them from the trades exactly as the upload does.
@@ -438,9 +439,22 @@ const withActiveProfileSaved = (state: TaxStoreState): TaxProfile[] =>
       : p
   );
 
-const formTypeFor = (income: IncomeProfile, multiHouse: boolean, foreignAssets: boolean): 'ITR-1' | 'ITR-2' =>
+// ITR-1 cannot be used with a loss brought forward or to carry forward.
+const leavesPropertyLoss = (income: IncomeProfile, deductions: ConfirmedDeductions): boolean => {
+  const { recommendedRegime, oldRegime } = calculateTax(buildTaxData(income, deductions));
+  return recommendedRegime === 'OLD' && oldRegime.propertyLossCarriedForward > 0;
+};
+
+const formTypeFor = (
+  income: IncomeProfile,
+  deductions: ConfirmedDeductions,
+  multiHouse: boolean,
+  foreignAssets: boolean
+): 'ITR-1' | 'ITR-2' =>
   (income.stcg ?? 0) !== 0 || (income.ltcg ?? 0) !== 0 ||
-  (income.broughtForwardStcl ?? 0) > 0 || (income.broughtForwardLtcl ?? 0) > 0 || income.grossSalary > 5000000 || multiHouse || foreignAssets
+  (income.broughtForwardStcl ?? 0) > 0 || (income.broughtForwardLtcl ?? 0) > 0 ||
+  (income.broughtForwardPropertyLoss ?? 0) > 0 || income.grossSalary > 5000000 || multiHouse || foreignAssets ||
+  leavesPropertyLoss(income, deductions)
     ? 'ITR-2'
     : 'ITR-1';
 
@@ -452,7 +466,7 @@ const openProfile = (profile: TaxProfile) => ({
   uploadedFiles: profile.uploadedFiles,
   chatHistory: profile.chatHistory ?? defaultChatHistory,
   // Profiles saved before this field existed, and new ones, get it from their figures.
-  formType: profile.formType ?? formTypeFor(profile.incomeProfile, profile.multiHouse ?? false, profile.foreignAssets ?? false),
+  formType: profile.formType ?? formTypeFor(profile.incomeProfile, profile.confirmedDeductions, profile.multiHouse ?? false, profile.foreignAssets ?? false),
   multiHouse: profile.multiHouse ?? false,
   foreignAssets: profile.foreignAssets ?? false,
 });
@@ -592,7 +606,7 @@ export const useTaxStore = create<TaxStoreState>()(
           const updatedProfile = { ...state.incomeProfile, ...sanitizedProfile };
           return {
             incomeProfile: updatedProfile,
-            formType: formTypeFor(updatedProfile, state.multiHouse, state.foreignAssets),
+            formType: formTypeFor(updatedProfile, state.confirmedDeductions, state.multiHouse, state.foreignAssets),
           };
         }),
 
@@ -626,7 +640,14 @@ export const useTaxStore = create<TaxStoreState>()(
           } else if (key === 'hraExemption') {
             updatedDeductions['HRA exemption'] = sanitizedValue;
           }
-          return { confirmedDeductions: updatedDeductions };
+          const formFor = (deductions: ConfirmedDeductions) =>
+            formTypeFor(state.incomeProfile, deductions, state.multiHouse, state.foreignAssets);
+          const formType = formFor(updatedDeductions);
+          return {
+            confirmedDeductions: updatedDeductions,
+            // Only when this edit changes the form, so a manual choice is kept.
+            ...(formType !== formFor(state.confirmedDeductions) ? { formType } : {}),
+          };
         }),
 
       addChatMessage: (message, profileId) =>
@@ -686,7 +707,7 @@ export const useTaxStore = create<TaxStoreState>()(
         set((state) => {
           return {
             multiHouse: val,
-            formType: formTypeFor(state.incomeProfile, val, state.foreignAssets),
+            formType: formTypeFor(state.incomeProfile, state.confirmedDeductions, val, state.foreignAssets),
           };
         }),
 
@@ -694,7 +715,7 @@ export const useTaxStore = create<TaxStoreState>()(
         set((state) => {
           return {
             foreignAssets: val,
-            formType: formTypeFor(state.incomeProfile, state.multiHouse, val),
+            formType: formTypeFor(state.incomeProfile, state.confirmedDeductions, state.multiHouse, val),
           };
         }),
 

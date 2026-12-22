@@ -441,6 +441,12 @@ const RegimeComparison = React.memo(({ hideHero = false }: { hideHero?: boolean 
                   you file by the due date.
                 </p>
               )}
+              {oldRegime.propertyLossCarriedForward > 0 && (
+                <p className="mt-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  House-property loss left to carry forward: {formatINR(oldRegime.propertyLossCarriedForward)}, only if you file
+                  under the old regime. It can reduce rental income for up to 8 years after the year of the loss.
+                </p>
+              )}
             </motion.div>
           )}
 

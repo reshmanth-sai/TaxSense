@@ -2,15 +2,17 @@
 
 Research date: 2026-12-15.
 
-Status, 2026-12-22: Q1, Q2, Q3, Q5, Q6 and Q7 are implemented in `src/utils/taxCalculator.ts`, except 80CCH. So are the old-regime slabs for ages 60 to 79 and 80 or above. Q4 is still open. The sections below describe the engine as it was on 2026-12-15. None of it has been checked by a tax professional or against the statute text. Choices made where the sources are silent, for the reviewer to confirm:
+Status, 2026-12-22: Q1, Q2, Q3, Q5, Q6 and Q7 are implemented in `src/utils/taxCalculator.ts`. So are the old-regime slabs for ages 60 to 79 and 80 or above. Q4 is still open. The sections below describe the engine as it was on 2026-12-15. None of it has been checked by a tax professional or against the statute text. Choices made where the sources are silent, for the reviewer to confirm:
 
 - Q1: the 25% and 37% tiers look at income without 111A/112A gains, and total income above 2 crore that misses those tiers pays 15%. For marginal relief, the comparison at a threshold cuts slab income first, then LTCG, then STCG. Dividends are not identified separately, so they get the normal surcharge rate, not the 15% cap.
 - Q3: in the old regime the rebate still covers 111A tax. Unused basic exemption is used against STCG before LTCG.
 - Q4: all LTCG still counts toward the new-regime ₹12 lakh limit, because the ITR-1 and ITR-2 portal rules differ. This can overstate tax, never understate it. A second search on 2026-12-22 found conflicting sources and did not settle it.
 - Q5: losses from earlier years are used after this year's. The long-term loss goes first, against LTCG; then the short-term loss, against STCG before LTCG. The user confirms the 8-year and filed-on-time conditions; the app does not check them.
 - Q7: without an employer type, the old-regime 80CCD(2) cap is 10%. Without a basic salary, basic is taken as 40% of gross. An amount a person aged 60 or over enters under 80TTA counts as 80TTB.
-- Q7: rent is one total across properties. A house-property loss above the limit is not carried forward.
-- Q7, 80CCH: unchanged. The engine still allows it in the new regime, against S1 rule 350, but no screen asks for it.
+- Q7: rent is one total across properties.
+- Q7, property loss carry-forward: S4 (read again 2026-12-22) says an old-regime let-out loss above ₹2 lakh carries forward for 8 years, and a new-regime one "cannot be carry forward". A loss from earlier years is used only against rent left after this year's interest, and only in the old regime; S4 does not say whether the new regime allows that. If a loss has to be set off against share gains, the tax does not fall, so it can be overstated.
+- S4 also says ITR-1 cannot be used with a loss brought forward or to carry forward, so the app moves to ITR-2.
+- Q7, 80CCH: the amount is treated as the person's own contribution, 80CCH(1): old regime only (S1 rule 350), up to 60% of gross salary (rule 347). S4 lists 80CCH under both regimes without naming a sub-section; the department's deductions page (search excerpt) describes 80CCH(2) as the government's share. That share is not supported separately, and no screen asks for either.
 
 Scope: resident individual, Income-tax Act 1961 as amended by the Finance Act 2025 (AY 2026-27 = FY 2025-26). The Income-tax Act 2025 applies from tax year 2026-27 onward and is out of scope.
 

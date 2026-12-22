@@ -389,7 +389,7 @@ describe('calculateTax - new regime only allows a small allowlist of deductions'
     );
   });
 
-  it('does apply 80CCD(2) employer NPS and 80CCH, but no let-out loss against salary', () => {
+  it('applies 80CCD(2) employer NPS, but not 80CCH(1) or a let-out loss against salary', () => {
     const result = calculateTax(
       baseInput({
         grossSalary: 1000000,
@@ -399,7 +399,13 @@ describe('calculateTax - new regime only allows a small allowlist of deductions'
         section24bLetOut: 20000,
       })
     );
-    expect(result.newRegime.totalDeductions).toBe(75000 + 14000 + 5000);
+    expect(result.newRegime.totalDeductions).toBe(75000 + 14000);
+    expect(result.oldRegime.totalDeductions).toBe(50000 + 10000 + 5000 + 20000);
+  });
+
+  it('limits 80CCH(1) to 60% of salary in the old regime', () => {
+    const result = calculateTax(baseInput({ grossSalary: 500000, deduction80CCH: 400000 }));
+    expect(result.oldRegime.totalDeductions).toBe(50000 + 300000);
   });
 });
 
@@ -449,6 +455,31 @@ describe('calculateTax - house property', () => {
     const result = calculateTax(baseInput({ ...salary, rentReceived: 300000, section24bLetOut: 500000 }));
     expect(result.newRegime.taxableIncome).toBe(1925000);
     expect(result.oldRegime.taxableIncome).toBe(1950000 - 200000); // loss of 2,90,000, capped
+  });
+
+  it('carries forward the loss above 2,00,000 in the old regime only', () => {
+    const result = calculateTax(baseInput({ ...salary, rentReceived: 300000, section24bLetOut: 500000 }));
+    expect(result.oldRegime.propertyLossCarriedForward).toBe(90000); // 5,00,000 - 2,10,000 - 2,00,000
+    expect(result.newRegime.propertyLossCarriedForward).toBe(0);
+  });
+
+  it('carries forward a loss there is no other income to absorb', () => {
+    const result = calculateTax(baseInput({ otherIncome: 50000, section24bLetOut: 180000 }));
+    expect(result.oldRegime.homeLoanInterest).toBe(50000);
+    expect(result.oldRegime.propertyLossCarriedForward).toBe(130000);
+  });
+
+  it('uses an earlier loss only against the rent left after interest, in the old regime only', () => {
+    const result = calculateTax(
+      baseInput({ ...salary, rentReceived: 300000, section24bLetOut: 100000, broughtForwardPropertyLoss: 150000 })
+    );
+    expect(result.oldRegime.taxableIncome).toBe(1950000); // 1,10,000 of rent left, all cancelled
+    expect(result.oldRegime.propertyLossCarriedForward).toBe(40000);
+    expect(result.newRegime.taxableIncome).toBe(1925000 + 110000);
+
+    const noRent = calculateTax(baseInput({ ...salary, broughtForwardPropertyLoss: 150000 }));
+    expect(noRent.oldRegime.taxableIncome).toBe(1950000);
+    expect(noRent.oldRegime.propertyLossCarriedForward).toBe(150000);
   });
 
   it('shares one 2,00,000 limit between a home and a let-out property', () => {
@@ -510,13 +541,13 @@ describe('calculateTax - refund vs owed', () => {
 describe('isDeductionAllowedInNewRegime', () => {
   it('allows exactly the new-regime allowlist', () => {
     expect(isDeductionAllowedInNewRegime('80CCD(2)')).toBe(true);
-    expect(isDeductionAllowedInNewRegime('80CCH')).toBe(true);
     expect(isDeductionAllowedInNewRegime('standardDeductionNew')).toBe(true);
     expect(isDeductionAllowedInNewRegime('section24bLetOut')).toBe(true);
   });
 
   it('disallows old-regime-only deductions', () => {
     expect(isDeductionAllowedInNewRegime('80C')).toBe(false);
+    expect(isDeductionAllowedInNewRegime('80CCH')).toBe(false);
     expect(isDeductionAllowedInNewRegime('80D')).toBe(false);
     expect(isDeductionAllowedInNewRegime('HRA')).toBe(false);
     expect(isDeductionAllowedInNewRegime('section24b')).toBe(false);
@@ -539,10 +570,8 @@ describe('getNewRegimeAllowedDeductions', () => {
     expect(result['80CCD(2)']).toBe(56000); // 14% of (1000000*0.4=400000)
   });
 
-  it('includes 80CCH uncapped', () => {
-    const result = getNewRegimeAllowedDeductions(baseInput({ deduction80CCH: 15000 }));
-    expect(result['80CCH']).toBe(15000);
-    expect(result.total).toBe(15000);
+  it('leaves out 80CCH', () => {
+    expect(getNewRegimeAllowedDeductions(baseInput({ deduction80CCH: 15000 })).total).toBe(0);
   });
 });
 
@@ -642,6 +671,6 @@ describe('buildTaxData', () => {
     );
     const result = calculateTax(taxData);
     // No rent, so the let-out interest has nothing to reduce in the new regime.
-    expect(result.newRegime.totalDeductions).toBe(75000 + 140000 + 20000);
+    expect(result.newRegime.totalDeductions).toBe(75000 + 140000);
   });
 });

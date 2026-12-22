@@ -56,6 +56,8 @@ export class ExportService {
         houseProperty: {
           netRent: currentRegimeBreakdown.netRent,
           loanInterestDeducted: currentRegimeBreakdown.homeLoanInterest,
+          earlierLossUsed: currentRegimeBreakdown.pastPropertyLossUsed,
+          lossCarriedForward: currentRegimeBreakdown.propertyLossCarriedForward,
         },
         capitalGains: formType === 'ITR-2' ? {
           shortTerm: taxData.stcg || 0,
@@ -210,6 +212,12 @@ export class ExportService {
       }
       if (currentRegimeBreakdown.homeLoanInterest > 0) {
         items.push(['Home Loan Interest Deducted (Sec 24b)', formatVal(currentRegimeBreakdown.homeLoanInterest)]);
+      }
+      if (currentRegimeBreakdown.pastPropertyLossUsed > 0) {
+        items.push(['House-Property Loss From Earlier Years', formatVal(currentRegimeBreakdown.pastPropertyLossUsed)]);
+      }
+      if (currentRegimeBreakdown.propertyLossCarriedForward > 0) {
+        items.push(['House-Property Loss Carried Forward', formatVal(currentRegimeBreakdown.propertyLossCarriedForward)]);
       }
 
       if (formType === 'ITR-2') {

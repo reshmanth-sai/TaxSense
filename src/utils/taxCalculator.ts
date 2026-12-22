@@ -171,7 +171,7 @@ function surchargeAfterRelief(rules: Rules, slabIncome: number, stcg: number, lt
 
 type RegimeIncome = Pick<
   TaxRegimeBreakdown,
-  'grossTotalIncome' | 'totalDeductions' | 'standardDeduction' | 'employerNps' | 'homeLoanInterest' | 'depositInterest' | 'netRent'
+  'grossTotalIncome' | 'totalDeductions' | 'standardDeduction' | 'employerNps' | 'homeLoanInterest' | 'pastPropertyLossUsed' | 'propertyLossCarriedForward' | 'depositInterest' | 'netRent'
 >;
 
 /** Everything after taxable income is known: slabs, rebate, surcharge, cess, balance. */
@@ -228,8 +228,15 @@ export function calculateTax(data: TaxData): TaxCalculation {
   const capped80TTB = Math.min(50000, Math.max(0, Number(data.deduction80TTB) || 0));
   const cappedSec24b = Math.min(200000, Math.max(0, data.section24b)); // home loan interest max 2L
   const letOutInterest = Math.max(0, Number(data.section24bLetOut) || 0);
-  // Old regime: interest cancels rent in full, but a property loss takes at most ₹2L off other income.
-  const oldHomeLoanInterest = Math.min(cappedSec24b + letOutInterest, netRent + 200000);
+  // Old regime: interest cancels rent in full, then a property loss takes at most ₹2L off
+  // other income. The rest is carried forward, and in later years reduces only rent.
+  const oldInterest = cappedSec24b + letOutInterest;
+  const oldHomeLoanInterest = Math.min(
+    oldInterest,
+    netRent + Math.min(200000, oldNetSalary - oldStandardDeduction + data.otherIncome + stcg + ltcg)
+  );
+  const pastPropertyLoss = Math.max(0, Number(data.broughtForwardPropertyLoss) || 0);
+  const pastPropertyLossUsed = Math.min(pastPropertyLoss, Math.max(0, netRent - oldInterest));
   
   // Additional expanded deductions
   const capped80CCD1B = Math.min(50000, Math.max(0, Number(data.deduction80CCD1B) || 0)); // stand-alone NPS
@@ -238,7 +245,8 @@ export function calculateTax(data: TaxData): TaxCalculation {
     Math.min(Math.round((basic * percent) / 100), Math.max(0, Number(data.deduction80CCD2) || 0));
   const oldEmployerNps = employerNps(data.employerType === 'government' ? 14 : 10);
   const newEmployerNps = employerNps(14);
-  const capped80CCH = Math.max(0, Number(data.deduction80CCH) || 0); // Agniveer corpus fund
+  // Own Agniveer Corpus Fund contribution, 80CCH(1): old regime only, up to 60% of salary.
+  const capped80CCH = Math.min(Math.round(data.grossSalary * 0.6), Math.max(0, Number(data.deduction80CCH) || 0));
   const capped80DD = Math.min(125000, Math.max(0, Number(data.deduction80DD) || 0)); // disability
   const capped80U = Math.min(125000, Math.max(0, Number(data.deduction80U) || 0)); // self disability
   const capped80DDB = Math.min(100000, Math.max(0, Number(data.deduction80DDB) || 0)); // specified diseases
@@ -257,6 +265,7 @@ export function calculateTax(data: TaxData): TaxCalculation {
     interestExemption + 
     data.deduction80G + 
     oldHomeLoanInterest +
+    pastPropertyLossUsed +
     capped80CCD1B +
     oldEmployerNps +
     capped80CCH +
@@ -275,19 +284,22 @@ export function calculateTax(data: TaxData): TaxCalculation {
     standardDeduction: oldStandardDeduction,
     employerNps: oldEmployerNps,
     homeLoanInterest: oldHomeLoanInterest,
+    pastPropertyLossUsed,
+    propertyLossCarriedForward: oldInterest - oldHomeLoanInterest + pastPropertyLoss - pastPropertyLossUsed,
     depositInterest: interestExemption,
     netRent,
   }, data.tdsDeducted);
 
   // --- NEW REGIME CALCULATION ---
-  // New regime allows: standard deduction ₹75,000 + 80CCD(2) employer NPS (14%) + 80CCH Agniveer.
-  // Let-out loan interest can cancel rent but never reduces salary or other income.
+  // New regime allows: standard deduction ₹75,000 + 80CCD(2) employer NPS (14%).
+  // Let-out loan interest can cancel rent but never reduces salary or other income, and
+  // what is left is not carried forward.
   const newStandardDeduction = Math.min(data.standardDeductionNew, data.grossSalary);
   const newHomeLoanInterest = Math.min(letOutInterest, netRent);
   const newBaseSalaryTotal = data.grossSalary + data.otherIncome + netRent;
   const newGrossTotalIncome = newBaseSalaryTotal + stcg + ltcg;
   
-  const newTotalDeductions = newStandardDeduction + newEmployerNps + capped80CCH + newHomeLoanInterest;
+  const newTotalDeductions = newStandardDeduction + newEmployerNps + newHomeLoanInterest;
   const newSlabTaxableIncome = Math.max(0, newBaseSalaryTotal - newTotalDeductions);
   const newBreakdown = settle({ regime: 'NEW', slabs: SLABS.NEW }, newSlabTaxableIncome, capitalGains, {
     grossTotalIncome: newGrossTotalIncome,
@@ -295,6 +307,8 @@ export function calculateTax(data: TaxData): TaxCalculation {
     standardDeduction: newStandardDeduction,
     employerNps: newEmployerNps,
     homeLoanInterest: newHomeLoanInterest,
+    pastPropertyLossUsed: 0,
+    propertyLossCarriedForward: 0,
     depositInterest: 0,
     netRent,
   }, data.tdsDeducted);
@@ -315,7 +329,6 @@ export function calculateTax(data: TaxData): TaxCalculation {
 export function isDeductionAllowedInNewRegime(sectionKey: string): boolean {
   const allowed = [
     '80CCD(2)',
-    '80CCH',
     'standardDeductionNew',
     'section24bLetOut'
   ];
@@ -325,11 +338,9 @@ export function isDeductionAllowedInNewRegime(sectionKey: string): boolean {
 export function getNewRegimeAllowedDeductions(data: TaxData) {
   const basic = data.basicSalary || Math.round(data.grossSalary * 0.4);
   const capped80CCD2 = Math.min(Math.round(basic * 0.14), Math.max(0, Number(data.deduction80CCD2) || 0));
-  const capped80CCH = Math.max(0, Number(data.deduction80CCH) || 0);
   return {
     '80CCD(2)': capped80CCD2,
-    '80CCH': capped80CCH,
-    total: capped80CCD2 + capped80CCH
+    total: capped80CCD2
   };
 }
 
@@ -387,6 +398,7 @@ export function buildTaxData(
     rentReceived: i.rentReceived || 0,
     broughtForwardStcl: i.broughtForwardStcl || 0,
     broughtForwardLtcl: i.broughtForwardLtcl || 0,
+    broughtForwardPropertyLoss: i.broughtForwardPropertyLoss || 0,
     ...(i.ageGroup ? { ageGroup: i.ageGroup } : {}),
     ...(i.employerType ? { employerType: i.employerType } : {}),
     ...(i.capitalGainsSummary ? { capitalGainsSummary: i.capitalGainsSummary } : {}),

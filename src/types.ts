@@ -13,6 +13,8 @@ export interface TaxpayerDetails {
   /** Unused capital losses from earlier years, as positive amounts. */
   broughtForwardStcl?: number;
   broughtForwardLtcl?: number;
+  /** Unused house-property loss from earlier years, as a positive amount. */
+  broughtForwardPropertyLoss?: number;
 }
 
 export interface TaxData extends TaxpayerDetails {
@@ -45,7 +47,7 @@ export interface TaxData extends TaxpayerDetails {
   deduction80EEA?: number;   // First-time home buyer interest (Max 1.5L)
   deduction80GG?: number;    // Rent paid (Max 60k)
   deduction80TTB?: number;   // Senior citizen savings interest (Max 50k)
-  deduction80CCH?: number;   // Agnipath Scheme (Agniveer corpus fund)
+  deduction80CCH?: number;   // Own Agniveer Corpus Fund contribution, 80CCH(1)
   section24bLetOut?: number; // Section 24(b) for let-out property
 
   // Capital Gains for ITR-2:
@@ -153,6 +155,10 @@ export interface TaxRegimeBreakdown {
   standardDeduction: number;
   employerNps: number;
   homeLoanInterest: number;
+  /** Earlier years' house-property loss used against this year's rent. */
+  pastPropertyLossUsed: number;
+  /** Not part of totalDeductions; always zero in the new regime. */
+  propertyLossCarriedForward: number;
   /** 80TTA, or 80TTB from age 60. */
   depositInterest: number;
   /** Rent less the 30% standard deduction; part of grossTotalIncome. */

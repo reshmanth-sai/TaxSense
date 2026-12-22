@@ -166,6 +166,7 @@ describe('net capital losses', () => {
 describe('details a Form 16 does not carry', () => {
   const details = {
     ageGroup: '60to79', employerType: 'government', rentReceived: 300000, broughtForwardStcl: 1000, broughtForwardLtcl: 2000,
+    broughtForwardPropertyLoss: 3000,
   } as const;
 
   it('are stored, saved and mapped into the tax calculation', () => {
@@ -174,6 +175,29 @@ describe('details a Form 16 does not carry', () => {
     expect(incomeProfile).toMatchObject(details);
     expect(buildTaxData(incomeProfile, {})).toMatchObject(details);
     expect(sanitizeWorkspacePayload({ incomeProfile: details })).toEqual({ incomeProfile: details });
+  });
+
+  it('move the form to ITR-2 only while a property loss is left to carry forward', () => {
+    const { setIncomeProfile, updateDeduction, setFormType } = useTaxStore.getState();
+    const form = () => useTaxStore.getState().formType;
+    setIncomeProfile({
+      grossSalary: 1500000, stcg: 0, ltcg: 0, rentReceived: 0,
+      broughtForwardStcl: 0, broughtForwardLtcl: 0, broughtForwardPropertyLoss: 0,
+    });
+    updateDeduction('80C', 150000);
+    updateDeduction('80E', 500000);
+    expect(form()).toBe('ITR-1');
+    updateDeduction('section24bLetOut', 300000);
+    expect(form()).toBe('ITR-2');
+    updateDeduction('section24bLetOut', 0);
+    expect(form()).toBe('ITR-1');
+
+    setFormType('ITR-2');
+    updateDeduction('80C', 100000);
+    expect(form()).toBe('ITR-2');
+
+    setIncomeProfile({ broughtForwardPropertyLoss: 1 });
+    expect(form()).toBe('ITR-2');
   });
 
   it('are rejected when the choice is not one the app offers', () => {

@@ -236,6 +236,12 @@ Generated via TaxSense AI Copilot Workspace
                     <span>{formatINR(regimeDetails.homeLoanInterest)}</span>
                   </div>
                 )}
+                {regimeDetails.pastPropertyLossUsed > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">House-Property Loss From Earlier Years</span>
+                    <span>{formatINR(regimeDetails.pastPropertyLossUsed)}</span>
+                  </div>
+                )}
                 {regimeDetails.employerNps > 0 && (
                   <div className="flex justify-between pt-2">
                     <span className="text-slate-600 dark:text-slate-400">Employer NPS (Sec 80CCD(2))</span>
