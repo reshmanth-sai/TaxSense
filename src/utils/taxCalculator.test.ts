@@ -522,6 +522,26 @@ describe('calculateTax - house property', () => {
     expect(result.oldRegime.homeLoanInterest).toBe(200000);
     expect(result.newRegime.homeLoanInterest).toBe(0);
   });
+
+  it('takes a property loss off short-term gains when there is no other income, old regime only', () => {
+    const result = calculateTax(baseInput({ stcg: 1000000, section24b: 200000 }));
+    expect(result.oldRegime.taxableIncome).toBe(800000);
+    expect(result.oldRegime.totalTaxPayable).toBe(114400); // 20% of 8,00,000 - 2,50,000, plus cess
+    expect(result.oldRegime.propertyLossCarriedForward).toBe(0);
+    expect(result.newRegime.taxableIncome).toBe(1000000);
+  });
+
+  it('uses the loss on other income first, then short-term gains, then long-term gains', () => {
+    const ltcgOnly = calculateTax(baseInput({ otherIncome: 50000, ltcg: 900000, section24b: 200000 }));
+    expect(ltcgOnly.oldRegime.netLtcg).toBe(750000);
+    expect(ltcgOnly.oldRegime.totalTaxPayable).toBe(48750); // 12.5% of 7,50,000 - 2,50,000 - 1,25,000, plus cess
+    expect(ltcgOnly.newRegime.netLtcg).toBe(900000);
+
+    const both = calculateTax(baseInput({ stcg: 120000, ltcg: 900000, section24b: 200000 }));
+    expect(both.oldRegime.netLtcg).toBe(820000);
+    expect(both.oldRegime.taxableIncome).toBe(both.oldRegime.grossTotalIncome - both.oldRegime.totalDeductions);
+    expect(both.capitalGains.stcg).toBe(120000);
+  });
 });
 
 describe('calculateTax - recommendation and savings', () => {
@@ -570,6 +590,16 @@ describe('calculateTax - refund vs owed', () => {
     const result = calculateTax(baseInput({ grossSalary: 550010, tdsDeducted: 1000 }));
     expect(result.oldRegime.totalTaxPayable).toBe(13002);
     expect(result.oldRegime.refundOrOwed).toBe(12000);
+  });
+
+  it('rounds an amount ending in 5 up, for a refund as well as a payment', () => {
+    const balance = (tdsDeducted: number) =>
+      calculateTax(baseInput({ grossSalary: 1500000, tdsDeducted })).newRegime.refundOrOwed;
+    const tax = calculateTax(baseInput({ grossSalary: 1500000 })).newRegime.totalTaxPayable;
+    expect(balance(tax + 125)).toBe(-130);
+    expect(balance(tax + 124)).toBe(-120);
+    expect(balance(tax - 125)).toBe(130);
+    expect(balance(tax)).toBe(0);
   });
 });
 

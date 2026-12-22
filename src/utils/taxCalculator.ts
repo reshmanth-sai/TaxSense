@@ -60,7 +60,8 @@ const isSeniorCitizen = (ageGroup?: AgeGroup) => ageGroup === '60to79' || ageGro
 /** Most that 80D can allow: ₹50,000 for senior parents plus ₹25,000 for the taxpayer's own family, or ₹50,000 from age 60. */
 export const limit80D = (ageGroup?: AgeGroup) => (isSeniorCitizen(ageGroup) ? 100000 : 75000);
 
-const roundToTen = (amount: number) => Math.round(amount / 10) * 10 || 0; // never -0
+// A 5 rounds away from zero, so a refund (negative) rounds up like a payment. `|| 0` avoids -0.
+const roundToTen = (amount: number) => Math.sign(amount) * Math.round(Math.abs(amount) / 10) * 10 || 0;
 
 /**
  * Nets this year's capital gains and losses (negative numbers are losses).
@@ -200,6 +201,7 @@ function settle(
   return {
     ...income,
     taxableIncome,
+    netLtcg: ltcg,
     taxSlabs: t.taxSlabs,
     baseTax: t.baseTax,
     rebate87A: t.rebate,
@@ -242,10 +244,12 @@ export function calculateTax(data: TaxData): TaxCalculation {
   // Old regime: interest cancels rent in full, then a property loss takes at most ₹2L off
   // other income. The rest is carried forward, and in later years reduces only rent.
   const oldInterest = cappedSec24b + letOutInterest;
-  const oldHomeLoanInterest = Math.min(
-    oldInterest,
-    netRent + Math.min(200000, oldNetSalary - oldStandardDeduction + data.otherIncome + stcg + ltcg)
-  );
+  const oldOtherHeads = oldNetSalary - oldStandardDeduction + data.otherIncome;
+  const oldHomeLoanInterest = Math.min(oldInterest, netRent + Math.min(200000, oldOtherHeads + stcg + ltcg));
+  // The loss that salary and other income could not absorb comes off share gains, highest rate first.
+  const lossOnGains = Math.max(0, oldHomeLoanInterest - netRent - oldOtherHeads);
+  const lossOnStcg = Math.min(lossOnGains, stcg);
+  const oldGains = { ...capitalGains, stcg: stcg - lossOnStcg, ltcg: ltcg - (lossOnGains - lossOnStcg) };
   const pastPropertyLoss = Math.max(0, Number(data.broughtForwardPropertyLoss) || 0);
   const pastPropertyLossUsed = Math.min(pastPropertyLoss, Math.max(0, netRent - oldInterest));
   
@@ -289,7 +293,7 @@ export function calculateTax(data: TaxData): TaxCalculation {
 
   // Slab tax applies to normal income
   const oldSlabTaxableIncome = Math.max(0, oldBaseSalaryTotal - oldTotalDeductions);
-  const oldBreakdown = settle(oldRules, oldSlabTaxableIncome, capitalGains, {
+  const oldBreakdown = settle(oldRules, oldSlabTaxableIncome, oldGains, {
     grossTotalIncome: oldGrossTotalIncome,
     totalDeductions: oldTotalDeductions,
     standardDeduction: oldStandardDeduction,

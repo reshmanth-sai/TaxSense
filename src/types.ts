@@ -164,6 +164,8 @@ export interface TaxRegimeBreakdown {
   /** Rent less the 30% standard deduction; part of grossTotalIncome. */
   netRent: number;
   taxableIncome: number;
+  /** Long-term gains this regime taxes, before the ₹1.25L exemption; an old-regime property loss can reduce them. */
+  netLtcg: number;
   taxSlabs: Array<{ slab: string; rate: string; tax: number }>;
   baseTax: number;
   rebate87A: number;

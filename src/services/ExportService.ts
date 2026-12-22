@@ -62,7 +62,7 @@ export class ExportService {
         capitalGains: formType === 'ITR-2' ? {
           shortTerm: taxData.stcg || 0,
           longTerm: taxData.ltcg || 0,
-          taxableLongTermAfterExemption: Math.max(0, calculation.capitalGains.ltcg - TAX_CONFIG.ltcgExemption112A),
+          taxableLongTermAfterExemption: Math.max(0, currentRegimeBreakdown.netLtcg - TAX_CONFIG.ltcgExemption112A),
           shortTermLossCarriedForward: calculation.capitalGains.shortTermLossCarriedForward,
           longTermLossCarriedForward: calculation.capitalGains.longTermLossCarriedForward,
           schedule112A: buildSchedule112ABlock(taxData)
