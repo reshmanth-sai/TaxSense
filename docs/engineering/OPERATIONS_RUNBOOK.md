@@ -52,7 +52,7 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 ### Database
 - Migrations only go forward; there are no down scripts. Every migration runs in one transaction, so a failed migration leaves nothing half-applied.
 - Before applying a migration to production, create a Neon branch (or note the time) so production can be restored to that point with Neon's branch restore.
-- **The 002–006 release (least-privilege role, RLS, login function, version grant, account deletion)** ships together with the wave 10 app code:
+- **The 002–007 release (least-privilege role, RLS, login function, version grant, account deletion, idle sign-out)** ships together with the wave 10 app code:
   - Rolling the app back to a build from before wave 10 needs `DATABASE_URL` (owner) in the runtime environment again, because older builds connect as the owner. Re-add it, redeploy the old build, and remove it again once the new build is back.
   - Rolling the database back instead (restoring the pre-release branch) drops every sign-in and workspace saved since the release. Prefer fixing forward.
 

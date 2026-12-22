@@ -8,7 +8,7 @@ export const SESSION_COOKIE_NAME = 'taxsense_session';
 export const CSRF_COOKIE_NAME = 'taxsense_csrf';
 export const OIDC_NONCE_COOKIE_NAME = 'taxsense_oidc_nonce';
 
-// Longer than the browser's 30-minute idle limit plus its 10-minute renewal gap (useGuestIdleTimeout.ts).
+// Longer than the browser's 30-minute idle limit plus its 10-minute renewal gap (useIdleTimeout.ts).
 export const GUEST_SESSION_TTL_SECONDS = 45 * 60;
 export const USER_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 export const OIDC_NONCE_TTL_SECONDS = 10 * 60; // 10 minutes

@@ -136,7 +136,7 @@ const SECURE_FEATURES: Feature[] = [
     hoverColorClass: 'group-hover/item:text-emerald-500 dark:group-hover/item:text-emerald-400',
     hoverContainerClass: 'group-hover/item:bg-emerald-500/10 group-hover/item:border-emerald-500/30 dark:group-hover/item:bg-emerald-400/15 dark:group-hover/item:border-emerald-400/30',
     title: '7-day sign-in',
-    description: 'Saved on our servers; sign-in lasts 7 days',
+    description: 'Saved on our servers; signs out after 30 min idle',
   },
   {
     icon: MessageSquare,

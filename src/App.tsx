@@ -22,7 +22,7 @@ const DashboardCommandCenter = lazy(() => import('./components/dashboard/Dashboa
 const PDFComputationExporter = lazy(() => import('./components/export/PDFComputationExporter').then(m => ({ default: m.PDFComputationExporter })));
 const CommandPalette = lazy(() => import('./components/CommandPalette').then(m => ({ default: m.CommandPalette })));
 import { useTaxStore, useTaxStoreHydrated, UserProfile } from './store/useTaxStore';
-import { useGuestIdleTimeout } from './hooks/useGuestIdleTimeout';
+import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { pathForStep, stepForPath, HOME_PATH } from './routes/stepRoutes';
 import { NotFoundPage } from './components/NotFoundPage';
@@ -868,8 +868,20 @@ export default function App() {
     }
   }, [hydrated, sessionChecked, location.pathname, location.search, authMode, navigate]);
 
-  // A signed-in user still in GUEST mode has work waiting to be saved: never expire it.
-  useGuestIdleTimeout(authMode === 'GUEST' && !user, () => {
+  // Never expire work that is not saved yet: a signed-in user still in GUEST mode, or a save that failed.
+  const allSaved = authMode === 'GOOGLE' ? cloudSyncStatus === 'ready' && !autosaveError : !user;
+  useIdleTimeout(authMode !== null, allSaved, () => {
+    if (authMode === 'GOOGLE') {
+      // The sign-out effect above clears the screen once the server has confirmed.
+      autosaveControllerRef.current?.flush();
+      void autosaveControllerRef.current
+        ?.idle()
+        .then(signOut)
+        .then((confirmed) => {
+          if (confirmed) alert('You were signed out after 30 minutes of inactivity. Your work is saved in your account.');
+        });
+      return;
+    }
     signOut().then((confirmed) => {
       if (confirmed) alert("Your guest tax session has expired after 30 minutes of inactivity for privacy and security.");
     });

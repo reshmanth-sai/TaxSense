@@ -151,7 +151,7 @@ test('signed in: a late AI reply stays with the person who asked, and closing th
 
   // Freeze the app's clock so the normal one-second autosave cannot be what sends this.
   await page.clock.runFor('00:05');
-  await page.clock.pauseAt(Date.now() + 60 * 60_000);
+  await page.clock.pauseAt(Date.now() + 20 * 60_000);
   await page.waitForTimeout(300);
   const before = saves.length;
   await chat.getByRole('button', { name: /clear|new|reset/i }).first().click();
@@ -250,4 +250,80 @@ test('Delete my account asks first, reports a failure honestly, then deletes and
   await expect.poll(() => logouts).toBe(1);
   await expect(page.getByText('Your account was deleted from our servers.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Document Vault', exact: true })).toHaveCount(0);
+});
+
+/** Counts session checks and sign-outs, and collects the messages shown. */
+function watchSignedIn(page: Page) {
+  const seen = { checks: 0, logouts: 0, alerts: [] as string[] };
+  page.on('dialog', (dialog) => {
+    seen.alerts.push(dialog.message());
+    void dialog.accept();
+  });
+  const overrides: Record<string, ApiOverride> = {
+    '/api/session': (route) => {
+      seen.checks++;
+      return route.fulfill(
+        json({ authenticated: true, authMode: 'GOOGLE', csrfToken: 'csrf-e2e', user: { uid: 'u1', name: 'Asha Test', email: 'e2e@example.com', providerId: 'google.com' } })
+      );
+    },
+    '/api/auth/logout': (route) => {
+      seen.logouts++;
+      return route.fulfill(json({ success: true }));
+    },
+  };
+  return { seen, overrides };
+}
+
+test('a signed-in user stays signed in while active in any tab, and is signed out after 30 idle minutes', async ({ page, context }) => {
+  const first = watchSignedIn(page);
+  const saves = await signedInFamily(page, first.overrides);
+  await page.goto('/dashboard');
+  // A clock jump would cut off a save that is still running, and unsaved work is never signed out.
+  await page.clock.runFor('00:02');
+  await expect.poll(() => saves.length).toBeGreaterThan(0);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: 'Document Vault', exact: true }).first()).toBeVisible();
+  const checksAtStart = first.seen.checks;
+  await stayActive(page, 45);
+  expect(first.seen.checks - checksAtStart).toBeGreaterThanOrEqual(3);
+
+  // Work in a second tab; the first tab sits untouched for longer than the limit.
+  const other = await context.newPage();
+  const second = watchSignedIn(other);
+  await stubApi(other, { ...second.overrides, '/api/workspace': (route) => route.fulfill(json({ assessmentYear: '2026-27', workspace: null, updatedAt: null, version: null })) });
+  await other.goto('/dashboard');
+  await expect(other.getByRole('button', { name: 'Document Vault', exact: true }).first()).toBeVisible();
+  await stayActive(other, 45);
+  expect(first.seen.logouts + second.seen.logouts).toBe(0);
+  await other.close();
+
+  await page.clock.runFor('29:00');
+  expect(first.seen.logouts).toBe(0);
+  for (let i = 0; i < 30 && first.seen.logouts === 0; i++) await page.clock.runFor('00:05');
+  await expect.poll(() => first.seen.logouts).toBe(1);
+  await expect.poll(() => first.seen.alerts.join()).toContain('30 minutes');
+  await expect(page.getByRole('button', { name: 'Document Vault', exact: true })).toHaveCount(0);
+});
+
+test('an idle signed-in user whose last change could not be saved is not signed out', async ({ page }) => {
+  const { seen, overrides } = watchSignedIn(page);
+  let failedSaves = 0;
+  await signedInFamily(page, {
+    ...overrides,
+    '/api/workspace': (route) => {
+      if (route.request().method() === 'PUT') {
+        failedSaves++;
+        return route.fulfill({ ...json({ error: 'Workspace operation failed.' }), status: 500 });
+      }
+      return route.fulfill(json({ assessmentYear: '2026-27', updatedAt: null, version: 1, workspace: { incomeProfile: asha.incomeProfile, confirmedDeductions: asha.confirmedDeductions, taxProfiles: [asha, ravi], activeProfileId: 'self' } }));
+    },
+  });
+  await page.goto('/dashboard');
+  await switchTo(page, 'Asha Test', 'Ravi Test');
+  await page.clock.runFor('00:05');
+  await expect.poll(() => failedSaves).toBeGreaterThan(0);
+  for (let i = 0; i < 8; i++) await page.clock.runFor('05:00');
+  await page.waitForTimeout(300);
+  expect(seen.logouts).toBe(0);
+  await expect(page.getByRole('button', { name: 'Document Vault', exact: true }).first()).toBeVisible();
 });

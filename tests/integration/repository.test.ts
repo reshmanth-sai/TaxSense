@@ -196,3 +196,24 @@ describe('T16: account deletion and clean-up (006)', () => {
     expect(await countFor(s.user.id)).toMatchObject({ users: 1, sessions: 1 });
   });
 });
+
+it('T17: a sign-in unused for 45 minutes ends for good; one used within that time carries on (007)', async () => {
+  const hash = tokenHash();
+  const { sessionId } = await login('Idle', hash);
+  const lastSeen = (minutes: number) =>
+    owner.query(`UPDATE public.user_sessions SET last_seen_at = now() - make_interval(mins => $2) WHERE id = $1`, [sessionId, minutes]);
+
+  await lastSeen(44);
+  expect((await repo.findActiveUserSession(hash))?.sessionId).toBe(sessionId);
+  await lastSeen(44); // the lookup above must have refreshed it, so this is a second, separate idle spell
+  expect(await repo.findActiveUserSession(hash)).not.toBeNull();
+  const [{ fresh }] = (await owner.query(
+    `SELECT last_seen_at > now() - interval '1 minute' AS fresh FROM public.user_sessions WHERE id = $1`,
+    [sessionId]
+  )) as Array<{ fresh: boolean }>;
+  expect(fresh).toBe(true);
+
+  await lastSeen(46);
+  expect(await repo.findActiveUserSession(hash)).toBeNull();
+  expect(await repo.findActiveUserSession(hash)).toBeNull(); // the refused lookup did not revive it
+});
