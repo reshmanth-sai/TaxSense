@@ -7,7 +7,8 @@ import { logEvent } from '../services/log.js';
 import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 import { handleSecurityErrorResponse } from '../services/security/session.js';
 
-const ASSESSMENT_YEAR_REGEX = /^\d{4}-\d{2}$/;
+// Must include TAX_CONFIG.assessmentYear (src/config.ts). A fixed list stops one account creating a row per made-up year.
+export const SUPPORTED_ASSESSMENT_YEARS = ['2026-27'];
 
 function resolveAssessmentYear(req: any): string | null {
   const raw =
@@ -16,7 +17,7 @@ function resolveAssessmentYear(req: any): string | null {
     '2026-27';
 
   const trimmed = raw.trim();
-  return ASSESSMENT_YEAR_REGEX.test(trimmed) ? trimmed : null;
+  return SUPPORTED_ASSESSMENT_YEARS.includes(trimmed) ? trimmed : null;
 }
 
 export async function workspaceHandler(req: any, res: any, injectedRepo?: AuthRepository) {
@@ -43,7 +44,7 @@ export async function workspaceHandler(req: any, res: any, injectedRepo?: AuthRe
 
   const assessmentYear = resolveAssessmentYear(req);
   if (!assessmentYear) {
-    sendJson(res, 400, { error: 'Invalid assessmentYear format (expected YYYY-YY).', status: 400 });
+    sendJson(res, 400, { error: 'Unsupported assessment year.', status: 400 });
     return;
   }
 

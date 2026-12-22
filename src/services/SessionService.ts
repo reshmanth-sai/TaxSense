@@ -147,16 +147,19 @@ export class SessionService {
     workspace: Record<string, any>,
     assessmentYear = '2026-27'
   ): Promise<CloudWorkspaceResponse> {
+    const body = JSON.stringify({
+      assessmentYear,
+      workspace,
+      ...(knownVersions.has(assessmentYear) && { expectedVersion: knownVersions.get(assessmentYear) }),
+    });
     return workspaceFetch(
       assessmentYear,
       {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          assessmentYear,
-          workspace,
-          ...(knownVersions.has(assessmentYear) && { expectedVersion: knownVersions.get(assessmentYear) }),
-        }),
+        body,
+        // Lets the save finish after the tab closes. Browsers reject keepalive bodies over 64 KB.
+        keepalive: new Blob([body]).size < 60_000,
       },
       'Failed to save cloud workspace'
     );

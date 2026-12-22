@@ -29,7 +29,8 @@ import { oidcNonceHandler } from '../../api/auth/nonce';
 import { logoutHandler } from '../../api/auth/logout';
 import { sessionHandler } from '../../api/session';
 import { guestSessionHandler } from '../../api/session/guest';
-import { workspaceHandler } from '../../api/workspace';
+import { SUPPORTED_ASSESSMENT_YEARS, workspaceHandler } from '../../api/workspace';
+import { TAX_CONFIG } from '../config';
 import { sanitizeWorkspacePayload, WorkspaceConflictError, WorkspaceValidationError } from '../../services/db/authRepository';
 import { RateLimitUnavailableError } from '../../services/rateLimit';
 import chatHandler from '../../api/chat';
@@ -578,6 +579,62 @@ describe('Phase 1 Authentication, Google OIDC, CSRF, Guest Isolation & Workspace
       authRepo
     );
     expect(expiredRes.statusCode).toBe(401);
+  });
+
+  it('saves only supported assessment years, so one account cannot create a row per made-up year', async () => {
+    expect(SUPPORTED_ASSESSMENT_YEARS).toContain(TAX_CONFIG.assessmentYear);
+    const challenge = await issueOidcChallenge();
+    const token = await signGoogleToken({ nonce: challenge.nonce });
+    const loginRes = createMockRes();
+    await googleAuthHandler(
+      { method: 'POST', headers: { origin: ORIGIN, cookie: challenge.cookieHeader }, body: { credential: token } },
+      loginRes,
+      { authRepo }
+    );
+    const auth = extractCookiesFromSetCookie(loginRes);
+    const put = async (ay: string) => {
+      const res = createMockRes();
+      await workspaceHandler(
+        { method: 'PUT', headers: { origin: ORIGIN, cookie: auth.cookieHeader, 'x-csrf-token': auth.csrfToken }, query: { ay }, body: { workspace: { formType: 'ITR-1' } } },
+        res,
+        authRepo
+      );
+      return res.statusCode;
+    };
+    expect(await put('1999-00')).toBe(400);
+    expect(await put('2031-32')).toBe(400);
+    expect(await put(TAX_CONFIG.assessmentYear)).toBe(200);
+  });
+
+  it('a session check renews an active guest under the same id, and logout also ends the renewed cookie', async () => {
+    const start = createMockRes();
+    await guestSessionHandler({ method: 'POST', headers: { origin: ORIGIN } }, start);
+    const guest = extractCookiesFromSetCookie(start);
+
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 40 * 60_000);
+    try {
+      const check = createMockRes();
+      await sessionHandler({ method: 'GET', headers: { cookie: guest.cookieHeader } }, check, authRepo);
+      expect(check.body.authMode).toBe('GUEST');
+      expect(check.body.csrfToken).toBe(guest.csrfToken);
+      expect(new Date(check.body.expiresAt).getTime()).toBeGreaterThan(now + 80 * 60_000);
+      const renewed = extractCookiesFromSetCookie(check);
+
+      const logout = createMockRes();
+      await logoutHandler(
+        { method: 'POST', headers: { origin: ORIGIN, cookie: guest.cookieHeader, 'x-csrf-token': guest.csrfToken } },
+        logout,
+        authRepo
+      );
+      expect(logout.statusCode).toBe(200);
+
+      const replay = createMockRes();
+      await sessionHandler({ method: 'GET', headers: { cookie: renewed.cookieHeader } }, replay, authRepo);
+      expect(replay.body.authMode).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('enforces strict guest isolation (cannot access /api/workspace) and revokes sessions on logout', async () => {

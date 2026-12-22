@@ -22,7 +22,7 @@ const DashboardCommandCenter = lazy(() => import('./components/dashboard/Dashboa
 const PDFComputationExporter = lazy(() => import('./components/export/PDFComputationExporter').then(m => ({ default: m.PDFComputationExporter })));
 const CommandPalette = lazy(() => import('./components/CommandPalette').then(m => ({ default: m.CommandPalette })));
 import { useTaxStore, useTaxStoreHydrated, UserProfile } from './store/useTaxStore';
-import { useSessionTimeout } from './hooks/useSessionTimeout';
+import { useGuestIdleTimeout } from './hooks/useGuestIdleTimeout';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { pathForStep, stepForPath, HOME_PATH } from './routes/stepRoutes';
 import { NotFoundPage } from './components/NotFoundPage';
@@ -321,10 +321,6 @@ export default function App() {
   const logoutStatus = useSyncExternalStore(subscribeLogoutStatus, getLogoutStatus);
   const [isSigningOut, setIsSigningOut] = useState(false);
 
-  // Clear guest working session after 30 minutes of inactivity.
-  // Authenticated Google sessions persist server-side until explicit logout.
-  // A signed-in user still in GUEST mode has work waiting to be saved: never expire it.
-  useSessionTimeout(30 * 60 * 1000, authMode === 'GUEST' && !user);
   const hydrateCloudWorkspace = useTaxStore((state) => state.hydrateCloudWorkspace);
   const startGuestWorkspace = useTaxStore((state) => state.startGuestWorkspace);
   const [sessionChecked, setSessionChecked] = useState(false);
@@ -717,7 +713,14 @@ export default function App() {
   }
 
   useEffect(() => {
+    const flush = () => autosaveControllerRef.current?.flush();
+    const flushWhenHidden = () => document.visibilityState === 'hidden' && flush();
+    // Phones often skip pagehide, so hiding the tab counts as closing it.
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flushWhenHidden);
     return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
       // Not dispose(): StrictMode re-runs effects on the same ref, which would kill autosave for good.
       autosaveControllerRef.current?.cancel();
     };
@@ -861,63 +864,14 @@ export default function App() {
     }
   }, [hydrated, sessionChecked, location.pathname, location.search, authMode, navigate]);
 
-  // Guest Session Inactivity Expiry (15 minutes, guest mode only)
-  useEffect(() => {
-    if (authMode === 'GUEST') {
-      const maxInactiveMs = 15 * 60 * 1000;
-
-      const checkExpiry = () => {
-        if (useTaxStore.getState().user) return; // signed in, with work waiting to be saved
-        try {
-          const lastActiveStr = sessionStorage.getItem('taxsense_last_active') || localStorage.getItem('taxsense_last_active');
-          if (lastActiveStr) {
-            const inactiveMs = Date.now() - parseInt(lastActiveStr, 10);
-            if (inactiveMs > maxInactiveMs) {
-              signOut().then((confirmed) => {
-                if (confirmed) alert("Your guest tax session has expired after 15 minutes of inactivity for privacy and security.");
-              });
-              purgeSession();
-              sessionStorage.removeItem('taxsense_last_active');
-              localStorage.removeItem('taxsense_last_active');
-              navigateToStep(2);
-            }
-          }
-        } catch {}
-      };
-
-      checkExpiry();
-
-      const now = Date.now();
-      try {
-        sessionStorage.setItem('taxsense_last_active', now.toString());
-        localStorage.removeItem('taxsense_last_active');
-      } catch {}
-
-      const interval = setInterval(checkExpiry, 30000);
-
-      let lastWrite = now;
-      const refreshActivity = () => {
-        const current = Date.now();
-        if (current - lastWrite > 5000) {
-          try {
-            sessionStorage.setItem('taxsense_last_active', current.toString());
-          } catch {}
-          lastWrite = current;
-        }
-      };
-
-      window.addEventListener('mousemove', refreshActivity);
-      window.addEventListener('keydown', refreshActivity);
-      window.addEventListener('click', refreshActivity);
-
-      return () => {
-        clearInterval(interval);
-        window.removeEventListener('mousemove', refreshActivity);
-        window.removeEventListener('keydown', refreshActivity);
-        window.removeEventListener('click', refreshActivity);
-      };
-    }
-  }, [authMode]);
+  // A signed-in user still in GUEST mode has work waiting to be saved: never expire it.
+  useGuestIdleTimeout(authMode === 'GUEST' && !user, () => {
+    signOut().then((confirmed) => {
+      if (confirmed) alert("Your guest tax session has expired after 30 minutes of inactivity for privacy and security.");
+    });
+    purgeSession();
+    navigateToStep(2);
+  });
 
   // Global keyboard shortcut listeners
   useEffect(() => {

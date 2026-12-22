@@ -182,6 +182,7 @@ export interface TaxProfile {
   incomeProfile: IncomeProfile;
   confirmedDeductions: ConfirmedDeductions;
   uploadedFiles: UploadedFile[];
+  chatHistory?: ChatMessageItem[];
 }
 
 export type CurrentStep = 'HOME' | 'LANDING' | 'CONFIRM_EXTRACTION' | 'CHAT_QA' | 'FINAL_EXPORT';
@@ -230,7 +231,8 @@ export interface TaxStoreState {
    * stcg/ltcg untouched -- non-destructive, matches "always editable"). */
   setCapitalGainsSummary: (summary: CapitalGainsSummary | undefined) => void;
   updateDeduction: (key: keyof ConfirmedDeductions, value: number) => void;
-  addChatMessage: (message: ChatMessageItem) => void;
+  /** Pass profileId for a message that may arrive after the user has switched to another person. */
+  addChatMessage: (message: ChatMessageItem, profileId?: string) => void;
   setStep: (step: CurrentStep) => void;
   setIsExtracting: (val: boolean) => void;
   setIsChatLoading: (val: boolean) => void;
@@ -415,6 +417,7 @@ const withActiveProfileSaved = (state: TaxStoreState): TaxProfile[] =>
           incomeProfile: state.incomeProfile,
           confirmedDeductions: state.confirmedDeductions,
           uploadedFiles: state.uploadedFiles,
+          chatHistory: state.chatHistory,
         }
       : p
   );
@@ -437,6 +440,9 @@ export const useTaxStore = create<TaxStoreState>()(
             incomeProfile: target.incomeProfile,
             confirmedDeductions: target.confirmedDeductions,
             uploadedFiles: target.uploadedFiles,
+            chatHistory: target.chatHistory ?? defaultChatHistory,
+            // Kept in memory only, so it is dropped rather than stored per person.
+            rawForm16Text: profileId === state.activeProfileId ? state.rawForm16Text : '',
           };
         }),
 
@@ -447,6 +453,8 @@ export const useTaxStore = create<TaxStoreState>()(
           incomeProfile: newProfile.incomeProfile,
           confirmedDeductions: newProfile.confirmedDeductions,
           uploadedFiles: newProfile.uploadedFiles,
+          chatHistory: newProfile.chatHistory ?? defaultChatHistory,
+          rawForm16Text: '',
         })),
 
       isPrivacyBlurred: false,
@@ -595,10 +603,16 @@ export const useTaxStore = create<TaxStoreState>()(
           return { confirmedDeductions: updatedDeductions };
         }),
 
-      addChatMessage: (message) =>
-        set((state) => ({
-          chatHistory: [...(state.chatHistory || []), message],
-        })),
+      addChatMessage: (message, profileId) =>
+        set((state) =>
+          profileId === undefined || profileId === state.activeProfileId
+            ? { chatHistory: [...(state.chatHistory || []), message] }
+            : {
+                taxProfiles: state.taxProfiles.map((p) =>
+                  p.id === profileId ? { ...p, chatHistory: [...(p.chatHistory ?? []), message] } : p
+                ),
+              }
+        ),
 
       setStep: (step) =>
         set({ currentStep: step }),

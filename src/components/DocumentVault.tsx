@@ -94,6 +94,20 @@ let activeProcessingInterval: NodeJS.Timeout | null = null;
 // store once its pending fetches finally resolve.
 let processingGeneration = 0;
 
+// A Form 16 still being read belongs to the person who uploaded it: never let it land on another profile.
+useTaxStore.subscribe((state, prev) => {
+  if (state.activeProfileId === prev.activeProfileId) return;
+  processingGeneration++;
+  if (activeProcessingInterval) clearInterval(activeProcessingInterval);
+  activeProcessingInterval = null;
+  useTaxStore.setState({
+    ingestionState: 'IDLE',
+    isBackgroundProcessing: false,
+    backgroundProgress: 0,
+    backgroundStatusMessage: '',
+  });
+});
+
 async function extractErrorMessage(res: Response, fallback: string): Promise<string> {
   try {
     const text = await res.text();

@@ -15,13 +15,14 @@ interface AICopilotProps {
 
 export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
   const [query, setQuery] = useState('');
-  const { chatHistory, addChatMessage, isChatLoading, setIsChatLoading } = useTaxStore();
+  const { chatHistory, addChatMessage, isChatLoading, setIsChatLoading, activeProfileId } = useTaxStore();
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const dialogRef = useDialog(isOpen, onClose);
   
   // Streaming state
   const [streamingMessage, setStreamingMessage] = useState('');
+  const [askedByProfileId, setAskedByProfileId] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const isSubmittingRef = useRef(false);
   
@@ -49,7 +50,8 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
     isSubmittingRef.current = true;
     setQuery('');
     
-    const historySnapshot = useTaxStore.getState().chatHistory || [];
+    const { chatHistory: historySnapshot = [], activeProfileId: askedBy } = useTaxStore.getState();
+    setAskedByProfileId(askedBy);
     
     addChatMessage({ role: 'user', content: userMsg });
     setIsChatLoading(true);
@@ -70,7 +72,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
           setStreamingMessage(chunk);
         },
         (finalText) => {
-          addChatMessage({ role: 'assistant', content: finalText || "No response received from model." });
+          addChatMessage({ role: 'assistant', content: finalText || "No response received from model." }, askedBy);
           setStreamingMessage('');
           setIsChatLoading(false);
         },
@@ -80,7 +82,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
           addChatMessage({ 
             role: 'assistant', 
             content: `⚠️ **Service Error**: ${errorMsg}` 
-          });
+          }, askedBy);
           setIsChatLoading(false);
           setStreamingMessage('');
         }
@@ -90,7 +92,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
       addChatMessage({ 
         role: 'assistant', 
         content: `⚠️ **Error**: ${err?.message || 'An unexpected error occurred. Please try again.'}` 
-      });
+      }, askedBy);
       setIsChatLoading(false);
     } finally {
       isSubmittingRef.current = false;
@@ -243,7 +245,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
 
             {/* Streaming Indicator */}
             <AnimatePresence>
-              {(isChatLoading || streamingMessage) && (
+              {(isChatLoading || streamingMessage) && askedByProfileId === activeProfileId && (
                 <motion.div 
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}

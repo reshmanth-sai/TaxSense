@@ -67,25 +67,41 @@ function withoutLots<T>(profile: T): T {
   return { ...profile, capitalGainsSummary: rest };
 }
 
-export function workspaceSnapshot(state: CloudWorkspaceSnapshot): CloudWorkspaceSnapshot {
-  const chatHistory = Array.isArray(state.chatHistory)
-    ? state.chatHistory.slice(-MAX_CHAT_HISTORY_ITEMS).map((msg) => ({
+// What the AI is sent (ConversationMemory.MAX_HISTORY). Keeps several people's chats inside the 512 KB save limit.
+const MAX_INACTIVE_PROFILE_CHAT_ITEMS = 30;
+
+const trimmedChat = (chat: unknown, limit: number) =>
+  Array.isArray(chat)
+    ? chat.slice(-limit).map((msg) => ({
         role: msg?.role,
         content: typeof msg?.content === 'string' ? msg.content.slice(0, MAX_CHAT_MESSAGE_CHARS) : msg?.content,
       }))
     : [];
 
+function profileSnapshot(profile: any, activeProfileId: string) {
+  if (!profile?.incomeProfile) return profile;
+  const { chatHistory, ...rest } = profile;
+  return {
+    ...rest,
+    incomeProfile: withoutLots(profile.incomeProfile),
+    // The active person's chat is the top-level chatHistory.
+    ...(chatHistory &&
+      profile.id !== activeProfileId && { chatHistory: trimmedChat(chatHistory, MAX_INACTIVE_PROFILE_CHAT_ITEMS) }),
+  };
+}
+
+export function workspaceSnapshot(state: CloudWorkspaceSnapshot): CloudWorkspaceSnapshot {
   return {
     incomeProfile: withoutLots(state.incomeProfile),
     confirmedDeductions: state.confirmedDeductions,
-    chatHistory,
+    chatHistory: trimmedChat(state.chatHistory, MAX_CHAT_HISTORY_ITEMS),
     formType: state.formType,
     multiHouse: state.multiHouse,
     foreignAssets: state.foreignAssets,
     filingHistory: state.filingHistory,
     uploadedFiles: state.uploadedFiles,
     taxProfiles: Array.isArray(state.taxProfiles)
-      ? state.taxProfiles.map((p) => (p?.incomeProfile ? { ...p, incomeProfile: withoutLots(p.incomeProfile) } : p))
+      ? state.taxProfiles.map((p) => profileSnapshot(p, state.activeProfileId))
       : state.taxProfiles,
     activeProfileId: state.activeProfileId,
   };
@@ -238,31 +254,39 @@ export function createDebouncedCloudAutosaveController(options: {
     }
   };
 
+  const save = () => {
+    timer = null;
+    const thisSave = latestSave;
+    const previous = inFlight;
+    inFlight = (async () => {
+      await previous; // one save at a time, so an older one can never land last
+      if (disposed || thisSave !== latestSave) return;
+      if (!canScheduleCloudAutosave(options.getAuthMode(), options.getCloudSyncStatus())) return;
+      try {
+        await SessionService.saveCloudWorkspace(options.getPayload(), options.assessmentYear);
+        if (thisSave === latestSave) options.onSaveSuccess?.();
+      } catch (err: any) {
+        if (thisSave !== latestSave) return;
+        if (err instanceof CloudWorkspaceConflictError && options.onConflict) options.onConflict();
+        else options.onSaveError?.(err?.message || 'Cloud workspace auto-save deferred.');
+      }
+    })().catch(() => {});
+  };
+
   const schedule = () => {
     cancel();
     if (disposed) return;
     if (!canScheduleCloudAutosave(options.getAuthMode(), options.getCloudSyncStatus())) {
       return;
     }
+    timer = setTimeout(save, delayMs);
+  };
 
-    timer = setTimeout(() => {
-      timer = null;
-      const save = latestSave;
-      const previous = inFlight;
-      inFlight = (async () => {
-        await previous; // one save at a time, so an older one can never land last
-        if (disposed || save !== latestSave) return;
-        if (!canScheduleCloudAutosave(options.getAuthMode(), options.getCloudSyncStatus())) return;
-        try {
-          await SessionService.saveCloudWorkspace(options.getPayload(), options.assessmentYear);
-          if (save === latestSave) options.onSaveSuccess?.();
-        } catch (err: any) {
-          if (save !== latestSave) return;
-          if (err instanceof CloudWorkspaceConflictError && options.onConflict) options.onConflict();
-          else options.onSaveError?.(err?.message || 'Cloud workspace auto-save deferred.');
-        }
-      })().catch(() => {});
-    }, delayMs);
+  /** Sends a waiting save now, because the page may be about to close. */
+  const flush = () => {
+    if (timer === null) return;
+    clearTimeout(timer);
+    save();
   };
 
   const dispose = () => {
@@ -272,7 +296,7 @@ export function createDebouncedCloudAutosaveController(options: {
 
   const idle = (): Promise<void> => inFlight;
 
-  return { schedule, cancel, dispose, idle };
+  return { schedule, flush, cancel, dispose, idle };
 }
 
 /**

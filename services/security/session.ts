@@ -8,7 +8,8 @@ export const SESSION_COOKIE_NAME = 'taxsense_session';
 export const CSRF_COOKIE_NAME = 'taxsense_csrf';
 export const OIDC_NONCE_COOKIE_NAME = 'taxsense_oidc_nonce';
 
-export const GUEST_SESSION_TTL_SECONDS = 30 * 60; // 30 minutes
+// Longer than the browser's 30-minute idle limit plus its 10-minute renewal gap (useGuestIdleTimeout.ts).
+export const GUEST_SESSION_TTL_SECONDS = 45 * 60;
 export const USER_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 export const OIDC_NONCE_TTL_SECONDS = 10 * 60; // 10 minutes
 
@@ -220,15 +221,16 @@ function appendSetCookie(res: MinimalHeaderResponse & { getHeader?: (name: strin
 export function setGuestSessionCookies(
   req: MinimalHeaderRequest,
   res: MinimalHeaderResponse,
-  env: NodeJS.ProcessEnv = process.env
+  env: NodeJS.ProcessEnv = process.env,
+  renew?: { sid: string; csrfToken: string }
 ): { sid: string; csrfToken: string; exp: number } {
   const secret = getSessionSecret(env);
   const nowSec = Math.floor(Date.now() / 1000);
   const exp = nowSec + GUEST_SESSION_TTL_SECONDS;
-  const sid = crypto.randomUUID();
+  const sid = renew?.sid ?? crypto.randomUUID();
 
   const signedSession = signPayload({ v: 1, k: 'guest', sid, iat: nowSec, exp }, secret);
-  const csrfToken = createCsrfToken(sid, env);
+  const csrfToken = renew?.csrfToken ?? createCsrfToken(sid, env);
   const secureAttr = shouldSetSecureCookie(req, env) ? '; Secure' : '';
 
   appendSetCookie(
@@ -435,8 +437,8 @@ export async function revokeResolvedSession(
   options?: { authRepo?: AuthRepository }
 ): Promise<boolean> {
   if (session.kind === 'guest') {
-    const remainingSec = Math.max(60, session.exp - Math.floor(Date.now() / 1000));
-    await revokeGuestSessionInStore(session.sid, remainingSec);
+    // Full length: another tab may have just renewed this session past the expiry seen here.
+    await revokeGuestSessionInStore(session.sid, GUEST_SESSION_TTL_SECONDS);
     return true;
   }
   const repo = options?.authRepo ?? new AuthRepository();

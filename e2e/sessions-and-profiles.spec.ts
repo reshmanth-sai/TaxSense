@@ -1,0 +1,188 @@
+import { test, expect, type Page } from '@playwright/test';
+import { LIVE, launchGuestSandbox, stubApi, type ApiOverride } from './fixtures';
+
+test.beforeEach(() => {
+  test.skip(LIVE, 'Uses a stubbed API');
+});
+
+const guest = {
+  authenticated: false,
+  authMode: 'GUEST',
+  user: null,
+  csrfToken: 'csrf-e2e',
+};
+
+const json = (body: unknown) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+
+/** Minutes of app time, with one key press at the end of each step. */
+async function stayActive(page: Page, minutes: number) {
+  for (let done = 0; done < minutes; done += 5) {
+    await page.clock.runFor('05:00');
+    await page.keyboard.press('Shift');
+  }
+}
+
+test('an active guest is renewed past 30 minutes; an idle one is signed out at 30, not 15', async ({ page }) => {
+  let started = false;
+  let checks = 0;
+  let logouts = 0;
+  const alerts: string[] = [];
+  page.on('dialog', (dialog) => {
+    alerts.push(dialog.message());
+    void dialog.accept();
+  });
+  await page.clock.install();
+  await stubApi(page, {
+    '/api/session': (route) => {
+      checks++;
+      return route.fulfill(json(started ? guest : { ...guest, authMode: null, csrfToken: null }));
+    },
+    '/api/session/guest': (route) => {
+      started = true;
+      return route.fulfill({ ...json(guest), status: 201 });
+    },
+    '/api/auth/logout': (route) => {
+      logouts++;
+      return route.fulfill(json({ success: true }));
+    },
+  });
+  await launchGuestSandbox(page);
+  const checksAtStart = checks;
+
+  await stayActive(page, 45);
+  expect(checks - checksAtStart).toBeGreaterThanOrEqual(3);
+  expect(logouts).toBe(0);
+
+  await page.clock.runFor('25:00');
+  expect(logouts).toBe(0);
+  await expect(page.getByRole('button', { name: 'Document Vault', exact: true }).first()).toBeVisible();
+
+  await page.clock.runFor('04:30');
+  expect(logouts).toBe(0);
+  // Small steps: one big jump would also pass the app's 15-second sign-out limit before the stub can answer.
+  for (let i = 0; i < 24 && logouts === 0; i++) await page.clock.runFor('00:05');
+  await expect.poll(() => logouts).toBe(1);
+  await expect.poll(() => alerts.join()).toContain('30 minutes');
+});
+
+const person = (id: string, name: string, relation: string, grossSalary: number) => ({
+  id,
+  name,
+  relation,
+  incomeProfile: { grossSalary, tdsDeducted: 0, basicSalary: 0, hraReceived: 0, standardDeduction: 75000, otherIncome: 0, employerName: 'Synthetic Ltd', employeeName: name, pan: '', pfContribution: 0 },
+  confirmedDeductions: { '80C': 0 },
+  uploadedFiles: [],
+});
+const asha = person('self', 'Asha Test', 'Self', 1_500_000);
+const ravi = person('spouse', 'Ravi Test', 'Spouse', 900_000);
+
+async function signedInFamily(page: Page, overrides: Record<string, ApiOverride>): Promise<any[]> {
+  const saves: any[] = [];
+  page.setDefaultTimeout(5_000);
+  await page.clock.install();
+  await stubApi(page, {
+    '/api/session': (route) =>
+      route.fulfill(
+        json({ authenticated: true, authMode: 'GOOGLE', csrfToken: 'csrf-e2e', user: { uid: 'u1', name: 'Asha Test', email: 'e2e@example.com', providerId: 'google.com' } })
+      ),
+    '/api/workspace': (route) => {
+      if (route.request().method() === 'PUT') saves.push(route.request().postDataJSON().workspace);
+      const workspace = {
+        incomeProfile: asha.incomeProfile, confirmedDeductions: asha.confirmedDeductions, uploadedFiles: [], filingHistory: [],
+        chatHistory: [], formType: 'ITR-1', multiHouse: false, foreignAssets: false, taxProfiles: [asha, ravi], activeProfileId: 'self',
+      };
+      return route.fulfill(json({ assessmentYear: '2026-27', workspace, updatedAt: null, version: saves.length + 1 }));
+    },
+    ...overrides,
+  });
+  return saves;
+}
+
+async function switchTo(page: Page, from: string, to: string) {
+  await page.keyboard.press('Escape');
+  const switcher = page.getByRole('button', { name: new RegExp(`${from}.*Self|${from}.*Spouse`) }).first();
+  // Hovering opens the sidebar. On a busy machine one instant jump can be missed, so move away and back like a person would.
+  await expect(async () => {
+    await page.mouse.move(1000, 450);
+    await page.getByRole('button', { name: 'Dashboard', exact: true }).first().hover();
+    await expect(switcher).toBeVisible({ timeout: 1_500 });
+  }).toPass({ timeout: 15_000 });
+  await switcher.click();
+  await page.getByRole('button', { name: new RegExp(`${to}$`) }).last().click();
+  await page.mouse.move(1000, 450);
+}
+
+test('signed in: a late AI reply stays with the person who asked, and closing the tab saves at once', async ({ page }) => {
+  const asked: any[] = [];
+  let sendReply = () => {};
+  const replyHeld = new Promise<void>((resolve) => (sendReply = resolve));
+  const saves = await signedInFamily(page, {
+    '/api/chat': async (route) => {
+      asked.push(route.request().postDataJSON());
+      if (asked.length === 1) await replyHeld;
+      await route.fulfill({ status: 200, contentType: 'text/event-stream', body: 'data: {"text":"Reply for the asker"}\n\ndata: [DONE]\n\n' });
+    },
+  });
+  const chat = page.getByRole('dialog', { name: /copilot/i });
+  const box = page.getByPlaceholder('Ask anything about your taxes...');
+  const openChat = () => page.getByTitle('Open TaxSense AI Copilot').click();
+
+  await page.goto('/dashboard');
+  await openChat();
+  await box.fill('Asha private question');
+  await box.press('Enter');
+  await expect.poll(() => asked.length).toBe(1);
+
+  await switchTo(page, 'Asha Test', 'Ravi Test');
+  sendReply();
+  await openChat();
+  await expect(box).toBeEnabled();
+  await expect(chat).not.toContainText('Reply for the asker');
+  await expect(chat).not.toContainText('Asha private question');
+  await box.fill('Ravi question');
+  await box.press('Enter');
+  await expect.poll(() => asked.length).toBe(2);
+  expect(JSON.stringify(asked[1])).not.toContain('Asha');
+
+  await switchTo(page, 'Ravi Test', 'Asha Test');
+  await openChat();
+  await expect(chat).toContainText('Reply for the asker');
+  await expect(chat).not.toContainText('Ravi question');
+
+  // Freeze the app's clock so the normal one-second autosave cannot be what sends this.
+  await page.clock.runFor('00:05');
+  await page.clock.pauseAt(Date.now() + 60 * 60_000);
+  await page.waitForTimeout(300);
+  const before = saves.length;
+  await chat.getByRole('button', { name: /clear|new|reset/i }).first().click();
+  await page.waitForTimeout(300);
+  expect(saves.length).toBe(before);
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await expect.poll(() => saves.length).toBe(before + 1);
+  expect(saves.at(-1).chatHistory).toEqual([]);
+});
+
+test('a Form 16 still being read when the user switches person is dropped, not given to the other person', async ({ page }) => {
+  let uploads = 0;
+  let sendResult = () => {};
+  const held = new Promise<void>((resolve) => (sendResult = resolve));
+  const saves = await signedInFamily(page, {
+    '/api/extract': async (route) => {
+      uploads++;
+      await held;
+      await route.fulfill(json({ success: true, data: { grossSalary: 7_777_777, employerName: 'Wrong Person Ltd' } }));
+    },
+  });
+  await page.goto('/vault');
+  await page.getByRole('button', { name: /paste raw text/i }).click();
+  await page.getByPlaceholder('Paste the raw text content of your Form 16 here...').first().fill('Gross Salary 77,77,777 from Wrong Person Ltd');
+  await page.getByRole('button', { name: 'Submit Payload', exact: true }).click();
+  await page.getByRole('button', { name: 'Send to Gemini', exact: true }).click();
+  await expect.poll(() => uploads).toBe(1);
+  await switchTo(page, 'Asha Test', 'Ravi Test');
+  sendResult();
+  await page.clock.runFor('00:20');
+  await expect.poll(() => saves.at(-1)?.activeProfileId).toBe('spouse');
+  expect(saves.at(-1).incomeProfile.grossSalary).toBe(900_000);
+  expect(JSON.stringify(saves.at(-1))).not.toContain('7777777');
+});

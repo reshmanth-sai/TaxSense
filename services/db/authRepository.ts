@@ -504,6 +504,7 @@ function validateTaxProfile(input: unknown, path: string): Record<string, unknow
     'incomeProfile',
     'confirmedDeductions',
     'uploadedFiles',
+    'chatHistory',
   ]);
   for (const key of Object.keys(input)) {
     if (!allowedKeys.has(key)) {
@@ -531,6 +532,12 @@ function validateTaxProfile(input: unknown, path: string): Record<string, unknow
 
   if (input.pan !== undefined) {
     out.pan = validateBoundedString(input.pan, 20, `${path}.pan`);
+  }
+  if (input.chatHistory !== undefined) {
+    if (!Array.isArray(input.chatHistory) || input.chatHistory.length > MAX_CHAT_HISTORY_ITEMS) {
+      throw new WorkspaceValidationError(`Workspace payload field "${path}.chatHistory" must be an array of at most ${MAX_CHAT_HISTORY_ITEMS} entries.`);
+    }
+    out.chatHistory = input.chatHistory.map((msg, idx) => validateChatMessage(msg, `${path}.chatHistory[${idx}]`));
   }
   return out;
 }

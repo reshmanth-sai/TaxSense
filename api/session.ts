@@ -10,6 +10,7 @@ import {
   handleSecurityErrorResponse,
   parseCookies,
   resolveVerifiedSession,
+  setGuestSessionCookies,
   verifyCsrfTokenValue,
 } from '../services/security/session.js';
 import { logEvent } from '../services/log.js';
@@ -50,8 +51,8 @@ export async function sessionHandler(req: any, res: any, authRepo?: AuthReposito
     let csrfToken = cookies[CSRF_COOKIE_NAME];
     const hasValidCsrf = verifyCsrfTokenValue(csrfToken, csrfToken, session.sid);
 
-    if (!hasValidCsrf) {
-      csrfToken = createCsrfToken(session.sid);
+    if (!hasValidCsrf) csrfToken = createCsrfToken(session.sid);
+    if (!hasValidCsrf && session.kind === 'user') {
       const isSecure =
         process.env.NODE_ENV === 'production' ||
         Boolean(process.env.VERCEL) ||
@@ -64,12 +65,14 @@ export async function sessionHandler(req: any, res: any, authRepo?: AuthReposito
     }
 
     if (session.kind === 'guest') {
+      // Same id and token, so other tabs and the daily AI limit carry on.
+      const { exp } = setGuestSessionCookies(req, res, process.env, { sid: session.sid, csrfToken });
       sendJson(res, 200, {
         authenticated: false,
         authMode: 'GUEST',
         user: null,
         csrfToken,
-        expiresAt: new Date(session.exp * 1000).toISOString(),
+        expiresAt: new Date(exp * 1000).toISOString(),
       });
       return;
     }
