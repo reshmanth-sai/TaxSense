@@ -25,3 +25,18 @@ test('sidebar closes when the pointer is over the page even if "pointer left" ne
   await over('main');
   await expect.poll(width, { timeout: 3000 }).toBeLessThan(100);
 });
+
+// If opening the sidebar rebuilds the button under the pointer, a click that spans the moment it opens
+// is lost (mouse-down and mouse-up land on different elements), and so is the "pointer left" event.
+test('opening the sidebar keeps the same item button on the page', async ({ page }) => {
+  await stubApi(page);
+  await launchGuestSandbox(page);
+  const sidebar = page.getByRole('complementary').first();
+  const item = page.getByRole('button', { name: 'Document Vault', exact: true }).first();
+  const before = await item.elementHandle();
+
+  await item.hover();
+  await expect.poll(async () => (await sidebar.boundingBox())?.width ?? 0).toBeGreaterThan(200);
+
+  expect(await before!.evaluate((node) => node.isConnected)).toBe(true);
+});
