@@ -1580,8 +1580,8 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({
   const isNewBetter = !isSameTax && recommendedRegime === 'NEW';
   const maxTotal = Math.max(oldTotal, newTotal, 1);
 
-  const oldStdDeduction = Math.min(50000, oldRegime.totalDeductions);
-  const newStdDeduction = Math.min(75000, newRegime.totalDeductions);
+  const oldStdDeduction = oldRegime.standardDeduction;
+  const newStdDeduction = newRegime.standardDeduction;
   const oldOtherDeductions = Math.max(0, oldRegime.totalDeductions - oldStdDeduction);
   const newOtherDeductions = Math.max(0, newRegime.totalDeductions - newStdDeduction);
 

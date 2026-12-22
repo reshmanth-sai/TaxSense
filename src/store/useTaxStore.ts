@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { useState, useEffect } from 'react';
-import { TaxData, CapitalGainsSummary } from '../types';
+import { TaxData, CapitalGainsSummary, TaxpayerDetails } from '../types';
 import { lotsFromTransactions } from '../utils/capitalGains/fifoEngine';
 
 // K11-FU1: the cloud copy leaves out lots; rebuild them from the trades exactly as the upload does.
@@ -103,7 +103,7 @@ export const defaultUploadedFiles: UploadedFile[] = isDev ? [
   }
 ] : [];
 
-export interface IncomeProfile {
+export interface IncomeProfile extends TaxpayerDetails {
   grossSalary: number;
   tdsDeducted: number;
   basicSalary: number;
@@ -381,6 +381,7 @@ export const demoTaxProfiles: TaxProfile[] = [
       standardDeduction: 75000,
       otherIncome: 120000,
       employerName: 'Senior Citizen Pension & Interest',
+      ageGroup: '60to79',
       employeeName: 'Rajesh Kumar',
       pan: 'RK*****12P',
       pfContribution: 0,
@@ -438,7 +439,8 @@ const withActiveProfileSaved = (state: TaxStoreState): TaxProfile[] =>
   );
 
 const formTypeFor = (income: IncomeProfile, multiHouse: boolean, foreignAssets: boolean): 'ITR-1' | 'ITR-2' =>
-  (income.stcg ?? 0) !== 0 || (income.ltcg ?? 0) !== 0 || income.grossSalary > 5000000 || multiHouse || foreignAssets
+  (income.stcg ?? 0) !== 0 || (income.ltcg ?? 0) !== 0 ||
+  (income.broughtForwardStcl ?? 0) > 0 || (income.broughtForwardLtcl ?? 0) > 0 || income.grossSalary > 5000000 || multiHouse || foreignAssets
     ? 'ITR-2'
     : 'ITR-1';
 

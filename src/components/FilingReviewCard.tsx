@@ -135,10 +135,7 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
 
   const hasPan = Boolean(incomeProfile?.pan?.trim());
   const grossSalary = incomeProfile?.grossSalary || 0;
-  const standardDeduction =
-    recommendedRegime === 'NEW'
-      ? taxDataForCalc.standardDeductionNew
-      : taxDataForCalc.standardDeductionOld;
+  const standardDeduction = (recommendedRegime === 'NEW' ? calculation.newRegime : calculation.oldRegime).standardDeduction;
   const val80C = confirmedDeductions?.['80C'] || 0;
   const val80D = confirmedDeductions?.['80D'] || 0;
 
@@ -150,7 +147,7 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
       grossSalary > 0
         ? `Gross salary of ${formatINR(grossSalary)} from your entered or extracted figures is used to calculate both regimes.`
         : `No gross salary has been entered yet (${formatINR(0)}).`,
-    standard: `Standard deduction of ${formatINR(standardDeduction)} is subtracted under the ${recommendedRegime === 'NEW' ? 'New' : 'Old'} Regime (${formatINR(taxDataForCalc.standardDeductionNew)} in New Regime, ${formatINR(taxDataForCalc.standardDeductionOld)} in Old Regime).`,
+    standard: `Standard deduction of ${formatINR(standardDeduction)} is subtracted under the ${recommendedRegime === 'NEW' ? 'New' : 'Old'} Regime (up to ${formatINR(taxDataForCalc.standardDeductionNew)} in New Regime, ${formatINR(taxDataForCalc.standardDeductionOld)} in Old Regime).`,
     c80:
       val80C > 0
         ? `Entered Section 80C amount is ${formatINR(val80C)} (capped at ${formatINR(150000)} in the Old Regime; not deducted in the New Regime).`

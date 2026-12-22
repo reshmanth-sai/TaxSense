@@ -1,4 +1,21 @@
-export interface TaxData {
+/** Age on 31 March 2026. Changes old-regime slabs and 80TTA/80TTB only. */
+export type AgeGroup = 'below60' | '60to79' | '80plus';
+
+/** Decides the old-regime cap on employer NPS: 14% of basic for government, 10% otherwise. */
+export type EmployerType = 'private' | 'government';
+
+/** Answers TaxSense cannot read from a Form 16. Missing means the first option, or zero. */
+export interface TaxpayerDetails {
+  ageGroup?: AgeGroup;
+  employerType?: EmployerType;
+  /** Rent for the year from let-out property, after municipal taxes. */
+  rentReceived?: number;
+  /** Unused capital losses from earlier years, as positive amounts. */
+  broughtForwardStcl?: number;
+  broughtForwardLtcl?: number;
+}
+
+export interface TaxData extends TaxpayerDetails {
   assessmentYear: string;
   grossSalary: number;
   hraExemption: number;
@@ -20,7 +37,7 @@ export interface TaxData {
 
   // New expanded deductions:
   deduction80CCD1B?: number; // Standalone NPS (Max 50k)
-  deduction80CCD2?: number;  // Employer NPS (Max 10% of salary)
+  deduction80CCD2?: number;  // Employer NPS (Max 14% of basic; 10% in the old regime for private employers)
   deduction80DD?: number;    // Dependent disability (Max 75k / 1.25L)
   deduction80U?: number;     // Self disability (Max 75k / 1.25L)
   deduction80DDB?: number;   // Specified diseases (Max 40k / 1L)
@@ -132,6 +149,14 @@ export interface CapitalGainsSummary {
 export interface TaxRegimeBreakdown {
   grossTotalIncome: number;
   totalDeductions: number;
+  /** Parts of totalDeductions after this regime's limits. */
+  standardDeduction: number;
+  employerNps: number;
+  homeLoanInterest: number;
+  /** 80TTA, or 80TTB from age 60. */
+  depositInterest: number;
+  /** Rent less the 30% standard deduction; part of grossTotalIncome. */
+  netRent: number;
   taxableIncome: number;
   taxSlabs: Array<{ slab: string; rate: string; tax: number }>;
   baseTax: number;
@@ -144,7 +169,7 @@ export interface TaxRegimeBreakdown {
   refundOrOwed: number; // Positive means owned/to pay, Negative means refund expected
 }
 
-/** Capital gains after this year's losses are set off; every figure is >= 0. */
+/** Capital gains after this year's and earlier years' losses are set off; every figure is >= 0. */
 export interface NetCapitalGains {
   stcg: number;
   ltcg: number;

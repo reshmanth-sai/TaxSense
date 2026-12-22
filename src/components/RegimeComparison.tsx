@@ -68,9 +68,9 @@ const RegimeComparison = React.memo(({ hideHero = false }: { hideHero?: boolean 
   );
 
   const calculation = useMemo(() => calculateTax(taxData), [taxData]);
-  const { oldRegime, newRegime, recommendedRegime, savings } = calculation;
-  const totalDeductionsClaimed = Math.max(0, oldRegime.totalDeductions - taxData.standardDeductionOld);
-  const newNonStandardDeductions = Math.max(0, newRegime.totalDeductions - taxData.standardDeductionNew);
+  const { oldRegime, newRegime, recommendedRegime, savings, capitalGains } = calculation;
+  const totalDeductionsClaimed = Math.max(0, oldRegime.totalDeductions - oldRegime.standardDeduction);
+  const newNonStandardDeductions = Math.max(0, newRegime.totalDeductions - newRegime.standardDeduction);
 
   return (
     <div className="flex flex-col gap-6 w-full text-left">
@@ -383,17 +383,17 @@ const RegimeComparison = React.memo(({ hideHero = false }: { hideHero?: boolean 
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-white/[0.02] text-slate-600 dark:text-slate-350 font-medium">
                     <tr>
-                      <td className="p-3">Gross Salary + Interest</td>
-                      <td className="p-3 text-right font-mono">{formatINR(oldRegime.grossTotalIncome - calculation.capitalGains.stcg - calculation.capitalGains.ltcg)}</td>
-                      <td className="p-3 text-right font-mono">{formatINR(newRegime.grossTotalIncome - calculation.capitalGains.stcg - calculation.capitalGains.ltcg)}</td>
+                      <td className="p-3">Salary, Rent & Other Income</td>
+                      <td className="p-3 text-right font-mono">{formatINR(oldRegime.grossTotalIncome - capitalGains.stcg - capitalGains.ltcg)}</td>
+                      <td className="p-3 text-right font-mono">{formatINR(newRegime.grossTotalIncome - capitalGains.stcg - capitalGains.ltcg)}</td>
                     </tr>
                     <tr>
                       <td className="p-3 text-rose-600 dark:text-rose-500">Standard Deduction</td>
-                      <td className="p-3 text-right font-mono text-rose-600 dark:text-rose-500">-{formatINR(taxData.standardDeductionOld)}</td>
-                      <td className="p-3 text-right font-mono text-rose-600 dark:text-rose-500">-{formatINR(taxData.standardDeductionNew)}</td>
+                      <td className="p-3 text-right font-mono text-rose-600 dark:text-rose-500">-{formatINR(oldRegime.standardDeduction)}</td>
+                      <td className="p-3 text-right font-mono text-rose-600 dark:text-rose-500">-{formatINR(newRegime.standardDeduction)}</td>
                     </tr>
                     <tr>
-                      <td className="p-3">Claimed Deductions (80C, 80D, HRA)</td>
+                      <td className="p-3">Claimed Deductions (80C, 80D, home loan)</td>
                       <td className="p-3 text-right font-mono">-{formatINR(totalDeductionsClaimed)}</td>
                       <td className="p-3 text-right font-mono text-slate-500">
                         {newNonStandardDeductions > 0 ? `-${formatINR(newNonStandardDeductions)}` : 'Not Allowed'}
@@ -434,6 +434,13 @@ const RegimeComparison = React.memo(({ hideHero = false }: { hideHero?: boolean 
                   </tbody>
                 </table>
               </div>
+              {(capitalGains.shortTermLossCarriedForward > 0 || capitalGains.longTermLossCarriedForward > 0) && (
+                <p className="mt-3 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Capital losses left to carry forward: {formatINR(capitalGains.shortTermLossCarriedForward)} short-term and{' '}
+                  {formatINR(capitalGains.longTermLossCarriedForward)} long-term. This year's loss can only be carried forward if
+                  you file by the due date.
+                </p>
+              )}
             </motion.div>
           )}
 

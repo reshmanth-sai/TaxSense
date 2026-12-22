@@ -186,6 +186,12 @@ Generated via TaxSense AI Copilot Workspace
                   <span className="text-slate-600 dark:text-slate-400">Income from Other Sources / Savings Interest</span>
                   <span>{formatINR(taxData.otherIncome)}</span>
                 </div>
+                {regimeDetails.netRent > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Rent After 30% Deduction (Sec 24(a))</span>
+                    <span>{formatINR(regimeDetails.netRent)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2 font-bold text-slate-900 dark:text-white">
                   <span>Gross Total Income (A)</span>
                   <span>{formatINR(regimeDetails.grossTotalIncome)}</span>
@@ -202,7 +208,7 @@ Generated via TaxSense AI Copilot Workspace
               <div className="p-4 space-y-2 font-mono divide-y divide-slate-100 dark:divide-white/[0.03]">
                 <div className="flex justify-between pt-1">
                   <span className="text-slate-600 dark:text-slate-400">Standard Deduction (Sec 16(ia))</span>
-                  <span>{formatINR(activeRegime === 'NEW' ? 75000 : 50000)}</span>
+                  <span>{formatINR(regimeDetails.standardDeduction)}</span>
                 </div>
                 {activeRegime === 'OLD' && (
                   <>
@@ -223,6 +229,18 @@ Generated via TaxSense AI Copilot Workspace
                       <span>{formatINR(taxData.deduction80CCD1B)}</span>
                     </div>
                   </>
+                )}
+                {regimeDetails.homeLoanInterest > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Home Loan Interest (Sec 24(b))</span>
+                    <span>{formatINR(regimeDetails.homeLoanInterest)}</span>
+                  </div>
+                )}
+                {regimeDetails.employerNps > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Employer NPS (Sec 80CCD(2))</span>
+                    <span>{formatINR(regimeDetails.employerNps)}</span>
+                  </div>
                 )}
                 <div className="flex justify-between pt-2 font-bold text-emerald-600 dark:text-emerald-400">
                   <span>Total Deductions & Exemptions (B)</span>

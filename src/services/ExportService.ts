@@ -38,9 +38,11 @@ export class ExportService {
     const calculation = calculateTax(taxData);
     const { oldRegime, newRegime, recommendedRegime } = calculation;
     const currentRegimeBreakdown = recommendedRegime === 'NEW' ? newRegime : oldRegime;
-    const currentStandardDeduction = recommendedRegime === 'NEW' ? TAX_CONFIG.standardDeductionNew : TAX_CONFIG.standardDeductionOld;
+    const currentStandardDeduction = currentRegimeBreakdown.standardDeduction;
     const currentHraExemption = recommendedRegime === 'NEW' ? 0 : taxData.hraExemption;
     const currentNetSalary = Math.max(0, taxData.grossSalary - currentStandardDeduction - currentHraExemption);
+
+    const isSenior = taxData.ageGroup === '60to79' || taxData.ageGroup === '80plus';
 
     return {
       assessmentYear: TAX_CONFIG.assessmentYear,
@@ -51,6 +53,10 @@ export class ExportService {
         standardDeduction: currentStandardDeduction,
         netSalary: currentNetSalary,
         otherIncome: taxData.otherIncome,
+        houseProperty: {
+          netRent: currentRegimeBreakdown.netRent,
+          loanInterestDeducted: currentRegimeBreakdown.homeLoanInterest,
+        },
         capitalGains: formType === 'ITR-2' ? {
           shortTerm: taxData.stcg || 0,
           longTerm: taxData.ltcg || 0,
@@ -61,21 +67,18 @@ export class ExportService {
         } : undefined
       },
       deductionsChapterVIA: recommendedRegime === 'NEW' ? {
-        section80CCD2: taxData.deduction80CCD2 || 0
+        section80CCD2: currentRegimeBreakdown.employerNps
       } : {
         section80C: Math.min(150000, taxData.deduction80C),
         section80D: Math.min(75000, taxData.deduction80D),
         sectionHRA: currentHraExemption,
         section80CCD1B: Math.min(50000, taxData.deduction80CCD1B || 0),
-        section80CCD2: Math.min(
-          Math.round((taxData.basicSalary || taxData.grossSalary * 0.4) * 0.14),
-          taxData.deduction80CCD2 || 0
-        ),
+        section80CCD2: currentRegimeBreakdown.employerNps,
         section80GG: Math.min(60000, taxData.deduction80GG || 0),
         section80E: taxData.deduction80E || 0,
         section80EEA: Math.min(150000, taxData.deduction80EEA || 0),
-        section80TTA: taxData.deduction80TTA || 0,
-        section80TTB: taxData.deduction80TTB || 0,
+        section80TTA: isSenior ? 0 : currentRegimeBreakdown.depositInterest,
+        section80TTB: isSenior ? currentRegimeBreakdown.depositInterest : 0,
         section80DD: Math.min(125000, taxData.deduction80DD || 0),
         section80U: Math.min(125000, taxData.deduction80U || 0),
         section80DDB: Math.min(100000, taxData.deduction80DDB || 0),
@@ -127,7 +130,7 @@ export class ExportService {
       const calculation = calculateTax(taxData);
       const { oldRegime, newRegime, recommendedRegime, savings } = calculation;
       const currentRegimeBreakdown = recommendedRegime === 'NEW' ? newRegime : oldRegime;
-      const currentStandardDeduction = recommendedRegime === 'NEW' ? TAX_CONFIG.standardDeductionNew : TAX_CONFIG.standardDeductionOld;
+      const currentStandardDeduction = currentRegimeBreakdown.standardDeduction;
       const currentHraExemption = recommendedRegime === 'NEW' ? 0 : taxData.hraExemption;
       const currentNetSalary = Math.max(0, taxData.grossSalary - currentStandardDeduction - currentHraExemption);
 
@@ -202,6 +205,12 @@ export class ExportService {
         ['Net Salary Income', formatVal(currentNetSalary)],
         ['Other Sources Income', formatVal(taxData.otherIncome)],
       ];
+      if (currentRegimeBreakdown.netRent > 0) {
+        items.push(['Rent After 30% Deduction', formatVal(currentRegimeBreakdown.netRent)]);
+      }
+      if (currentRegimeBreakdown.homeLoanInterest > 0) {
+        items.push(['Home Loan Interest Deducted (Sec 24b)', formatVal(currentRegimeBreakdown.homeLoanInterest)]);
+      }
 
       if (formType === 'ITR-2') {
         items.push(['Short-Term Cap Gains (STCG)', formatVal(taxData.stcg || 0)]);

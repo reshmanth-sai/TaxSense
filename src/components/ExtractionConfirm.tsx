@@ -137,8 +137,8 @@ export default function ExtractionConfirm({
   };
 
   // Live Math calculation for Snapshot card
-  const standardDeductionOld = 50000;
-  const standardDeductionNew = 75000;
+  const standardDeductionOld = Math.min(50000, grossSalary || 0);
+  const standardDeductionNew = Math.min(75000, grossSalary || 0);
   const netTaxableSalaryOld = Math.max(0, grossSalary - standardDeductionOld);
   const netTaxableSalaryNew = Math.max(0, grossSalary - standardDeductionNew);
 

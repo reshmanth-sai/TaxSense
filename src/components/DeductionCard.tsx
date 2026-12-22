@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../store/useTaxStore';
+import { AboutYouPanel, HousePropertyPanel } from './TaxDetails';
 import { buildTaxData, calculateTax, formatINR } from '../utils/taxCalculator';
 
 // ---------------------------------------------------------
@@ -278,17 +279,19 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
   const valNPS = confirmedDeductions?.['80CCD(1B)'] || 0;
   const val80CCD2 = confirmedDeductions?.['80CCD(2)'] || 0;
   const val80CCH = confirmedDeductions?.['80CCH'] || 0;
-  const valSection24bLetOut = confirmedDeductions?.['section24bLetOut'] || 0;
+  const valHomeLoan = (confirmedDeductions?.['section24b'] || 0) + (confirmedDeductions?.['section24bLetOut'] || 0);
+  // 80TTB is only for people aged 60 or over.
+  const valDepositInterest =
+    (incomeProfile?.ageGroup ?? 'below60') === 'below60' ? 0 : confirmedDeductions?.['80TTB'] || 0;
 
   // Limits
   const LIMIT_80C = 150000;
   const LIMIT_80D = 75000;
   const LIMIT_HRA = 300000;
-  const LIMIT_24B_LETOUT = 200000;
 
   const grossSalary = incomeProfile?.grossSalary || 0;
-  const totalClaimed = val80C + val80D + valHRA + valNPS + val80CCD2 + valSection24bLetOut + val80CCH;
-  const stdDeduction = grossSalary > 0 ? Math.min(grossSalary, recommendedRegime === 'NEW' ? 75000 : 50000) : 0;
+  const totalClaimed = val80C + val80D + valHRA + valNPS + val80CCD2 + valHomeLoan + valDepositInterest + val80CCH;
+  const stdDeduction = (recommendedRegime === 'NEW' ? calculation.newRegime : calculation.oldRegime).standardDeduction;
   const claimedCount =
     (stdDeduction > 0 ? 1 : 0) +
     (val80C > 0 ? 1 : 0) +
@@ -297,7 +300,8 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
     (valNPS > 0 ? 1 : 0) +
     (val80CCD2 > 0 ? 1 : 0) +
     (val80CCH > 0 ? 1 : 0) +
-    (valSection24bLetOut > 0 ? 1 : 0);
+    (valHomeLoan > 0 ? 1 : 0) +
+    (valDepositInterest > 0 ? 1 : 0);
 
   // Tax this claim actually removes in the recommended regime: zero when a rebate already clears the tax.
   const savedBy = (...keys: string[]) => {
@@ -879,124 +883,14 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                   </AnimatePresence>
                 </div>
 
-                {/* Accordion Item: Housing Loan Exemption */}
-                <div className="border-b border-slate-200 dark:border-white/[0.04]">
-                  <button
-                    onClick={() => setExpandedAccordion(expandedAccordion === '24B' ? null : '24B')}
-                    className="w-full py-4.5 px-5 flex items-center justify-between font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-55/50 dark:hover:bg-white/[0.01] transition-all text-xs uppercase tracking-wider"
-                  >
-                    <span>Housing Loan Interest Exemption (Section 24b)</span>
-                    <div className="flex items-center gap-3">
-                      <span className="text-slate-500 dark:text-slate-400 font-mono font-medium tracking-normal text-[11px] normal-case">{formatINR(valSection24bLetOut)}</span>
-                      {expandedAccordion === '24B' ? <ChevronDown className="h-4 w-4 text-slate-500" /> : <ChevronRight className="h-4 w-4 text-slate-500" />}
-                    </div>
-                  </button>
-
-                  <AnimatePresence initial={false}>
-                    {expandedAccordion === '24B' && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.3, ease: 'easeInOut' }}
-                        className="overflow-hidden"
-                      >
-                        <div className="p-6 bg-slate-50/50 dark:bg-[#070A0F] space-y-5 border-t border-slate-200 dark:border-white/[0.02] text-xs">
-                          {/* 1. Current Claimed Amount */}
-                          <div className="flex justify-between items-center bg-white dark:bg-white/[0.01] p-3 rounded-lg border border-slate-200 dark:border-white/[0.02]">
-                            <span className="text-slate-600 dark:text-slate-400 font-semibold">Current Claimed Amount</span>
-                            <span className="font-mono text-slate-900 dark:text-slate-200 font-extrabold">{formatINR(valSection24bLetOut)}</span>
-                          </div>
-
-                          {/* 2. Remaining Eligible Amount */}
-                          <div className="flex justify-between items-center bg-white dark:bg-white/[0.01] p-3 rounded-lg border border-slate-200 dark:border-white/[0.02]">
-                            <span className="text-slate-600 dark:text-slate-400 font-semibold">Remaining Eligible Amount</span>
-                            <span className="font-mono text-slate-900 dark:text-slate-200 font-extrabold">{formatINR(Math.max(0, LIMIT_24B_LETOUT - valSection24bLetOut))}</span>
-                          </div>
-
-                          {/* 3. Live Savings */}
-                          <div className="flex justify-between items-center bg-emerald-500/5 dark:bg-emerald-500/[0.02] p-3 rounded-lg border border-emerald-500/20 dark:border-emerald-500/10">
-                            <span className="text-emerald-600 dark:text-emerald-450 font-bold">Live Section Savings</span>
-                            <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">
-                              <AnimatedCounter value={savedBy('section24bLetOut')} />
-                            </span>
-                          </div>
-
-                          {/* 4. Slider */}
-                          <div className="space-y-2 bg-white dark:bg-[#0E131B] border border-slate-200 dark:border-white/[0.03] p-4.5 rounded-xl">
-                            <div className="flex justify-between items-center mb-1">
-                              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider">Adjust Claim amount</span>
-                              <div className="relative w-32 shrink-0">
-                                <span className="absolute left-2.5 top-1.5 text-slate-400 dark:text-slate-500 text-[10px] font-bold">₹</span>
-                                <input
-                                  aria-label="Adjust Housing Loan deduction amount"
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={valSection24bLetOut || ''}
-                                  onChange={(e) => handleSliderChange('section24bLetOut', LIMIT_24B_LETOUT, e.target.value)}
-                                  placeholder="0"
-                                  className="w-full pl-5 pr-2.5 py-1 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-white/[0.06] rounded-lg text-xs font-mono font-extrabold text-right text-slate-900 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-3 relative">
-                              <button 
-                                type="button"
-                                onClick={() => setDeductionPreset('section24bLetOut', Math.max(0, valSection24bLetOut - 10000))}
-                                className="p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-md transition-colors cursor-pointer"
-                              >
-                                <Minus className="h-3.5 w-3.5" />
-                              </button>
-                              
-                              <div className="flex-1 relative flex items-center">
-                                <input
-                                  id="range-24b"
-                                  type="range"
-                                  min="0"
-                                  max={LIMIT_24B_LETOUT}
-                                  step="10000"
-                                  value={valSection24bLetOut}
-                                  onChange={(e) => handleSliderChange('section24bLetOut', LIMIT_24B_LETOUT, e.target.value)}
-                                  onKeyDown={(e) => handleSliderKeyDown('section24bLetOut', LIMIT_24B_LETOUT, 10000, e)}
-                                  className="w-full accent-emerald-500 h-1.5 bg-slate-200 dark:bg-slate-800 rounded-lg appearance-none cursor-pointer border border-slate-300 dark:border-white/[0.04]"
-                                />
-                                <div className="absolute right-0 w-2 h-2 rounded-full bg-emerald-500 pointer-events-none shadow" title="Recommended Limit" />
-                              </div>
-
-                              <button 
-                                type="button"
-                                onClick={() => setDeductionPreset('section24bLetOut', Math.min(LIMIT_24B_LETOUT, valSection24bLetOut + 10000))}
-                                className="p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-md transition-colors cursor-pointer"
-                              >
-                                <Plus className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-
-                            <div className="flex justify-between text-[9px] text-slate-500 font-mono font-semibold pt-1">
-                              <span>₹0</span>
-                              <span>₹1L</span>
-                              <span>{formatINR(LIMIT_24B_LETOUT)} Limit</span>
-                            </div>
-                          </div>
-
-                          {/* 5. Suggestions */}
-                          <div className="space-y-1.5">
-                            <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-wider block">Quick Actions</span>
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                onClick={() => setDeductionPreset('section24bLetOut', LIMIT_24B_LETOUT)}
-                                className="px-3 py-1.5 text-[10px] font-bold bg-white hover:bg-slate-50 dark:bg-[#0E131B] dark:hover:bg-slate-800 border border-slate-200 dark:border-white/[0.04] rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer transition-colors"
-                              >
-                                Set to Max ({formatINR(LIMIT_24B_LETOUT)})
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
+                <HousePropertyPanel
+                  expanded={expandedAccordion === '24B'}
+                  onToggle={() => setExpandedAccordion(expandedAccordion === '24B' ? null : '24B')}
+                />
+                <AboutYouPanel
+                  expanded={expandedAccordion === 'ABOUT'}
+                  onToggle={() => setExpandedAccordion(expandedAccordion === 'ABOUT' ? null : 'ABOUT')}
+                />
 
               </div>
             </div>
@@ -1199,13 +1093,23 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                 </div>
               )}
 
-              {valSection24bLetOut > 0 && (
+              {valDepositInterest > 0 && (
+                <div className="flex justify-between items-center py-2.5 border-t border-slate-200/50 dark:border-white/[0.02]">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-450" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">Deposit Interest (Sec 80TTB)</span>
+                  </div>
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-300 font-mono">{formatINR(valDepositInterest)}</span>
+                </div>
+              )}
+
+              {valHomeLoan > 0 && (
                 <div className="flex justify-between items-center py-2.5 border-t border-slate-200/50 dark:border-white/[0.02]">
                   <div className="flex items-center gap-2">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-450" />
                     <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">Housing Loan (Sec 24b)</span>
                   </div>
-                  <span className="text-xs font-bold text-slate-900 dark:text-slate-300 font-mono">{formatINR(valSection24bLetOut)}</span>
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-300 font-mono">{formatINR(valHomeLoan)}</span>
                 </div>
               )}
 

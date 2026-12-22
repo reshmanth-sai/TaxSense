@@ -85,6 +85,9 @@ const ALLOWED_WORKSPACE_TOP_KEYS = new Set([
 ]);
 
 const INCOME_PROFILE_NUMBER_KEYS = new Set([
+  'rentReceived',
+  'broughtForwardStcl',
+  'broughtForwardLtcl',
   'grossSalary',
   'tdsDeducted',
   'basicSalary',
@@ -125,6 +128,9 @@ const CONFIRMED_DEDUCTION_KEYS = new Set([
 ]);
 
 const TAX_DATA_NUMBER_KEYS = new Set([
+  'rentReceived',
+  'broughtForwardStcl',
+  'broughtForwardLtcl',
   'grossSalary',
   'hraExemption',
   'ltaExemption',
@@ -244,6 +250,11 @@ const oneOf = (...allowed: unknown[]): FieldValidator => (value, path) => {
   return value;
 };
 
+const CHOICE_KEYS: Record<string, FieldValidator> = {
+  ageGroup: oneOf('below60', '60to79', '80plus'),
+  employerType: oneOf('private', 'government'),
+};
+
 const optional = (validate: FieldValidator): FieldValidator => (value, path) =>
   value === undefined ? undefined : validate(value, path);
 
@@ -351,6 +362,10 @@ function validateIncomeProfile(input: unknown, path: string): Record<string, unk
       out[key] = (SIGNED_NUMBER_KEYS.has(key) ? signedAmount : validateFiniteNonNegNumber)(val, `${path}.${key}`);
       continue;
     }
+    if (Object.hasOwn(CHOICE_KEYS, key)) {
+      out[key] = CHOICE_KEYS[key](val, `${path}.${key}`);
+      continue;
+    }
     if (key in INCOME_PROFILE_STRING_LIMITS) {
       out[key] = validateBoundedString(val, INCOME_PROFILE_STRING_LIMITS[key], `${path}.${key}`);
       continue;
@@ -435,6 +450,10 @@ function validateTaxData(input: unknown, path: string): Record<string, unknown> 
   for (const [key, val] of Object.entries(input)) {
     if (TAX_DATA_NUMBER_KEYS.has(key)) {
       out[key] = (SIGNED_NUMBER_KEYS.has(key) ? signedAmount : validateFiniteNonNegNumber)(val, `${path}.${key}`);
+      continue;
+    }
+    if (Object.hasOwn(CHOICE_KEYS, key)) {
+      out[key] = CHOICE_KEYS[key](val, `${path}.${key}`);
       continue;
     }
     if (key in TAX_DATA_STRING_LIMITS) {

@@ -3,6 +3,7 @@ import { workspaceSnapshot } from './CloudWorkspaceSync';
 import { useTaxStore } from '../store/useTaxStore';
 import { sanitizeWorkspacePayload, WorkspaceValidationError } from '../../services/db/authRepository';
 import { buildSchedule112A, lotsFromTransactions, summarize } from '../utils/capitalGains/fifoEngine';
+import { buildTaxData } from '../utils/taxCalculator';
 import type { BrokerTransaction, CapitalGainsSummary } from '../types';
 
 const trade = (over: Partial<BrokerTransaction>): BrokerTransaction => ({
@@ -159,5 +160,25 @@ describe('net capital losses', () => {
     expect(useTaxStore.getState().incomeProfile.grossSalary).toBe(0);
     expect(() => sanitizeWorkspacePayload({ incomeProfile: { grossSalary: -5 } })).toThrow(WorkspaceValidationError);
     expect(() => sanitizeWorkspacePayload({ incomeProfile: { stcg: -Infinity } })).toThrow(WorkspaceValidationError);
+  });
+});
+
+describe('details a Form 16 does not carry', () => {
+  const details = {
+    ageGroup: '60to79', employerType: 'government', rentReceived: 300000, broughtForwardStcl: 1000, broughtForwardLtcl: 2000,
+  } as const;
+
+  it('are stored, saved and mapped into the tax calculation', () => {
+    useTaxStore.getState().setIncomeProfile(details);
+    const { incomeProfile } = useTaxStore.getState();
+    expect(incomeProfile).toMatchObject(details);
+    expect(buildTaxData(incomeProfile, {})).toMatchObject(details);
+    expect(sanitizeWorkspacePayload({ incomeProfile: details })).toEqual({ incomeProfile: details });
+  });
+
+  it('are rejected when the choice is not one the app offers', () => {
+    for (const bad of [{ ageGroup: '200' }, { employerType: 5 }, { rentReceived: -1 }]) {
+      expect(() => sanitizeWorkspacePayload({ incomeProfile: bad })).toThrow(WorkspaceValidationError);
+    }
   });
 });

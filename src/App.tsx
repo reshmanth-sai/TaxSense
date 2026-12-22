@@ -1529,7 +1529,7 @@ export default function App() {
                           transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                           className="space-y-6 font-sans"
                         >
-                          {taxData.grossSalary === 0 ? (
+                          {taxCalculationResult.oldRegime.grossTotalIncome === 0 && taxData.grossSalary === 0 ? (
                             <div className="flex flex-col items-center justify-center py-20 px-4 text-center bg-white/75 dark:bg-slate-900/40 border-2 border-dashed border-slate-200/60 dark:border-slate-800/50 rounded-3xl backdrop-blur-md max-w-2xl mx-auto shadow-xs">
                               <div className="w-16 h-16 bg-slate-100/80 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-full flex items-center justify-center mb-4 shadow-sm">
                                 <Cpu className="w-8 h-8 text-slate-500 dark:text-slate-400" />

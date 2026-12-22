@@ -1,4 +1,4 @@
-import { NetCapitalGains, TaxData, TaxCalculation, TaxRegimeBreakdown } from '../types';
+import { AgeGroup, NetCapitalGains, TaxData, TaxCalculation, TaxRegimeBreakdown } from '../types';
 import { TAX_CONFIG } from '../config';
 
 export const INITIAL_TAX_DATA: TaxData = {
@@ -18,12 +18,13 @@ export const INITIAL_TAX_DATA: TaxData = {
 };
 
 type Regime = 'OLD' | 'NEW';
+type Slab = { slab: string; upTo: number; percent: number };
 
 const LAKH = 100000;
 const CRORE = 10000000;
 
 // Slabs for AY 2026-27. `upTo` is the top of the slab.
-const SLABS: Record<Regime, Array<{ slab: string; upTo: number; percent: number }>> = {
+const SLABS: Record<Regime, Slab[]> = {
   OLD: [
     { slab: 'Up to ₹2.5 Lakhs', upTo: 2.5 * LAKH, percent: 0 },
     { slab: '₹2.5 Lakhs to ₹5 Lakhs', upTo: 5 * LAKH, percent: 5 },
@@ -41,28 +42,60 @@ const SLABS: Record<Regime, Array<{ slab: string; upTo: number; percent: number 
   ],
 };
 
+// Only the old regime has separate slabs for older taxpayers.
+const OLD_SLABS_BY_AGE: Record<AgeGroup, Slab[]> = {
+  below60: SLABS.OLD,
+  '60to79': [
+    { slab: 'Up to ₹3 Lakhs', upTo: 3 * LAKH, percent: 0 },
+    { slab: '₹3 Lakhs to ₹5 Lakhs', upTo: 5 * LAKH, percent: 5 },
+    ...SLABS.OLD.slice(2),
+  ],
+  '80plus': [{ slab: 'Up to ₹5 Lakhs', upTo: 5 * LAKH, percent: 0 }, ...SLABS.OLD.slice(2)],
+};
+
+type Rules = { regime: Regime; slabs: Slab[] };
+
 /**
  * Nets this year's capital gains and losses (negative numbers are losses).
  * A short-term loss reduces long-term gains; a long-term loss never reduces
- * short-term gains; neither reduces salary or other income. What is left over
- * is carried forward.
+ * short-term gains; neither reduces salary or other income. Losses from earlier
+ * years follow the same rules, after this year's. What is left over is carried
+ * forward.
  */
 function netCapitalGains(data: TaxData): NetCapitalGains {
   const stcg = Number(data.stcg) || 0;
   const ltcg = Number(data.ltcg) || 0;
   const setOff = Math.min(Math.max(0, -stcg), Math.max(0, ltcg));
+  let shortGain = Math.max(0, stcg);
+  let longGain = Math.max(0, ltcg - setOff);
+
+  // The long-term loss goes first: it can only be used against long-term gains.
+  let earlierLong = Math.max(0, Number(data.broughtForwardLtcl) || 0);
+  const longUsed = Math.min(earlierLong, longGain);
+  longGain -= longUsed;
+  earlierLong -= longUsed;
+
+  // The short-term loss is used against the 20% gains before the 12.5% ones.
+  let earlierShort = Math.max(0, Number(data.broughtForwardStcl) || 0);
+  const shortUsed = Math.min(earlierShort, shortGain);
+  shortGain -= shortUsed;
+  earlierShort -= shortUsed;
+  const shortUsedOnLong = Math.min(earlierShort, longGain);
+  longGain -= shortUsedOnLong;
+  earlierShort -= shortUsedOnLong;
+
   return {
-    stcg: Math.max(0, stcg),
-    ltcg: Math.max(0, ltcg - setOff),
-    shortTermLossCarriedForward: Math.max(0, -stcg - setOff),
-    longTermLossCarriedForward: Math.max(0, -ltcg),
+    stcg: shortGain,
+    ltcg: longGain,
+    shortTermLossCarriedForward: Math.max(0, -stcg - setOff) + earlierShort,
+    longTermLossCarriedForward: Math.max(0, -ltcg) + earlierLong,
   };
 }
 
 /** Tax before surcharge and cess, with slab tax and capital gains tax kept apart. */
-function taxBeforeSurcharge(regime: Regime, slabIncome: number, stcg: number, ltcg: number) {
+function taxBeforeSurcharge({ regime, slabs }: Rules, slabIncome: number, stcg: number, ltcg: number) {
   let from = 0;
-  const taxSlabs = SLABS[regime].map(({ slab, upTo, percent }) => {
+  const taxSlabs = slabs.map(({ slab, upTo, percent }) => {
     const tax = Math.round((Math.max(0, Math.min(slabIncome, upTo) - from) * percent) / 100);
     from = upTo;
     return { slab, rate: `${percent}%`, tax };
@@ -70,7 +103,7 @@ function taxBeforeSurcharge(regime: Regime, slabIncome: number, stcg: number, lt
   const slabTax = taxSlabs.reduce((sum, s) => sum + s.tax, 0);
 
   // Residents use any unused basic exemption against share gains, highest rate first.
-  const unusedExemption = Math.max(0, SLABS[regime][0].upTo - slabIncome);
+  const unusedExemption = Math.max(0, slabs[0].upTo - slabIncome);
   const chargeableStcg = Math.max(0, stcg - unusedExemption);
   const chargeableLtcg = Math.max(0, ltcg - Math.max(0, unusedExemption - stcg));
   // STCG at 20% (s.111A); LTCG at 12.5% above ₹1.25L (s.112A).
@@ -97,14 +130,14 @@ function taxBeforeSurcharge(regime: Regime, slabIncome: number, stcg: number, lt
 }
 
 /** Tax plus surcharge, before marginal relief. */
-function taxWithSurcharge(regime: Regime, slabIncome: number, stcg: number, ltcg: number): number {
-  const { slabTaxAfterRebate, gainsTaxAfterRebate } = taxBeforeSurcharge(regime, slabIncome, stcg, ltcg);
+function taxWithSurcharge(rules: Rules, slabIncome: number, stcg: number, ltcg: number): number {
+  const { slabTaxAfterRebate, gainsTaxAfterRebate } = taxBeforeSurcharge(rules, slabIncome, stcg, ltcg);
   const totalIncome = slabIncome + stcg + ltcg;
   // Surcharge on share gains stops at 15%, and the 25% and 37% tiers look at
   // income without those gains.
   const gainsRate = totalIncome > CRORE ? 0.15 : totalIncome > 50 * LAKH ? 0.1 : 0;
   let slabRate = gainsRate;
-  if (slabIncome > 5 * CRORE) slabRate = regime === 'OLD' ? 0.37 : 0.25;
+  if (slabIncome > 5 * CRORE) slabRate = rules.regime === 'OLD' ? 0.37 : 0.25;
   else if (slabIncome > 2 * CRORE) slabRate = 0.25;
   return slabTaxAfterRebate * (1 + slabRate) + gainsTaxAfterRebate * (1 + gainsRate);
 }
@@ -114,8 +147,8 @@ function taxWithSurcharge(regime: Regime, slabIncome: number, stcg: number, ltcg
  * the income above it. The comparison point is the same taxpayer with slab
  * income cut back to the threshold first, then long-term and short-term gains.
  */
-function surchargeAfterRelief(regime: Regime, slabIncome: number, stcg: number, ltcg: number, tax: number): number {
-  let payable = taxWithSurcharge(regime, slabIncome, stcg, ltcg);
+function surchargeAfterRelief(rules: Rules, slabIncome: number, stcg: number, ltcg: number, tax: number): number {
+  let payable = taxWithSurcharge(rules, slabIncome, stcg, ltcg);
 
   for (const threshold of [50 * LAKH, CRORE]) {
     const excess = slabIncome + stcg + ltcg - threshold;
@@ -125,35 +158,37 @@ function surchargeAfterRelief(regime: Regime, slabIncome: number, stcg: number, 
     const stcgCut = excess - slabCut - ltcgCut;
     payable = Math.min(
       payable,
-      taxWithSurcharge(regime, slabIncome - slabCut, stcg - stcgCut, ltcg - ltcgCut) + excess
+      taxWithSurcharge(rules, slabIncome - slabCut, stcg - stcgCut, ltcg - ltcgCut) + excess
     );
   }
   for (const threshold of [2 * CRORE, 5 * CRORE]) {
     const excess = slabIncome - threshold;
-    if (excess > 0) payable = Math.min(payable, taxWithSurcharge(regime, threshold, stcg, ltcg) + excess);
+    if (excess > 0) payable = Math.min(payable, taxWithSurcharge(rules, threshold, stcg, ltcg) + excess);
   }
 
   return Math.max(0, Math.round(payable - tax));
 }
 
+type RegimeIncome = Pick<
+  TaxRegimeBreakdown,
+  'grossTotalIncome' | 'totalDeductions' | 'standardDeduction' | 'employerNps' | 'homeLoanInterest' | 'depositInterest' | 'netRent'
+>;
+
 /** Everything after taxable income is known: slabs, rebate, surcharge, cess, balance. */
 function settle(
-  regime: Regime,
+  rules: Rules,
   slabIncome: number,
-  gains: NetCapitalGains,
-  grossTotalIncome: number,
-  totalDeductions: number,
+  { stcg, ltcg }: NetCapitalGains,
+  income: RegimeIncome,
   tdsDeducted: number
 ): TaxRegimeBreakdown {
-  const { stcg, ltcg } = gains;
-  const t = taxBeforeSurcharge(regime, slabIncome, stcg, ltcg);
+  const t = taxBeforeSurcharge(rules, slabIncome, stcg, ltcg);
   const taxAfterRebate = t.slabTaxAfterRebate + t.gainsTaxAfterRebate;
-  const surcharge = surchargeAfterRelief(regime, slabIncome, stcg, ltcg, taxAfterRebate);
+  const surcharge = surchargeAfterRelief(rules, slabIncome, stcg, ltcg, taxAfterRebate);
   const cess = Math.round((taxAfterRebate + surcharge) * 0.04);
   const totalTaxPayable = taxAfterRebate + surcharge + cess;
   return {
-    grossTotalIncome,
-    totalDeductions,
+    ...income,
     taxableIncome: slabIncome + stcg + ltcg,
     taxSlabs: t.taxSlabs,
     baseTax: t.baseTax,
@@ -167,16 +202,23 @@ function settle(
 }
 
 /**
- * Old and new regime tax for a resident individual below 60, AY 2026-27.
+ * Old and new regime tax for a resident individual, AY 2026-27.
  * Sources and open legal questions: docs/tax-rules/AY2026-27-research.md
  */
 export function calculateTax(data: TaxData): TaxCalculation {
   const capitalGains = netCapitalGains(data);
   const { stcg, ltcg } = capitalGains;
+  const isSenior = data.ageGroup === '60to79' || data.ageGroup === '80plus';
+  const oldRules: Rules = { regime: 'OLD', slabs: OLD_SLABS_BY_AGE[data.ageGroup ?? 'below60'] };
+
+  // Rent less the flat 30% deduction (s.24(a)); loan interest is limited per regime below.
+  const netRent = Math.round(Math.max(0, Number(data.rentReceived) || 0) * 0.7);
 
   // --- OLD REGIME CALCULATION ---
   // Gross Total Income (exclusive of flat-taxed capital gains for slab calculation)
-  const oldBaseSalaryTotal = Math.max(0, data.grossSalary - data.hraExemption - data.ltaExemption) + data.otherIncome;
+  const oldNetSalary = Math.max(0, data.grossSalary - data.hraExemption - data.ltaExemption);
+  const oldStandardDeduction = Math.min(data.standardDeductionOld, oldNetSalary);
+  const oldBaseSalaryTotal = oldNetSalary + data.otherIncome + netRent;
   const oldGrossTotalIncome = oldBaseSalaryTotal + stcg + ltcg;
   
   // Deductions under old regime
@@ -185,12 +227,17 @@ export function calculateTax(data: TaxData): TaxCalculation {
   const capped80TTA = Math.min(10000, Math.max(0, data.deduction80TTA));
   const capped80TTB = Math.min(50000, Math.max(0, Number(data.deduction80TTB) || 0));
   const cappedSec24b = Math.min(200000, Math.max(0, data.section24b)); // home loan interest max 2L
-  const cappedSection24bLetOut = Math.max(0, Number(data.section24bLetOut) || 0); // let-out property interest
+  const letOutInterest = Math.max(0, Number(data.section24bLetOut) || 0);
+  // Old regime: interest cancels rent in full, but a property loss takes at most ₹2L off other income.
+  const oldHomeLoanInterest = Math.min(cappedSec24b + letOutInterest, netRent + 200000);
   
   // Additional expanded deductions
   const capped80CCD1B = Math.min(50000, Math.max(0, Number(data.deduction80CCD1B) || 0)); // stand-alone NPS
   const basic = data.basicSalary || Math.round(data.grossSalary * 0.4);
-  const capped80CCD2 = Math.min(Math.round(basic * 0.14), Math.max(0, Number(data.deduction80CCD2) || 0)); // employer NPS (14% of basic)
+  const employerNps = (percent: number) =>
+    Math.min(Math.round((basic * percent) / 100), Math.max(0, Number(data.deduction80CCD2) || 0));
+  const oldEmployerNps = employerNps(data.employerType === 'government' ? 14 : 10);
+  const newEmployerNps = employerNps(14);
   const capped80CCH = Math.max(0, Number(data.deduction80CCH) || 0); // Agniveer corpus fund
   const capped80DD = Math.min(125000, Math.max(0, Number(data.deduction80DD) || 0)); // disability
   const capped80U = Math.min(125000, Math.max(0, Number(data.deduction80U) || 0)); // self disability
@@ -199,19 +246,19 @@ export function calculateTax(data: TaxData): TaxCalculation {
   const capped80EEA = Math.min(150000, Math.max(0, Number(data.deduction80EEA) || 0)); // first-time homebuyer
   const capped80GG = Math.min(60000, Math.max(0, Number(data.deduction80GG) || 0)); // rent paid
   
-  // Decide whether TTA or TTB is applicable (TTB for senior citizens usually, but standard allows standard capping)
-  const interestExemption = capped80TTB > 0 ? capped80TTB : capped80TTA;
+  // 80TTB is only for people aged 60 or over, and replaces 80TTA for them. It covers
+  // savings interest too, so a senior's amount entered under 80TTA still counts.
+  const interestExemption = isSenior ? capped80TTB || capped80TTA : capped80TTA;
 
   const oldTotalDeductions = 
-    data.standardDeductionOld + 
+    oldStandardDeduction +
     capped80C + 
     capped80D + 
     interestExemption + 
     data.deduction80G + 
-    cappedSec24b +
-    cappedSection24bLetOut +
+    oldHomeLoanInterest +
     capped80CCD1B +
-    capped80CCD2 +
+    oldEmployerNps +
     capped80CCH +
     capped80DD +
     capped80U +
@@ -222,16 +269,35 @@ export function calculateTax(data: TaxData): TaxCalculation {
 
   // Slab tax applies to normal income
   const oldSlabTaxableIncome = Math.max(0, oldBaseSalaryTotal - oldTotalDeductions);
-  const oldBreakdown = settle('OLD', oldSlabTaxableIncome, capitalGains, oldGrossTotalIncome, oldTotalDeductions, data.tdsDeducted);
+  const oldBreakdown = settle(oldRules, oldSlabTaxableIncome, capitalGains, {
+    grossTotalIncome: oldGrossTotalIncome,
+    totalDeductions: oldTotalDeductions,
+    standardDeduction: oldStandardDeduction,
+    employerNps: oldEmployerNps,
+    homeLoanInterest: oldHomeLoanInterest,
+    depositInterest: interestExemption,
+    netRent,
+  }, data.tdsDeducted);
 
   // --- NEW REGIME CALCULATION ---
-  // New regime allows: standard deduction ₹75,000 + 80CCD(2) employer NPS (14%) + 80CCH Agniveer + 24(b) let-out
-  const newBaseSalaryTotal = data.grossSalary + data.otherIncome;
+  // New regime allows: standard deduction ₹75,000 + 80CCD(2) employer NPS (14%) + 80CCH Agniveer.
+  // Let-out loan interest can cancel rent but never reduces salary or other income.
+  const newStandardDeduction = Math.min(data.standardDeductionNew, data.grossSalary);
+  const newHomeLoanInterest = Math.min(letOutInterest, netRent);
+  const newBaseSalaryTotal = data.grossSalary + data.otherIncome + netRent;
   const newGrossTotalIncome = newBaseSalaryTotal + stcg + ltcg;
   
-  const newTotalDeductions = data.standardDeductionNew + capped80CCD2 + capped80CCH + cappedSection24bLetOut;
+  const newTotalDeductions = newStandardDeduction + newEmployerNps + capped80CCH + newHomeLoanInterest;
   const newSlabTaxableIncome = Math.max(0, newBaseSalaryTotal - newTotalDeductions);
-  const newBreakdown = settle('NEW', newSlabTaxableIncome, capitalGains, newGrossTotalIncome, newTotalDeductions, data.tdsDeducted);
+  const newBreakdown = settle({ regime: 'NEW', slabs: SLABS.NEW }, newSlabTaxableIncome, capitalGains, {
+    grossTotalIncome: newGrossTotalIncome,
+    totalDeductions: newTotalDeductions,
+    standardDeduction: newStandardDeduction,
+    employerNps: newEmployerNps,
+    homeLoanInterest: newHomeLoanInterest,
+    depositInterest: 0,
+    netRent,
+  }, data.tdsDeducted);
 
   // Recommendations:
   const recommendedRegime = oldBreakdown.totalTaxPayable < newBreakdown.totalTaxPayable ? 'OLD' : 'NEW';
@@ -318,6 +384,11 @@ export function buildTaxData(
     deduction80EEA: d['80EEA'] || 0,
     deduction80GG: d['80GG'] || 0,
     deduction80TTB: d['80TTB'] || 0,
+    rentReceived: i.rentReceived || 0,
+    broughtForwardStcl: i.broughtForwardStcl || 0,
+    broughtForwardLtcl: i.broughtForwardLtcl || 0,
+    ...(i.ageGroup ? { ageGroup: i.ageGroup } : {}),
+    ...(i.employerType ? { employerType: i.employerType } : {}),
     ...(i.capitalGainsSummary ? { capitalGainsSummary: i.capitalGainsSummary } : {}),
   } as TaxData;
 }

@@ -1,3 +1,4 @@
+import { buildTaxData } from '../utils/taxCalculator';
 import { describe, it, expect } from 'vitest';
 import { ExportService } from './ExportService';
 import { TaxData, CapitalGainsSummary } from '../types';
@@ -94,5 +95,26 @@ describe('ExportService.generateFilingPayload -- capital gains block', () => {
     const taxData = baseTaxData({ stcg: 2000, ltcg: 5000.4, capitalGainsSummary: summary });
     const payload = ExportService.generateFilingPayload(taxData, 'ITR-2');
     expect(payload.incomeDetails.capitalGains?.schedule112A).toEqual(summary.schedule112A);
+  });
+});
+
+describe('ExportService.generateFilingPayload - amounts used', () => {
+  it('exports the amounts the tax calculation used, not the amounts entered', () => {
+    // Old regime wins here because of the deductions.
+    const taxData = buildTaxData(
+      { grossSalary: 1500000, basicSalary: 400000, rentReceived: 100000, ageGroup: '60to79' },
+      { '80C': 150000, '80D': 75000, '80CCD(1B)': 50000, '80CCD(2)': 90000, '80TTB': 60000, section24bLetOut: 900000, '80E': 200000 }
+    );
+    const payload = ExportService.generateFilingPayload(taxData, 'ITR-1');
+
+    expect(payload.incomeDetails).toMatchObject({
+      standardDeduction: 50000,
+      houseProperty: { netRent: 70000, loanInterestDeducted: 270000 },
+    });
+    expect(payload.deductionsChapterVIA).toMatchObject({
+      section80CCD2: 40000,
+      section80TTA: 0,
+      section80TTB: 50000,
+    });
   });
 });

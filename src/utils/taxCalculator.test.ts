@@ -11,7 +11,7 @@ import { CapitalGainsSummary, TaxData } from '../types';
 // A fully-zeroed baseline so each test only varies the fields it cares about.
 // Real callers always provide standardDeductionOld/New from TAX_CONFIG; tests
 // set them explicitly so expected numbers don't depend on that config file.
-function baseInput(overrides: Partial<TaxData> = {}): TaxData {
+function zeroInput(overrides: Partial<TaxData> = {}): TaxData {
   return {
     assessmentYear: '2026-27',
     grossSalary: 0,
@@ -29,6 +29,8 @@ function baseInput(overrides: Partial<TaxData> = {}): TaxData {
     ...overrides,
   };
 }
+
+const baseInput = zeroInput;
 
 describe('calculateTax - old regime slabs', () => {
   it('charges 0% up to 2.5L taxable income', () => {
@@ -255,6 +257,21 @@ describe('calculateTax - capital losses', () => {
     expect(loss.capitalGains.longTermLossCarriedForward).toBe(100000);
   });
 
+  it('uses losses from earlier years, long-term ones only against long-term gains', () => {
+    const { capitalGains } = calculateTax(
+      baseInput({ stcg: 100000, ltcg: 300000, broughtForwardStcl: 150000, broughtForwardLtcl: 200000 })
+    );
+    // Long: 3,00,000 - 2,00,000 - the 50,000 of short-term loss left after the short-term gain.
+    expect(capitalGains).toEqual({ stcg: 0, ltcg: 50000, shortTermLossCarriedForward: 0, longTermLossCarriedForward: 0 });
+  });
+
+  it('keeps carrying forward earlier losses that this year cannot use', () => {
+    const { capitalGains } = calculateTax(
+      baseInput({ stcg: 100000, ltcg: -20000, broughtForwardStcl: 130000, broughtForwardLtcl: 50000 })
+    );
+    expect(capitalGains).toEqual({ stcg: 0, ltcg: 0, shortTermLossCarriedForward: 30000, longTermLossCarriedForward: 70000 });
+  });
+
   it('never reduces tax on salary', () => {
     const loss = calculateTax(baseInput({ grossSalary: 2000000, stcg: -500000, ltcg: -500000 }));
     expect(loss.newRegime).toEqual(calculateTax(baseInput({ grossSalary: 2000000 })).newRegime);
@@ -262,6 +279,9 @@ describe('calculateTax - capital losses', () => {
 });
 
 describe('calculateTax - deduction caps (old regime)', () => {
+  // Enough salary for the full standard deduction.
+  const baseInput = (overrides: Partial<TaxData>) => zeroInput({ grossSalary: 5000000, ...overrides });
+
   it('caps 80C at 1,50,000', () => {
     const result = calculateTax(baseInput({ deduction80C: 999999 }));
     expect(result.oldRegime.totalDeductions).toBe(50000 /* std ded */ + 150000);
@@ -277,15 +297,15 @@ describe('calculateTax - deduction caps (old regime)', () => {
     expect(result.oldRegime.totalDeductions).toBe(50000 + 10000);
   });
 
-  it('caps 80TTB at 50,000 and prefers it over 80TTA when both are present', () => {
+  it('from age 60, caps 80TTB at 50,000 and uses it instead of 80TTA', () => {
     const result = calculateTax(
-      baseInput({ deduction80TTA: 10000, deduction80TTB: 999999 })
+      baseInput({ ageGroup: '60to79', deduction80TTA: 10000, deduction80TTB: 999999 })
     );
     expect(result.oldRegime.totalDeductions).toBe(50000 + 50000);
   });
 
-  it('falls back to 80TTA when 80TTB is zero/absent', () => {
-    const result = calculateTax(baseInput({ deduction80TTA: 8000 }));
+  it('below 60, ignores 80TTB and uses 80TTA', () => {
+    const result = calculateTax(baseInput({ deduction80TTA: 8000, deduction80TTB: 50000 }));
     expect(result.oldRegime.totalDeductions).toBe(50000 + 8000);
   });
 
@@ -294,9 +314,9 @@ describe('calculateTax - deduction caps (old regime)', () => {
     expect(result.oldRegime.totalDeductions).toBe(50000 + 200000);
   });
 
-  it('does not cap Section 24(b) let-out property interest', () => {
+  it('limits a let-out property loss to 2,00,000 against other income', () => {
     const result = calculateTax(baseInput({ section24bLetOut: 999999 }));
-    expect(result.oldRegime.totalDeductions).toBe(50000 + 999999);
+    expect(result.oldRegime.totalDeductions).toBe(50000 + 200000);
   });
 
   it('caps 80CCD(1B) standalone NPS at 50,000', () => {
@@ -304,11 +324,16 @@ describe('calculateTax - deduction caps (old regime)', () => {
     expect(result.oldRegime.totalDeductions).toBe(50000 + 50000);
   });
 
-  it('caps 80CCD(2) employer NPS at 14% of basic salary', () => {
+  it('caps 80CCD(2) employer NPS at 10% of basic, or 14% for government employees', () => {
     const result = calculateTax(
       baseInput({ basicSalary: 100000, deduction80CCD2: 999999 })
     );
-    expect(result.oldRegime.totalDeductions).toBe(50000 + 14000); // 14% of 100000
+    expect(result.oldRegime.totalDeductions).toBe(50000 + 10000);
+    expect(result.newRegime.totalDeductions).toBe(75000 + 14000); // 14% for everyone
+    const government = calculateTax(
+      baseInput({ basicSalary: 100000, deduction80CCD2: 999999, employerType: 'government' })
+    );
+    expect(government.oldRegime.totalDeductions).toBe(50000 + 14000);
   });
 
   it('caps 80DD (dependent disability) at 1,25,000', () => {
@@ -364,7 +389,7 @@ describe('calculateTax - new regime only allows a small allowlist of deductions'
     );
   });
 
-  it('does apply 80CCD(2) employer NPS, 80CCH, and let-out Section 24(b)', () => {
+  it('does apply 80CCD(2) employer NPS and 80CCH, but no let-out loss against salary', () => {
     const result = calculateTax(
       baseInput({
         grossSalary: 1000000,
@@ -374,8 +399,62 @@ describe('calculateTax - new regime only allows a small allowlist of deductions'
         section24bLetOut: 20000,
       })
     );
-    // newTotalDeductions = standardDeductionNew(75000) + 14000 + 5000 + 20000
-    expect(result.newRegime.totalDeductions).toBe(75000 + 14000 + 5000 + 20000);
+    expect(result.newRegime.totalDeductions).toBe(75000 + 14000 + 5000);
+  });
+});
+
+// Research note Q6
+describe('calculateTax - standard deduction', () => {
+  it('is never more than the salary left after exempt allowances', () => {
+    const none = calculateTax(baseInput({ otherIncome: 500000 }));
+    expect(none.oldRegime.taxableIncome).toBe(500000);
+    expect(none.newRegime.taxableIncome).toBe(500000);
+
+    const small = calculateTax(baseInput({ grossSalary: 60000, hraExemption: 20000, otherIncome: 500000 }));
+    expect(small.oldRegime.standardDeduction).toBe(40000);
+    expect(small.newRegime.standardDeduction).toBe(60000);
+  });
+});
+
+// Old-regime slabs by age: tax-free up to 3L from 60, and up to 5L from 80.
+describe('calculateTax - age', () => {
+  it.each([
+    ['below60', 112500],
+    ['60to79', 110000],
+    ['80plus', 100000],
+  ] as const)('%s pays %i on 10 lakh in the old regime, and the same as everyone in the new', (ageGroup, tax) => {
+    const result = calculateTax(baseInput({ otherIncome: 1000000, ageGroup }));
+    expect(result.oldRegime.baseTax).toBe(tax);
+    expect(result.newRegime.baseTax).toBe(40000);
+  });
+
+  it("uses the person's own exemption against share gains", () => {
+    // 5,00,000 exemption covers all of it at 80; 3,00,000 leaves 1,00,000 at 20% from 60.
+    expect(calculateTax(baseInput({ stcg: 400000, ageGroup: '80plus' })).oldRegime.baseTax).toBe(0);
+    expect(calculateTax(baseInput({ stcg: 400000, ageGroup: '60to79' })).oldRegime.baseTax).toBe(20000);
+  });
+});
+
+// Research note Q7: S1 rules 249 and 264
+describe('calculateTax - house property', () => {
+  const salary = { grossSalary: 2000000 };
+
+  it('taxes rent after the 30% deduction in both regimes', () => {
+    const result = calculateTax(baseInput({ ...salary, rentReceived: 300000 }));
+    expect(result.oldRegime.taxableIncome).toBe(1950000 + 210000);
+    expect(result.newRegime.taxableIncome).toBe(1925000 + 210000);
+  });
+
+  it('cancels rent with interest in both regimes, and only the old regime lets a loss reach salary', () => {
+    const result = calculateTax(baseInput({ ...salary, rentReceived: 300000, section24bLetOut: 500000 }));
+    expect(result.newRegime.taxableIncome).toBe(1925000);
+    expect(result.oldRegime.taxableIncome).toBe(1950000 - 200000); // loss of 2,90,000, capped
+  });
+
+  it('shares one 2,00,000 limit between a home and a let-out property', () => {
+    const result = calculateTax(baseInput({ ...salary, section24b: 200000, section24bLetOut: 200000 }));
+    expect(result.oldRegime.homeLoanInterest).toBe(200000);
+    expect(result.newRegime.homeLoanInterest).toBe(0);
   });
 });
 
@@ -562,7 +641,7 @@ describe('buildTaxData', () => {
       { '80CCD(2)': 140000, '80CCH': 20000, section24bLetOut: 8000 }
     );
     const result = calculateTax(taxData);
-    expect(result.newRegime.totalDeductions).toBe(75000 + 140000 + 20000 + 8000);
-    expect(result.newRegime.totalDeductions).toBe(243000);
+    // No rent, so the let-out interest has nothing to reduce in the new regime.
+    expect(result.newRegime.totalDeductions).toBe(75000 + 140000 + 20000);
   });
 });
