@@ -55,6 +55,13 @@ const OLD_SLABS_BY_AGE: Record<AgeGroup, Slab[]> = {
 
 type Rules = { regime: Regime; slabs: Slab[] };
 
+const isSeniorCitizen = (ageGroup?: AgeGroup) => ageGroup === '60to79' || ageGroup === '80plus';
+
+/** Most that 80D can allow: ₹50,000 for senior parents plus ₹25,000 for the taxpayer's own family, or ₹50,000 from age 60. */
+export const limit80D = (ageGroup?: AgeGroup) => (isSeniorCitizen(ageGroup) ? 100000 : 75000);
+
+const roundToTen = (amount: number) => Math.round(amount / 10) * 10 || 0; // never -0
+
 /**
  * Nets this year's capital gains and losses (negative numbers are losses).
  * A short-term loss reduces long-term gains; a long-term loss never reduces
@@ -177,11 +184,14 @@ type RegimeIncome = Pick<
 /** Everything after taxable income is known: slabs, rebate, surcharge, cess, balance. */
 function settle(
   rules: Rules,
-  slabIncome: number,
+  unroundedSlabIncome: number,
   { stcg, ltcg }: NetCapitalGains,
   income: RegimeIncome,
   tdsDeducted: number
 ): TaxRegimeBreakdown {
+  // Total income is rounded to the nearest ₹10 (s.288A); the slab part takes the difference.
+  const taxableIncome = roundToTen(unroundedSlabIncome + stcg + ltcg);
+  const slabIncome = Math.max(0, taxableIncome - stcg - ltcg);
   const t = taxBeforeSurcharge(rules, slabIncome, stcg, ltcg);
   const taxAfterRebate = t.slabTaxAfterRebate + t.gainsTaxAfterRebate;
   const surcharge = surchargeAfterRelief(rules, slabIncome, stcg, ltcg, taxAfterRebate);
@@ -189,7 +199,7 @@ function settle(
   const totalTaxPayable = taxAfterRebate + surcharge + cess;
   return {
     ...income,
-    taxableIncome: slabIncome + stcg + ltcg,
+    taxableIncome,
     taxSlabs: t.taxSlabs,
     baseTax: t.baseTax,
     rebate87A: t.rebate,
@@ -197,7 +207,8 @@ function settle(
     surcharge,
     cess,
     totalTaxPayable,
-    refundOrOwed: totalTaxPayable - tdsDeducted,
+    // The amount payable or refundable is rounded to the nearest ₹10 (s.288B).
+    refundOrOwed: roundToTen(totalTaxPayable - tdsDeducted),
   };
 }
 
@@ -208,7 +219,7 @@ function settle(
 export function calculateTax(data: TaxData): TaxCalculation {
   const capitalGains = netCapitalGains(data);
   const { stcg, ltcg } = capitalGains;
-  const isSenior = data.ageGroup === '60to79' || data.ageGroup === '80plus';
+  const isSenior = isSeniorCitizen(data.ageGroup);
   const oldRules: Rules = { regime: 'OLD', slabs: OLD_SLABS_BY_AGE[data.ageGroup ?? 'below60'] };
 
   // Rent less the flat 30% deduction (s.24(a)); loan interest is limited per regime below.
@@ -223,7 +234,7 @@ export function calculateTax(data: TaxData): TaxCalculation {
   
   // Deductions under old regime
   const capped80C = Math.min(150000, Math.max(0, data.deduction80C));
-  const capped80D = Math.min(75000, Math.max(0, data.deduction80D)); // standard/senior combo limit
+  const capped80D = Math.min(limit80D(data.ageGroup), Math.max(0, data.deduction80D));
   const capped80TTA = Math.min(10000, Math.max(0, data.deduction80TTA));
   const capped80TTB = Math.min(50000, Math.max(0, Number(data.deduction80TTB) || 0));
   const cappedSec24b = Math.min(200000, Math.max(0, data.section24b)); // home loan interest max 2L

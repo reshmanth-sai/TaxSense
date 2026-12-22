@@ -966,10 +966,8 @@ export default function App() {
   const executeFilingSubmission = () => {
     // Collect active values and push into log history
     const taxSummary = taxCalculationResult;
-    const optimalTax = taxSummary.recommendedRegime === 'NEW'
-      ? taxSummary.newRegime.totalTaxPayable
-      : taxSummary.oldRegime.totalTaxPayable;
-    const netTax = Math.max(0, optimalTax - taxData.tdsDeducted);
+    const optimal = taxSummary.recommendedRegime === 'NEW' ? taxSummary.newRegime : taxSummary.oldRegime;
+    const netTax = Math.max(0, optimal.refundOrOwed);
     const randomId = `TXS-${Math.floor(100000 + Math.random() * 900000)}`;
     const curDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 

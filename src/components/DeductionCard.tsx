@@ -13,7 +13,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../store/useTaxStore';
 import { AboutYouPanel, HomeLoanCheckNotice, HousePropertyPanel } from './TaxDetails';
-import { buildTaxData, calculateTax, formatINR } from '../utils/taxCalculator';
+import { buildTaxData, calculateTax, formatINR, limit80D } from '../utils/taxCalculator';
 
 // ---------------------------------------------------------
 // REUSABLE ENGINEERING COMPONENTS
@@ -286,7 +286,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
 
   // Limits
   const LIMIT_80C = 150000;
-  const LIMIT_80D = 75000;
+  const LIMIT_80D = limit80D(incomeProfile?.ageGroup);
   const LIMIT_HRA = 300000;
 
   const grossSalary = incomeProfile?.grossSalary || 0;
@@ -736,9 +736,13 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
 
                             <div className="flex justify-between text-[9px] text-slate-500 font-mono font-semibold pt-1">
                               <span>₹0</span>
-                              <span>₹25K (Self/Family)</span>
+                              <span>{LIMIT_80D === 100000 ? '₹50K' : '₹25K'} (Self/Family)</span>
                               <span>{formatINR(LIMIT_80D)} Limit</span>
                             </div>
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                              Up to {LIMIT_80D === 100000 ? '₹50,000' : '₹25,000'} for yourself and your family, plus up to ₹25,000 for
+                              your parents, or ₹50,000 if a parent is 60 or over.
+                            </p>
                           </div>
 
                           {/* 5. Suggestions */}

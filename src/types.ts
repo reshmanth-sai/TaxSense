@@ -26,7 +26,7 @@ export interface TaxData extends TaxpayerDetails {
   standardDeductionNew: number;
   otherIncome: number; // e.g. Savings Interest, FDs, Pension
   deduction80C: number; // EPF, PPF, ELSS, Insurance (Max 1.5L)
-  deduction80D: number; // Health Insurance (Max 25k self, up to 50k parents)
+  deduction80D: number; // Health insurance; limit80D() gives the most allowed
   deduction80TTA: number; // Savings bank interest exemption (Max 10k)
   deduction80G: number; // Charitable Donations
   section24b: number; // Home Loan Interest (Max 2L)

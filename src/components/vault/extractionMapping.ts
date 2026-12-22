@@ -60,7 +60,7 @@ export interface MappedExtractionResult {
 
 const STATUTORY_DEDUCTION_CAPS: Partial<Record<MappedDeductionKey, number>> = {
   '80C': 150000,
-  '80D': 75000,
+  '80D': 100000, // the store applies the limit for the person's age
   '80CCD(1B)': 50000,
   '80TTA': 10000,
   section24b: 200000,

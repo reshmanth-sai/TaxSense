@@ -138,7 +138,7 @@ export async function extractForm16Fields(params: {
 
   // Apply statutory caps on deductions
   if (safeData.deduction80C != null) safeData.deduction80C = Math.min(safeData.deduction80C, 150000);
-  if (safeData.deduction80D != null) safeData.deduction80D = Math.min(safeData.deduction80D, 75000);
+  if (safeData.deduction80D != null) safeData.deduction80D = Math.min(safeData.deduction80D, 100000);
   if (safeData.deduction80CCD1B != null) safeData.deduction80CCD1B = Math.min(safeData.deduction80CCD1B, 50000);
   if (safeData.deduction80TTA != null) safeData.deduction80TTA = Math.min(safeData.deduction80TTA, 10000);
   if (safeData.section24b != null) safeData.section24b = Math.min(safeData.section24b, 200000);

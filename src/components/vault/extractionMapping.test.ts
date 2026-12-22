@@ -73,7 +73,7 @@ describe('mapExtractionToStore', () => {
     });
 
     expect(result.deductions['80C']).toBe(150000);
-    expect(result.deductions['80D']).toBe(75000);
+    expect(result.deductions['80D']).toBe(100000);
     expect(result.deductions['80CCD(1B)']).toBe(50000);
     expect(result.deductions['section24b']).toBe(200000);
     expect(result.deductions['HRA exemption']).toBe(300000);

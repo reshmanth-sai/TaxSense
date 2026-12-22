@@ -102,7 +102,7 @@ export const DashboardCommandCenter: React.FC<DashboardCommandCenterProps> = ({
   // top slab, since the real saving is the deduction times the marginal rate,
   // not the deduction itself.
   const current80D = confirmedDeductions?.['80D'] || 0;
-  const SELF_80D_CAP = 25000;
+  const SELF_80D_CAP = (incomeProfile?.ageGroup ?? 'below60') === 'below60' ? 25000 : 50000;
   const remaining80DHeadroom = Math.max(0, SELF_80D_CAP - current80D);
   const real80DSaving = React.useMemo(() => {
     if (!hasIncome || remaining80DHeadroom <= 0) return 0;

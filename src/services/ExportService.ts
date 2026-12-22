@@ -1,6 +1,6 @@
 import { jsPDF } from 'jspdf';
 import { TaxData, Schedule112AEntry } from '../types';
-import { calculateTax } from '../utils/taxCalculator';
+import { calculateTax, limit80D } from '../utils/taxCalculator';
 import { TAX_CONFIG } from '../config';
 import { isReconciledWithSummary } from '../utils/capitalGains/fifoEngine';
 
@@ -72,7 +72,7 @@ export class ExportService {
         section80CCD2: currentRegimeBreakdown.employerNps
       } : {
         section80C: Math.min(150000, taxData.deduction80C),
-        section80D: Math.min(75000, taxData.deduction80D),
+        section80D: Math.min(limit80D(taxData.ageGroup), taxData.deduction80D),
         sectionHRA: currentHraExemption,
         section80CCD1B: Math.min(50000, taxData.deduction80CCD1B || 0),
         section80CCD2: currentRegimeBreakdown.employerNps,

@@ -13,7 +13,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import { useTaxStore } from '../../store/useTaxStore';
-import { calculateTax, formatINR, buildTaxData } from '../../utils/taxCalculator';
+import { calculateTax, formatINR, buildTaxData, limit80D } from '../../utils/taxCalculator';
 import { useDialog } from '../../hooks/useDialog';
 
 interface PDFComputationExporterProps {
@@ -222,7 +222,7 @@ Generated via TaxSense AI Copilot Workspace
                     </div>
                     <div className="flex justify-between pt-2">
                       <span className="text-slate-600 dark:text-slate-400">Section 80D Health Insurance</span>
-                      <span>{formatINR(taxData.deduction80D)}</span>
+                      <span>{formatINR(Math.min(limit80D(taxData.ageGroup), taxData.deduction80D))}</span>
                     </div>
                     <div className="flex justify-between pt-2">
                       <span className="text-slate-600 dark:text-slate-400">Section 80CCD(1B) NPS Contribution</span>

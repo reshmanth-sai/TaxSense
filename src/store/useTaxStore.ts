@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { useState, useEffect } from 'react';
 import { TaxData, CapitalGainsSummary, TaxpayerDetails } from '../types';
-import { buildTaxData, calculateTax } from '../utils/taxCalculator';
+import { buildTaxData, calculateTax, limit80D } from '../utils/taxCalculator';
 import { lotsFromTransactions } from '../utils/capitalGains/fifoEngine';
 
 // K11-FU1: the cloud copy leaves out lots; rebuild them from the trades exactly as the upload does.
@@ -627,7 +627,7 @@ export const useTaxStore = create<TaxStoreState>()(
           let sanitizedValue = Math.max(0, Number(value) || 0);
           
           if (key === '80C') sanitizedValue = Math.min(sanitizedValue, 150000);
-          if (key === '80D') sanitizedValue = Math.min(sanitizedValue, 75000);
+          if (key === '80D') sanitizedValue = Math.min(sanitizedValue, limit80D(state.incomeProfile.ageGroup));
           if (key === '80CCD(1B)') sanitizedValue = Math.min(sanitizedValue, 50000);
           if (key === '80TTA') sanitizedValue = Math.min(sanitizedValue, 10000);
           if (key === '80TTB') sanitizedValue = Math.min(sanitizedValue, 50000);

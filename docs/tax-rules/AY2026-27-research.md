@@ -14,6 +14,9 @@ Status, 2026-12-22: Q1, Q2, Q3, Q5, Q6 and Q7 are implemented in `src/utils/taxC
 - S4 also says ITR-1 cannot be used with a loss brought forward or to carry forward, so the app moves to ITR-2.
 - Q7, 80CCH: the amount is treated as the person's own contribution, 80CCH(1): old regime only (S1 rule 350), up to 60% of gross salary (rule 347). S4 lists 80CCH under both regimes without naming a sub-section; the department's deductions page (search excerpt) describes 80CCH(2) as the government's share. That share is not supported separately, and no screen asks for either.
 
+- 80D: at most ₹75,000 below age 60 and ₹1,00,000 from 60 (₹50,000 for the taxpayer's family and ₹50,000 for senior parents). The app shows the split but takes one amount, so it cannot check it.
+- Rounding: total income, and the amount payable or refundable, are rounded to the nearest ₹10 (ss. 288A and 288B, text not read). Tax itself stays in rupees.
+
 Scope: resident individual, Income-tax Act 1961 as amended by the Finance Act 2025 (AY 2026-27 = FY 2025-26). The Income-tax Act 2025 applies from tax year 2026-27 onward and is out of scope.
 
 ## Sources and how they were read

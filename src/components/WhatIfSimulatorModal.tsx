@@ -14,7 +14,7 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { useTaxStore } from '../store/useTaxStore';
-import { calculateTax, formatINR, buildTaxData } from '../utils/taxCalculator';
+import { calculateTax, formatINR, buildTaxData, limit80D } from '../utils/taxCalculator';
 import { TaxData } from '../types';
 import { useDialog } from '../hooks/useDialog';
 
@@ -139,7 +139,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
       const dMatch = text.match(/(?:80d|health|medical|insurance)\s*(?:of|by)?\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d+)?\s*(?:lakhs?|lakh|l|k|thousand)?)/i);
       if (dMatch) {
         const amt = parseAmountFromString(dMatch[1]);
-        if (amt) new80DDelta = Math.min(75000, amt);
+        if (amt) new80DDelta = Math.min(limit80D(baselineData.ageGroup), amt);
       } else {
         new80DDelta = 25000;
       }
@@ -219,7 +219,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
   const simulatedData: TaxData = useMemo(() => {
     const newGross = Math.max(0, baselineData.grossSalary + simSalaryDelta);
     const new80C = Math.min(150000, Math.max(0, baselineData.deduction80C + sim80CDelta));
-    const new80D = Math.min(75000, Math.max(0, baselineData.deduction80D + sim80DDelta));
+    const new80D = Math.min(limit80D(baselineData.ageGroup), Math.max(0, baselineData.deduction80D + sim80DDelta));
     const newNPS = Math.min(50000, Math.max(0, (baselineData.deduction80CCD1B || 0) + simNPSDelta));
     const newSec24b = Math.min(200000, Math.max(0, baselineData.section24b + simSec24bDelta));
     const newHRA = Math.max(0, baselineData.hraExemption + simRentDelta);
@@ -485,7 +485,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                 <input
                   type="range"
                   min={0}
-                  max={Math.max(0, 75000 - baselineData.deduction80D)}
+                  max={Math.max(0, limit80D(baselineData.ageGroup) - baselineData.deduction80D)}
                   step={5000}
                   value={sim80DDelta}
                   onChange={(e) => setSim80DDelta(Number(e.target.value))}
@@ -493,7 +493,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                 />
                 <div className="flex justify-between text-[10px] text-slate-400 font-mono">
                   <span>Current: {formatINR(baselineData.deduction80D)}</span>
-                  <span>Max Cap: ₹75,000</span>
+                  <span>Max Cap: {formatINR(limit80D(baselineData.ageGroup))}</span>
                 </div>
               </div>
 

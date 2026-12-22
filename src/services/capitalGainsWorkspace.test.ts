@@ -200,6 +200,17 @@ describe('details a Form 16 does not carry', () => {
     expect(form()).toBe('ITR-2');
   });
 
+  it('raise the 80D limit from age 60', () => {
+    const { setIncomeProfile, updateDeduction } = useTaxStore.getState();
+    const claimed = () => useTaxStore.getState().confirmedDeductions['80D'];
+    setIncomeProfile({ ageGroup: 'below60' });
+    updateDeduction('80D', 100000);
+    expect(claimed()).toBe(75000);
+    setIncomeProfile({ ageGroup: '60to79' });
+    updateDeduction('80D', 100000);
+    expect(claimed()).toBe(100000);
+  });
+
   it('are rejected when the choice is not one the app offers', () => {
     for (const bad of [{ ageGroup: '200' }, { employerType: 5 }, { rentReceived: -1 }]) {
       expect(() => sanitizeWorkspacePayload({ incomeProfile: bad })).toThrow(WorkspaceValidationError);

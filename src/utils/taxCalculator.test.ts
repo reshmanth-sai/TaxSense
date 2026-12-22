@@ -100,11 +100,11 @@ describe('calculateTax - Section 87A rebate cliff (old regime, threshold 5L)', (
     expect(result.oldRegime.totalTaxPayable).toBe(0);
   });
 
-  it('loses the entire rebate one rupee above the boundary', () => {
-    const result = calculateTax(baseInput({ grossSalary: 550001 })); // taxable 500001
-    expect(result.oldRegime.taxableIncome).toBe(500001);
+  it('loses the entire rebate ₹10 above the boundary', () => {
+    const result = calculateTax(baseInput({ grossSalary: 550010 })); // taxable 500010
+    expect(result.oldRegime.taxableIncome).toBe(500010);
     expect(result.oldRegime.rebate87A).toBe(0);
-    expect(result.oldRegime.totalTaxPayable).toBe(13000); // 12500 base tax + 4% cess
+    expect(result.oldRegime.totalTaxPayable).toBe(13002); // 12502 base tax + 4% cess
   });
 
   it('caps the rebate at 12,500 even if base tax exceeds it', () => {
@@ -123,10 +123,10 @@ describe('calculateTax - Section 87A rebate cliff (new regime, threshold 12L)', 
     expect(result.newRegime.totalTaxPayable).toBe(0);
   });
 
-  it('gives marginal relief one rupee above the boundary', () => {
-    const result = calculateTax(baseInput({ grossSalary: 1275001 })); // taxable 1200001
-    expect(result.newRegime.rebate87A).toBe(59999); // slab tax 60,000, capped at the ₹1 above ₹12L
-    expect(result.newRegime.totalTaxPayable).toBe(1);
+  it('gives marginal relief ₹10 above the boundary', () => {
+    const result = calculateTax(baseInput({ grossSalary: 1275010 })); // taxable 1200010
+    expect(result.newRegime.rebate87A).toBe(59992); // slab tax 60,002, capped at the ₹10 above ₹12L
+    expect(result.newRegime.totalTaxPayable).toBe(10);
   });
 
   // docs/tax-rules/AY2026-27-research.md, Q2
@@ -441,6 +441,41 @@ describe('calculateTax - age', () => {
   });
 });
 
+describe('calculateTax - 80D limit', () => {
+  it('is 1,00,000 from age 60 and 75,000 below', () => {
+    const deducted = (ageGroup: TaxData['ageGroup']) =>
+      calculateTax(baseInput({ grossSalary: 1000000, deduction80D: 200000, ageGroup })).oldRegime.totalDeductions - 50000;
+    expect(deducted(undefined)).toBe(75000);
+    expect(deducted('60to79')).toBe(100000);
+    expect(deducted('80plus')).toBe(100000);
+  });
+});
+
+// Sections 288A and 288B
+describe('calculateTax - rounding to the nearest 10', () => {
+  it('rounds total income before working out the tax', () => {
+    expect(calculateTax(baseInput({ otherIncome: 1500004 })).newRegime.taxableIncome).toBe(1500000);
+    expect(calculateTax(baseInput({ otherIncome: 1500005 })).newRegime.taxableIncome).toBe(1500010);
+    // 12,00,004 rounds to 12,00,000, so the full rebate applies.
+    expect(calculateTax(baseInput({ otherIncome: 1200004 })).newRegime.totalTaxPayable).toBe(0);
+  });
+
+  it('includes share gains in the rounded total', () => {
+    const { newRegime } = calculateTax(baseInput({ otherIncome: 1500003, stcg: 100003 }));
+    expect(newRegime.taxableIncome).toBe(1600010);
+  });
+
+  it('rounds the amount to pay or refund, not the tax itself', () => {
+    const tax = calculateTax(baseInput({ otherIncome: 1500000 })).newRegime.totalTaxPayable;
+    const balance = (tdsDeducted: number) =>
+      calculateTax(baseInput({ otherIncome: 1500000, tdsDeducted })).newRegime.refundOrOwed;
+    expect(tax).toBe(109200);
+    expect(balance(100004)).toBe(9200);
+    expect(balance(120006)).toBe(-10810);
+    expect(Object.is(balance(109203), 0)).toBe(true);
+  });
+});
+
 // Research note Q7: S1 rules 249 and 264
 describe('calculateTax - house property', () => {
   const salary = { grossSalary: 2000000 };
@@ -532,8 +567,8 @@ describe('calculateTax - refund vs owed', () => {
   });
 
   it('reports a positive refundOrOwed (owed) when TDS is less than tax payable', () => {
-    const result = calculateTax(baseInput({ grossSalary: 550001, tdsDeducted: 1000 }));
-    expect(result.oldRegime.totalTaxPayable).toBe(13000);
+    const result = calculateTax(baseInput({ grossSalary: 550010, tdsDeducted: 1000 }));
+    expect(result.oldRegime.totalTaxPayable).toBe(13002);
     expect(result.oldRegime.refundOrOwed).toBe(12000);
   });
 });
