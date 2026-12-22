@@ -2,24 +2,17 @@ import React from 'react';
 import { 
   Sparkles, 
   CheckCircle2, 
-  HelpCircle, 
   ChevronRight, 
   ChevronDown, 
-  Lock, 
   ShieldCheck, 
   Minus, 
   Plus, 
   ArrowRight,
-  X,
-  TrendingUp,
-  Award,
-  CheckCircle,
-  AlertCircle
+  CheckCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../store/useTaxStore';
 import { buildTaxData, calculateTax, formatINR } from '../utils/taxCalculator';
-import { AIReasoningDrawer } from './AIReasoningDrawer';
 
 // ---------------------------------------------------------
 // REUSABLE ENGINEERING COMPONENTS
@@ -56,17 +49,16 @@ const AnimatedCounter: React.FC<{ value: number }> = React.memo(({ value }) => {
   return <span className="font-mono">{formatINR(displayValue)}</span>;
 });
 
-// AI Exemption Report is handled by the imported AIReasoningDrawer component.
-
 // Premium Savings Hero (centered, maximum width ~1200px)
 interface SavingsHeroProps {
   savings: number;
   recommendedRegime: 'OLD' | 'NEW';
+  isTie: boolean;
   eligibleCount: number;
   docCount: number;
 }
 
-const SavingsHero: React.FC<SavingsHeroProps> = React.memo(({ savings, recommendedRegime, eligibleCount, docCount }) => {
+const SavingsHero: React.FC<SavingsHeroProps> = React.memo(({ savings, recommendedRegime, isTie, eligibleCount, docCount }) => {
   return (
     <div className="bg-white dark:bg-[#0A0D1A]/90 border border-slate-200 dark:border-white/[0.06] rounded-3xl p-6 md:p-8 text-left relative overflow-hidden backdrop-blur-md max-w-[1200px] mx-auto shadow-sm dark:shadow-[0_32px_80px_rgba(0,0,0,0.35)]">
       {/* Subtle dark gradient overlay */}
@@ -82,7 +74,7 @@ const SavingsHero: React.FC<SavingsHeroProps> = React.memo(({ savings, recommend
         <div className="lg:col-span-7 space-y-4">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-extrabold uppercase tracking-wider">
             <CheckCircle className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-            <span>AI Deduction Blueprint Ready</span>
+            <span>Deduction Summary</span>
           </div>
 
           <div className="space-y-1">
@@ -95,38 +87,34 @@ const SavingsHero: React.FC<SavingsHeroProps> = React.memo(({ savings, recommend
           </div>
 
           {/* Trend badge */}
-          <div className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/5 border border-emerald-500/10 px-2.5 py-0.5 rounded">
-            <span>▲ Better than Old Regime</span>
-          </div>
+          {savings > 0 && (
+            <div className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/5 border border-emerald-500/10 px-2.5 py-0.5 rounded">
+              <span>▲ Better than {recommendedRegime === 'NEW' ? 'Old Regime' : 'New Regime'}</span>
+            </div>
+          )}
         </div>
 
         {/* Right Column: KPIs Grid (5 cols) */}
         <div className="lg:col-span-5 grid grid-cols-2 gap-4">
           
-          {/* KPI 1: Confidence */}
-          <div className="bg-slate-50/80 dark:bg-[#0E1324] border border-slate-200/50 dark:border-white/[0.04] p-3.5 rounded-2xl flex flex-col justify-between hover:border-slate-350 dark:hover:border-white/[0.08] transition-colors">
-            <span className="text-[9px] text-slate-500 dark:text-slate-450 uppercase tracking-wider font-extrabold">Confidence</span>
-            <span className="text-lg font-black text-slate-800 dark:text-slate-200 mt-1">99%</span>
-          </div>
-
-          {/* KPI 2: Best Regime */}
-          <div className="bg-slate-50/80 dark:bg-[#0E1324] border border-slate-200/50 dark:border-white/[0.04] p-3.5 rounded-2xl flex flex-col justify-between hover:border-slate-350 dark:hover:border-white/[0.08] transition-colors">
+          {/* KPI 1: Best Regime */}
+          <div className="col-span-2 bg-slate-50/80 dark:bg-[#0E1324] border border-slate-200/50 dark:border-white/[0.04] p-3.5 rounded-2xl flex flex-col justify-between hover:border-slate-350 dark:hover:border-white/[0.08] transition-colors">
             <span className="text-[9px] text-slate-500 dark:text-slate-450 uppercase tracking-wider font-extrabold">Best Regime</span>
             <span className="text-lg font-black text-blue-600 dark:text-blue-400 mt-1">
-              {recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'}
+              {isTie || savings === 0 ? 'Same tax' : recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'}
             </span>
           </div>
 
-          {/* KPI 3: Eligible Deductions */}
+          {/* KPI 2: Active Deductions */}
           <div className="bg-slate-50/80 dark:bg-[#0E1324] border border-slate-200/50 dark:border-white/[0.04] p-3.5 rounded-2xl flex flex-col justify-between hover:border-slate-350 dark:hover:border-white/[0.08] transition-colors">
-            <span className="text-[9px] text-slate-500 dark:text-slate-450 uppercase tracking-wider font-extrabold">Eligible Claims</span>
+            <span className="text-[9px] text-slate-500 dark:text-slate-450 uppercase tracking-wider font-extrabold">Active Deductions</span>
             <span className="text-lg font-black text-slate-800 dark:text-slate-200 mt-1">{eligibleCount}</span>
           </div>
 
-          {/* KPI 4: Documents Verified */}
+          {/* KPI 3: Documents */}
           <div className="bg-slate-50/80 dark:bg-[#0E1324] border border-slate-200/50 dark:border-white/[0.04] p-3.5 rounded-2xl flex flex-col justify-between hover:border-slate-350 dark:hover:border-white/[0.08] transition-colors">
-            <span className="text-[9px] text-slate-500 dark:text-slate-450 uppercase tracking-wider font-extrabold">Docs Mapped</span>
-            <span className="text-lg font-black text-slate-800 dark:text-slate-200 mt-1">{docCount}/{docCount}</span>
+            <span className="text-[9px] text-slate-500 dark:text-slate-450 uppercase tracking-wider font-extrabold">Documents</span>
+            <span className="text-lg font-black text-slate-800 dark:text-slate-200 mt-1">{docCount}</span>
           </div>
 
         </div>
@@ -134,43 +122,39 @@ const SavingsHero: React.FC<SavingsHeroProps> = React.memo(({ savings, recommend
       </div>
     </div>
   );
-});// AI Recommendation Card (handles WHY click side sheet)
+});
+
+// Deduction & Regime Summary Card
 interface RecommendationCardProps {
   title: string;
   badge: string;
   amountText: string;
+  footerLabel?: string;
   whyExplanation: string;
   isPrimary?: boolean;
-  onWhyClick: (title: string, exp: string) => void;
   type?: 'STANDARD' | '80C' | 'NPS' | 'REGIME';
   oldValue?: string;
   newValue?: string;
+  winnerText?: string;
 }
 
 const RecommendationCard: React.FC<RecommendationCardProps> = React.memo(({ 
   title, 
   badge, 
   amountText, 
+  footerLabel,
   whyExplanation, 
   isPrimary = false, 
-  onWhyClick,
   type = 'STANDARD',
-  oldValue = '₹77,896',
-  newValue = '₹0'
+  oldValue,
+  newValue,
+  winnerText
 }) => {
-  const [isLoading, setIsLoading] = React.useState(false);
-
-  const handleClick = async () => {
-    if (isLoading) return;
-    setIsLoading(true);
-    // Simulate preparing AI explanation
-    await new Promise(resolve => setTimeout(resolve, 800));
-    onWhyClick(title, whyExplanation);
-    setIsLoading(false);
-  };
-
   const isOpportunity = type === 'NPS';
   const isRegime = type === 'REGIME';
+  const isNeutralBadge = badge.includes('Auto') || badge.startsWith('Not ') || badge === 'Same Tax';
+
+  const resolvedFooterLabel = footerLabel || (type === '80C' ? 'Claimed Amount' : 'Eligible Amount');
 
   return (
     <div className={`border rounded-2xl p-[16px] flex flex-col justify-between hover:shadow-[0_12px_24px_rgba(0,0,0,0.12)] dark:hover:shadow-none transition-all hover:-translate-y-[3px] duration-200 group ${
@@ -187,19 +171,19 @@ const RecommendationCard: React.FC<RecommendationCardProps> = React.memo(({
       <div className="space-y-2 text-left">
         <div className="flex items-center justify-between gap-2.5 flex-nowrap shrink-0">
           <div className="flex items-center gap-1.5 min-w-0">
-            {isOpportunity && <Sparkles className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400 group-hover:animate-pulse shrink-0" />}
+            {isOpportunity && <Sparkles className="w-3.5 h-3.5 text-blue-500 dark:text-blue-400 shrink-0" />}
             <span className="font-bold text-slate-800 dark:text-slate-200 tracking-wider text-[11px] uppercase truncate">
-              {isOpportunity ? 'Opportunity Found' : title}
+              {title}
             </span>
           </div>
           <span className={`text-[8.5px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider border align-middle transition-colors shrink-0 ${
-            isOpportunity 
+            isOpportunity && !isNeutralBadge
               ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-500/20' 
-              : badge.includes('Auto') 
+              : isNeutralBadge 
                 ? 'bg-slate-100 dark:bg-slate-800 text-slate-650 dark:text-slate-400 border-slate-200 dark:border-white/[0.04] group-hover:bg-slate-200 dark:group-hover:bg-slate-700' 
                 : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-500/20'
           }`}>
-            {isOpportunity ? 'Corporate NPS' : badge}
+            {badge}
           </span>
         </div>
         
@@ -221,7 +205,7 @@ const RecommendationCard: React.FC<RecommendationCardProps> = React.memo(({
             </div>
             <div className="flex justify-between items-center pt-1.5 border-t border-slate-200 dark:border-white/[0.03] font-bold">
               <span className="text-emerald-600 dark:text-emerald-450">Winner:</span>
-              <span className="text-emerald-655 dark:text-emerald-450 bg-emerald-500/10 px-2 py-0.2 rounded uppercase text-[9px] tracking-wider">New Regime</span>
+              <span className="text-emerald-655 dark:text-emerald-450 bg-emerald-500/10 px-2 py-0.2 rounded uppercase text-[9px] tracking-wider">{winnerText}</span>
             </div>
           </div>
         )}
@@ -232,92 +216,16 @@ const RecommendationCard: React.FC<RecommendationCardProps> = React.memo(({
 
       {/* Footer Row */}
       <div className="flex justify-between items-center text-xs">
-        <div className="flex items-center gap-4">
-          {/* Grouped Value */}
-          <div className="text-left">
-            <span className="text-[8.5px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-extrabold block">
-              {isOpportunity ? 'Potential Saving' : 'Eligible Amount'}
-            </span>
-            <span className="font-mono font-black text-slate-900 dark:text-slate-100 text-[13px] tracking-tight">
-              {amountText}
-            </span>
-          </div>
-
-          {/* Confidence Shield */}
-          <div className="text-left">
-            <span className="text-[8.5px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-extrabold block">
-              Confidence
-            </span>
-            <span className="text-slate-800 dark:text-slate-200 text-[11px] font-bold">
-              99%
-            </span>
-          </div>
-        </div>
-
-        {/* AI Explain Decision Trigger Button */}
-        <button
-          onClick={handleClick}
-          disabled={isLoading}
-          className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300 hover:drop-shadow-[0_0_8px_rgba(37,99,235,0.7)] transition-all duration-200 cursor-pointer border-none bg-transparent p-0 flex items-center gap-1.5 active:scale-95 group select-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-450"
-        >
-          {isLoading ? (
-            <>
-              <Sparkles className="w-3.5 h-3.5 text-blue-500 animate-spin" />
-              <span>Preparing...</span>
-            </>
-          ) : (
-            <>
-              <span className="group-hover:underline decoration-blue-600 dark:decoration-blue-500 decoration-2 underline-offset-4">🧠 Explain Decision</span>
-              <ArrowRight className="w-3 h-3 transition-transform duration-200 group-hover:translate-x-0.5" />
-            </>
-          )}
-        </button>
-      </div>
-
-    </div>
-  );
-});
-
-// Confidence Shield Chips
-const ConfidenceShield: React.FC = React.memo(() => {
-  const checkmarks = [
-    'Form 16',
-    'Employer',
-    'PAN',
-    'Rules',
-    'Salary Mapping'
-  ];
-
-  return (
-    <div className="bg-white dark:bg-[#0E1527] border border-slate-200 dark:border-white/[0.04] rounded-3xl p-5 flex flex-col lg:flex-row items-center gap-6 text-left max-w-[1200px] mx-auto shadow-sm dark:shadow-md">
-      {/* Percentage Badge */}
-      <div className="shrink-0 flex items-center gap-3">
-        <div className="w-12 h-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-600 dark:text-emerald-450">
-          <CheckCircle2 className="w-6 h-6" />
-        </div>
-        <div>
-          <span className="text-base font-black font-mono text-slate-900 dark:text-slate-100 block leading-none">99% Verified</span>
-          <span className="text-[9px] uppercase tracking-wider font-extrabold text-slate-500 block mt-1">Confidence Shield</span>
-        </div>
-      </div>
-
-      {/* Progress Bar */}
-      <div className="flex-1 w-full space-y-1.5">
-        <div className="h-2 bg-slate-100 dark:bg-slate-950 rounded-full overflow-hidden border border-slate-200 dark:border-white/[0.02] relative">
-          <div className="h-full bg-emerald-500 rounded-full w-[99%] shadow-[0_0_10px_rgba(16,185,129,0.5)]" />
-        </div>
-        <span className="text-[9px] text-slate-500 uppercase tracking-widest font-extrabold block">Algorithmic Exemption Verification Passed</span>
-      </div>
-
-      {/* Checklist items */}
-      <div className="flex flex-wrap gap-2 justify-start lg:justify-end shrink-0">
-        {checkmarks.map((check) => (
-          <span key={check} className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.04] rounded-lg text-slate-700 dark:text-slate-350 select-none">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-500" />
-            <span>{check}</span>
+        <div className="text-left">
+          <span className="text-[8.5px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-extrabold block">
+            {resolvedFooterLabel}
           </span>
-        ))}
+          <span className="font-mono font-black text-slate-900 dark:text-slate-100 text-[13px] tracking-tight">
+            {amountText}
+          </span>
+        </div>
       </div>
+
     </div>
   );
 });
@@ -333,27 +241,12 @@ interface DeductionCardProps {
 
 type SubStage = '3A' | '3B' | '3C';
 
-export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onContinue, onBack }) => {
+export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onContinue }) => {
   const [subStage, setSubStage] = React.useState<SubStage>('3A');
   const [expandedAccordion, setExpandedAccordion] = React.useState<string | null>('80C');
 
-  // Sheet detail overlays
-  const [whySheetOpen, setWhySheetOpen] = React.useState(false);
-  const [whySheetTitle, setWhySheetTitle] = React.useState('');
-  const [whySheetExplanation, setWhySheetExplanation] = React.useState('');
-  const [isContinuing, setIsContinuing] = React.useState(false);
-
-  const handleContinueTo3C = React.useCallback(async () => {
-    setIsContinuing(true);
-    await new Promise(resolve => setTimeout(resolve, 800));
-    setIsContinuing(false);
+  const handleContinueTo3C = React.useCallback(() => {
     setSubStage('3C');
-  }, []);
-
-  const openWhySheet = React.useCallback((title: string, explanation: string) => {
-    setWhySheetTitle(title);
-    setWhySheetExplanation(explanation);
-    setWhySheetOpen(true);
   }, []);
 
   // Load centralized states & actions from Zustand store
@@ -362,6 +255,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
   const isExtracting = useTaxStore((state) => state.isExtracting);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
   const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
+  const setIsFloatingAIChatOpen = useTaxStore((s) => s.setIsFloatingAIChatOpen);
 
   // Calculate dynamic outputs
   const taxDataForCalc = React.useMemo(
@@ -373,6 +267,9 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
     return calculateTax(taxDataForCalc);
   }, [taxDataForCalc]);
 
+  const oldTax = calculation.oldRegime.totalTaxPayable;
+  const newTax = calculation.newRegime.totalTaxPayable;
+  const isTie = oldTax === newTax;
   const recommendedRegime = calculation.recommendedRegime || 'NEW';
 
   const val80C = confirmedDeductions?.['80C'] || 0;
@@ -387,31 +284,30 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
   const LIMIT_80C = 150000;
   const LIMIT_80D = 75000;
   const LIMIT_HRA = 300000;
-  const LIMIT_NPS = 50000;
   const LIMIT_24B_LETOUT = 200000;
 
-  // Calculation parameters for sliders
-  const grossSalary = incomeProfile?.grossSalary || 850000;
-  const otherIncome = incomeProfile?.otherIncome || 0;
+  const grossSalary = incomeProfile?.grossSalary || 0;
   const totalClaimed = val80C + val80D + valHRA + valNPS + val80CCD2 + valSection24bLetOut + val80CCH;
+  const stdDeduction = grossSalary > 0 ? Math.min(grossSalary, recommendedRegime === 'NEW' ? 75000 : 50000) : 0;
+  const claimedCount =
+    (stdDeduction > 0 ? 1 : 0) +
+    (val80C > 0 ? 1 : 0) +
+    (val80D > 0 ? 1 : 0) +
+    (valHRA > 0 ? 1 : 0) +
+    (valNPS > 0 ? 1 : 0) +
+    (val80CCD2 > 0 ? 1 : 0) +
+    (val80CCH > 0 ? 1 : 0) +
+    (valSection24bLetOut > 0 ? 1 : 0);
 
-  // Slabs & marginal calculations
-  const newSlabTaxable = Math.max(0, grossSalary + otherIncome - 75000 - val80CCD2 - val80CCH - valSection24bLetOut);
-  let bracketRate = 0.30;
-  if (newSlabTaxable <= 400000) bracketRate = 0.0;
-  else if (newSlabTaxable <= 800000) bracketRate = 0.05;
-  else if (newSlabTaxable <= 1200000) bracketRate = 0.10;
-  else if (newSlabTaxable <= 1600000) bracketRate = 0.15;
-  else if (newSlabTaxable <= 2000000) bracketRate = 0.20;
-  else if (newSlabTaxable <= 2400000) bracketRate = 0.25;
-
-  const oldSlabTaxable = Math.max(0, grossSalary - valHRA + otherIncome - totalClaimed - 50000);
-  let oldMarginalRate = 0;
-  if (oldSlabTaxable > 1000000) oldMarginalRate = 0.30;
-  else if (oldSlabTaxable > 500000) oldMarginalRate = 0.20;
-  else if (oldSlabTaxable > 250000) oldMarginalRate = 0.05;
-
-  const currentRate = recommendedRegime === 'OLD' ? oldMarginalRate : bracketRate;
+  // Tax this claim actually removes in the recommended regime: zero when a rebate already clears the tax.
+  const savedBy = (...keys: string[]) => {
+    const without = calculateTax(
+      buildTaxData(incomeProfile, { ...confirmedDeductions, ...Object.fromEntries(keys.map((key) => [key, 0])) })
+    );
+    return recommendedRegime === 'OLD'
+      ? without.oldRegime.totalTaxPayable - oldTax
+      : without.newRegime.totalTaxPayable - newTax;
+  };
 
   const handleSliderChange = React.useCallback((key: any, maxLimit: number, valStr: string) => {
     const val = Math.min(maxLimit, Math.max(0, parseInt(valStr.replace(/,/g, '')) || 0));
@@ -437,7 +333,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
     return (
       <div className="bg-white dark:bg-[#0E131B] border border-slate-200 dark:border-white/[0.04] rounded-3xl p-8 text-slate-700 dark:text-slate-200 h-96 flex flex-col justify-center items-center space-y-4 animate-pulse">
         <Sparkles className="h-8 w-8 text-blue-500 animate-spin" />
-        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 animate-pulse">AI preparing your tax savings roadmap...</span>
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 animate-pulse">Reading figures and calculating tax...</span>
       </div>
     );
   }
@@ -445,7 +341,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
   return (
     <div className="w-full text-slate-800 dark:text-slate-100 font-sans max-w-[1200px] mx-auto py-4">
       <AnimatePresence mode="wait">
-        {/* PAGE 3A: AI Deduction Recommendation */}
+        {/* PAGE 3A: Deduction Summary & Regime Comparison */}
         {subStage === '3A' && (
           <motion.div
             key="3a"
@@ -457,99 +353,114 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
           >
             {/* Savings Hero Section */}
             <SavingsHero 
-              savings={calculation.savings || 77896} 
+              savings={calculation.savings} 
               recommendedRegime={recommendedRegime}
-              eligibleCount={1 + (val80C > 0 ? 1 : 0) + (val80CCD2 > 0 || valNPS > 0 ? 1 : 0)}
-              docCount={uploadedFiles.length || 1}
+              isTie={isTie}
+              eligibleCount={claimedCount}
+              docCount={uploadedFiles.length}
             />
 
-            {/* AI Scannable Summary Checklist */}
+            {/* Summary Checklist */}
             <div className="bg-slate-50 dark:bg-[#0E1527]/50 border border-slate-200 dark:border-white/[0.04] p-4.5 rounded-2xl max-w-[1200px] mx-auto text-left space-y-2">
-              <span className="text-[9px] font-bold text-slate-550 dark:text-slate-550 uppercase tracking-widest block mb-1">AI Exemption Plan Summary</span>
+              <span className="text-[9px] font-bold text-slate-550 dark:text-slate-550 uppercase tracking-widest block mb-1">Calculation Summary</span>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-700 dark:text-slate-300">
                 <div className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>Your salary records were verified.</span>
+                  <span>{grossSalary > 0 ? `Salary income entered: ${formatINR(grossSalary)}.` : 'No salary income entered.'}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>Three deductions were automatically applied.</span>
+                  <span>{totalClaimed > 0 ? `Additional deductions claimed: ${formatINR(totalClaimed)}.` : 'No additional deductions claimed.'}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>One additional tax saving opportunity was identified.</span>
+                  <span>{uploadedFiles.length === 0 ? 'No documents uploaded.' : `${uploadedFiles.length} ${uploadedFiles.length === 1 ? 'document' : 'documents'} uploaded.`}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>The New Regime produces the lowest tax liability.</span>
+                  <span>{isTie ? `Both tax regimes result in ${formatINR(newTax)}.` : `The ${recommendedRegime === 'NEW' ? 'New' : 'Old'} Regime produces the lower tax.`}</span>
                 </div>
               </div>
             </div>
 
             {/* Section Header */}
             <div className="space-y-1 text-left max-w-[1200px] mx-auto pt-2">
-              <h2 className="text-[20px] md:text-[22px] font-bold text-slate-900 dark:text-slate-100 tracking-tight">AI Recommendations</h2>
+              <h2 className="text-[20px] md:text-[22px] font-bold text-slate-900 dark:text-slate-100 tracking-tight">Deductions & Tax Regimes</h2>
               <p className="text-[12.5px] text-slate-500 dark:text-slate-400 font-medium">
-                Every recommendation includes its reasoning, confidence, and tax law reference.
+                Summary of your entered deductions and calculated tax under both regimes.
               </p>
             </div>
 
-            {/* AI Recommendation Cards Grid */}
+            {/* Deduction & Regime Cards Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-[1200px] mx-auto">
               
               {/* Card 1: Standard Deduction */}
               <RecommendationCard
                 title="Standard Deduction"
-                badge="Applied Automatically"
-                amountText="₹75,000"
-                whyExplanation="Standard deduction is automatically applied to all salaried professionals under Section 16(ia) of the Income Tax Act to discount the taxable salary base by ₹75,000."
+                badge={stdDeduction > 0 ? 'Applied Automatically' : 'Not Applied'}
+                amountText={formatINR(stdDeduction)}
+                whyExplanation={
+                  stdDeduction > 0
+                    ? `Standard deduction of ${formatINR(stdDeduction)} applies to salary income under Section 16(ia) (${recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'}).`
+                    : 'No salary income is entered, so no standard deduction applies.'
+                }
                 isPrimary={true}
-                onWhyClick={openWhySheet}
                 type="STANDARD"
               />
 
               {/* Card 2: Section 80C */}
               <RecommendationCard
                 title="Section 80C Exemption"
-                badge="Recommended"
-                amountText={formatINR(val80C || 150000)}
-                whyExplanation="We mapped your employee provident fund (EPF) and tax-saving deposits to claim the maximum ₹1,50,000 base exemption limit."
-                onWhyClick={openWhySheet}
+                badge={val80C > 0 ? 'Claimed' : 'Not Claimed'}
+                amountText={formatINR(val80C)}
+                whyExplanation={
+                  val80C > 0
+                    ? `${formatINR(val80C)} is currently entered for Section 80C deductions (Provident Fund, ELSS, insurance).`
+                    : 'No Section 80C deduction (Provident Fund, ELSS, insurance) is currently claimed.'
+                }
                 type="80C"
               />
 
               {/* Card 3: Corporate NPS Exemption */}
               <RecommendationCard
-                title="Corporate NPS Exemption"
-                badge="Opportunity Found"
-                amountText={`Save ${formatINR(Math.round(val80CCD2 * currentRate * 1.04) || 2475)}`}
-                whyExplanation="Structuring matching contributions under Section 80CCD(2) directly offsets basic salary taxable bases."
-                onWhyClick={openWhySheet}
+                title="Corporate NPS (80CCD(2))"
+                badge={val80CCD2 > 0 ? 'Claimed' : 'Not Claimed'}
+                amountText={val80CCD2 > 0 ? `Save ${formatINR(savedBy('80CCD(2)'))}` : 'Not claimed'}
+                footerLabel={val80CCD2 > 0 ? 'Estimated Saving' : 'Employer NPS'}
+                whyExplanation={
+                  val80CCD2 > 0
+                    ? `Employer NPS contribution of ${formatINR(val80CCD2)} is claimed under Section 80CCD(2).`
+                    : 'No employer NPS contribution under Section 80CCD(2) is claimed.'
+                }
                 type="NPS"
               />
 
-              {/* Card 4: New Tax Regime Slab Switch */}
+              {/* Card 4: Tax Regime Comparison */}
               <RecommendationCard
-                title="New Tax Regime"
-                badge="Best Overall Option"
-                amountText="Lowest slab liability option"
-                whyExplanation="Our comparative analysis verifies that at your income ledger bracket, the New Slabs outperform the Old Slabs for net tax savings."
-                onWhyClick={openWhySheet}
+                title={isTie ? 'Tax Regime Comparison' : recommendedRegime === 'NEW' ? 'New Tax Regime' : 'Old Tax Regime'}
+                badge={isTie ? 'Same Tax' : 'Lower Tax'}
+                amountText={isTie ? formatINR(0) : formatINR(calculation.savings)}
+                footerLabel={isTie ? 'Tax Difference' : 'Tax Savings'}
+                whyExplanation={
+                  isTie
+                    ? `Both the Old Regime and New Regime give the same tax of ${formatINR(newTax)}.`
+                    : recommendedRegime === 'NEW'
+                      ? `The New Regime gives ${formatINR(calculation.savings)} lower tax (${formatINR(newTax)} vs ${formatINR(oldTax)} under the Old Regime).`
+                      : `The Old Regime gives ${formatINR(calculation.savings)} lower tax (${formatINR(oldTax)} vs ${formatINR(newTax)} under the New Regime).`
+                }
                 type="REGIME"
-                oldValue={formatINR(calculation.oldRegime.totalTaxPayable)}
-                newValue={formatINR(calculation.newRegime.totalTaxPayable)}
+                oldValue={formatINR(oldTax)}
+                newValue={formatINR(newTax)}
+                winnerText={isTie ? 'Same tax' : recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'}
               />
 
             </div>
-
-            {/* Confidence Verification Shield */}
-            <ConfidenceShield />
 
             {/* Bottom Actions */}
             <div className="pt-8 border-t border-slate-800/60 flex flex-col sm:flex-row items-center justify-between gap-4 max-w-[1200px] mx-auto">
               {/* Left Action */}
               <button
-                onClick={() => openWhySheet('AI Recommendations', 'Ask anything about your custom tax savings plan.')}
+                onClick={() => setIsFloatingAIChatOpen(true)}
                 className="h-11 px-5 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-white/[0.02] text-slate-600 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white text-xs font-bold rounded-xl cursor-pointer select-none active:scale-95 transition-all flex items-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-450"
               >
                 <Sparkles className="w-3.5 h-3.5 text-blue-500" />
@@ -568,20 +479,10 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                 {/* Right Action */}
                 <button
                   onClick={handleContinueTo3C}
-                  disabled={isContinuing}
                   className="h-11 px-6 bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold rounded-xl cursor-pointer select-none active:scale-95 transition-all flex items-center justify-center gap-2 w-full sm:w-auto group shadow-lg shadow-blue-500/10 hover:shadow-blue-500/20 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-450"
                 >
-                  {isContinuing ? (
-                    <>
-                      <div className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin" />
-                      <span>Preparing Review...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Continue with AI Plan</span>
-                      <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
-                    </>
-                  )}
+                  <span>Continue</span>
+                  <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                 </button>
               </div>
             </div>
@@ -603,7 +504,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
               <div className="space-y-1">
                 <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">Interactive Exemption Planner</h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-medium">
-                  We've prefilled your eligible limits. Tweak any values below to customize your tax filing roadmap manually. Only one category is expanded at a time to minimize complexity.
+                  Adjust any deduction values below to recalculate your tax. Only one category is expanded at a time.
                 </p>
               </div>
 
@@ -648,7 +549,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                           <div className="flex justify-between items-center bg-emerald-500/5 dark:bg-emerald-500/[0.02] p-3 rounded-lg border border-emerald-500/20 dark:border-emerald-500/10">
                             <span className="text-emerald-600 dark:text-emerald-450 font-bold">Live Section Savings</span>
                             <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">
-                              <AnimatedCounter value={Math.round(val80C * currentRate * 1.04)} />
+                              <AnimatedCounter value={savedBy('80C')} />
                             </span>
                           </div>
 
@@ -718,23 +619,15 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                                 onClick={() => setDeductionPreset('80C', Math.min(LIMIT_80C, val80C + 25000))}
                                 className="px-3 py-1.5 text-[10px] font-bold bg-white hover:bg-slate-50 dark:bg-[#0E131B] dark:hover:bg-slate-800 border border-slate-200 dark:border-white/[0.04] rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer transition-colors"
                               >
-                                Add ₹25,000 to ELSS • Save {formatINR(Math.round(25000 * currentRate * 1.04))}
+                                Add ₹25,000
                               </button>
                               <button
                                 onClick={() => setDeductionPreset('80C', LIMIT_80C)}
                                 className="px-3 py-1.5 text-[10px] font-bold bg-white hover:bg-slate-50 dark:bg-[#0E131B] dark:hover:bg-slate-800 border border-slate-200 dark:border-white/[0.04] rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer transition-colors"
                               >
-                                Max out PPF • Save {formatINR(Math.round((LIMIT_80C - val80C) * currentRate * 1.04))}
+                                Set to Max ({formatINR(LIMIT_80C)})
                               </button>
                             </div>
-                          </div>
-
-                          {/* 6. AI Advice (Conversational recommendation) */}
-                          <div className="p-4 bg-white dark:bg-[#0E131B] border border-slate-200 dark:border-white/[0.02] rounded-xl flex items-start gap-2.5 text-slate-600 dark:text-slate-400 leading-relaxed text-[11px]">
-                            <span className="text-sm shrink-0">💡</span>
-                            <p>
-                              <strong>AI Suggestion:</strong> Adding ₹25,000 to ELSS could increase your tax savings by approximately {formatINR(Math.round(25000 * currentRate * 1.04))}. Your employer already contributes EPF.
-                            </p>
                           </div>
                         </div>
                       </motion.div>
@@ -781,7 +674,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                           <div className="flex justify-between items-center bg-emerald-500/5 dark:bg-emerald-500/[0.02] p-3 rounded-lg border border-emerald-500/20 dark:border-emerald-500/10">
                             <span className="text-emerald-600 dark:text-emerald-500 font-bold">Live Section Savings</span>
                             <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">
-                              <AnimatedCounter value={Math.round(val80D * currentRate * 1.04)} />
+                              <AnimatedCounter value={savedBy('80D')} />
                             </span>
                           </div>
 
@@ -851,23 +744,15 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                                 onClick={() => setDeductionPreset('80D', Math.min(LIMIT_80D, val80D + 25000))}
                                 className="px-3 py-1.5 text-[10px] font-bold bg-white hover:bg-slate-50 dark:bg-[#0E131B] dark:hover:bg-slate-800 border border-slate-200 dark:border-white/[0.04] rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer transition-colors"
                               >
-                                Claim Self Premium (₹25K) • Save {formatINR(Math.round(25000 * currentRate * 1.04))}
+                                Add ₹25,000
                               </button>
                               <button
                                 onClick={() => setDeductionPreset('80D', Math.min(LIMIT_80D, val80D + 5000))}
                                 className="px-3 py-1.5 text-[10px] font-bold bg-white hover:bg-slate-50 dark:bg-[#0E131B] dark:hover:bg-slate-800 border border-slate-200 dark:border-white/[0.04] rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer transition-colors"
                               >
-                                Preventive Checkup (₹5K) • Save {formatINR(Math.round(5000 * currentRate * 1.04))}
+                                Add ₹5,000
                               </button>
                             </div>
-                          </div>
-
-                          {/* 6. AI Advice */}
-                          <div className="p-4 bg-white dark:bg-[#0E131B] border border-slate-200 dark:border-white/[0.02] rounded-xl flex items-start gap-2.5 text-slate-600 dark:text-slate-400 leading-relaxed text-[11px]">
-                            <span className="text-sm shrink-0">💡</span>
-                            <p>
-                              <strong>AI Suggestion:</strong> Claiming ₹25,000 for self/family medical insurance premium saves {formatINR(Math.round(25000 * currentRate * 1.04))}. Adding preventive check-up receipts (up to ₹5,000) utilizes the remaining margin.
-                            </p>
                           </div>
                         </div>
                       </motion.div>
@@ -914,7 +799,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                           <div className="flex justify-between items-center bg-emerald-500/5 dark:bg-emerald-500/[0.02] p-3 rounded-lg border border-emerald-500/20 dark:border-emerald-500/10">
                             <span className="text-emerald-600 dark:text-emerald-450 font-bold">Live Section Savings</span>
                             <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">
-                              <AnimatedCounter value={Math.round(valHRA * currentRate * 1.04)} />
+                              <AnimatedCounter value={savedBy('HRA exemption', 'hraExemption')} />
                             </span>
                           </div>
 
@@ -971,7 +856,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
 
                             <div className="flex justify-between text-[9px] text-slate-500 font-mono font-semibold pt-1">
                               <span>₹0</span>
-                              <span>₹1.5L (Metro average)</span>
+                              <span>₹1.5L</span>
                               <span>{formatINR(LIMIT_HRA)} Limit</span>
                             </div>
                           </div>
@@ -984,17 +869,9 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                                 onClick={() => setDeductionPreset('HRA exemption', 180000)}
                                 className="px-3 py-1.5 text-[10px] font-bold bg-white hover:bg-slate-50 dark:bg-[#0E131B] dark:hover:bg-slate-800 border border-slate-200 dark:border-white/[0.04] rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer transition-colors"
                               >
-                                Metro Rent Match (1.8L) • Save {formatINR(Math.round(180000 * currentRate * 1.04))}
+                                Set to ₹1,80,000
                               </button>
                             </div>
-                          </div>
-
-                          {/* 6. AI Advice */}
-                          <div className="p-4 bg-white dark:bg-[#0E131B] border border-slate-200 dark:border-white/[0.02] rounded-xl flex items-start gap-2.5 text-slate-600 dark:text-slate-400 leading-relaxed text-[11px]">
-                            <span className="text-sm shrink-0">💡</span>
-                            <p>
-                              <strong>AI Suggestion:</strong> Your rent receipts matching Mumbai residency support metro classifications. Claiming ₹1.8L rent exemption saves {formatINR(Math.round(180000 * currentRate * 1.04))} under Rule 2A.
-                            </p>
                           </div>
                         </div>
                       </motion.div>
@@ -1041,7 +918,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                           <div className="flex justify-between items-center bg-emerald-500/5 dark:bg-emerald-500/[0.02] p-3 rounded-lg border border-emerald-500/20 dark:border-emerald-500/10">
                             <span className="text-emerald-600 dark:text-emerald-450 font-bold">Live Section Savings</span>
                             <span className="font-mono text-emerald-600 dark:text-emerald-400 font-black">
-                              <AnimatedCounter value={Math.round(valSection24bLetOut * currentRate * 1.04)} />
+                              <AnimatedCounter value={savedBy('section24bLetOut')} />
                             </span>
                           </div>
 
@@ -1098,7 +975,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
 
                             <div className="flex justify-between text-[9px] text-slate-500 font-mono font-semibold pt-1">
                               <span>₹0</span>
-                              <span>₹1L (Average self occupancy)</span>
+                              <span>₹1L</span>
                               <span>{formatINR(LIMIT_24B_LETOUT)} Limit</span>
                             </div>
                           </div>
@@ -1111,17 +988,9 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                                 onClick={() => setDeductionPreset('section24bLetOut', LIMIT_24B_LETOUT)}
                                 className="px-3 py-1.5 text-[10px] font-bold bg-white hover:bg-slate-50 dark:bg-[#0E131B] dark:hover:bg-slate-800 border border-slate-200 dark:border-white/[0.04] rounded-lg text-slate-700 dark:text-slate-300 cursor-pointer transition-colors"
                               >
-                                Claim Max self-occupancy (₹2L) • Save {formatINR(Math.round(LIMIT_24B_LETOUT * currentRate * 1.04))}
+                                Set to Max ({formatINR(LIMIT_24B_LETOUT)})
                               </button>
                             </div>
-                          </div>
-
-                          {/* 6. AI Advice */}
-                          <div className="p-4 bg-white dark:bg-[#0E131B] border border-slate-200 dark:border-white/[0.02] rounded-xl flex items-start gap-2.5 text-slate-600 dark:text-slate-400 leading-relaxed text-[11px]">
-                            <span className="text-sm shrink-0">💡</span>
-                            <p>
-                              <strong>AI Suggestion:</strong> Home loan interest remains deductible under the Old Regime up to ₹2,00,000. Interest on let-out properties is fully deductible without the ₹2L ceiling limit.
-                            </p>
                           </div>
                         </div>
                       </motion.div>
@@ -1153,12 +1022,14 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                   <div>
                     <span className="text-[9px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-extrabold block">Estimated Savings</span>
                     <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-450 font-mono">
-                      <AnimatedCounter value={calculation.savings || 39000} />
+                      <AnimatedCounter value={calculation.savings} />
                     </span>
                   </div>
                   <div>
                     <span className="text-[9px] text-slate-500 dark:text-slate-400 uppercase tracking-wider font-extrabold block">Selected Regime</span>
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">{recommendedRegime === 'NEW' ? 'New Tax Slabs' : 'Old Tax Slabs'}</span>
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {isTie ? 'Same tax in both regimes' : recommendedRegime === 'NEW' ? 'New Tax Slabs' : 'Old Tax Slabs'}
+                    </span>
                   </div>
                 </div>
 
@@ -1194,8 +1065,14 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <div className="h-3.5 w-3.5 rounded-full border border-slate-300 dark:border-slate-750 flex items-center justify-center text-[8px] font-bold text-slate-405">○</div>
-                      <span className="text-slate-500">NPS Optional</span>
+                      {valNPS > 0 || val80CCD2 > 0 ? (
+                        <CheckCircle className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-450" />
+                      ) : (
+                        <div className="h-3.5 w-3.5 rounded-full border border-slate-300 dark:border-slate-750 flex items-center justify-center text-[8px] font-bold text-slate-405">○</div>
+                      )}
+                      <span className={valNPS > 0 || val80CCD2 > 0 ? 'text-emerald-600 dark:text-emerald-450 font-bold' : 'text-slate-500'}>
+                        NPS {valNPS > 0 || val80CCD2 > 0 ? 'Claimed' : 'Optional'}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1236,20 +1113,16 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
               </div>
               <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">Everything looks good</h2>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed max-w-sm mx-auto font-medium">
-                Your deductions have been finalized and verified against active AY 2026-27 compliance matrices.
+                Your deductions are ready to review.
               </p>
             </div>
 
-            {/* Savings Card Comparison (+₹14,200 previous filing) */}
+            {/* Savings Card */}
             <div className="bg-slate-50 dark:bg-[#0E131B] border border-slate-200 dark:border-white/[0.04] rounded-3xl p-6 text-center space-y-1">
               <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-bold tracking-widest block">Estimated Tax Savings</span>
               <span className="text-3xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight block font-mono">
-                {formatINR(calculation.savings || 39000)}
+                {formatINR(calculation.savings)}
               </span>
-              <div className="inline-flex items-center gap-1 text-[9.5px] font-bold text-emerald-600 dark:text-emerald-450 uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full mt-2">
-                <TrendingUp className="h-3 w-3" />
-                <span>+{formatINR(14200)} compared to previous filing</span>
-              </div>
             </div>
 
             {/* Deduction Summary Checklist */}
@@ -1262,7 +1135,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                   <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">Standard Deduction</span>
                 </div>
                 <span className="text-xs font-bold text-slate-900 dark:text-slate-300 font-mono">
-                  {formatINR(recommendedRegime === 'NEW' ? 75000 : 50000)}
+                  {formatINR(stdDeduction)}
                 </span>
               </div>
 
@@ -1316,6 +1189,16 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                 </div>
               )}
 
+              {val80CCH > 0 && (
+                <div className="flex justify-between items-center py-2.5 border-t border-slate-200/50 dark:border-white/[0.02]">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-450" />
+                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">Section 80CCH Deduction</span>
+                  </div>
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-300 font-mono">{formatINR(val80CCH)}</span>
+                </div>
+              )}
+
               {valSection24bLetOut > 0 && (
                 <div className="flex justify-between items-center py-2.5 border-t border-slate-200/50 dark:border-white/[0.02]">
                   <div className="flex items-center gap-2">
@@ -1334,7 +1217,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                 onClick={() => setSubStage('3A')}
                 className="h-12 px-6 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-white/[0.02] text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white text-xs font-bold rounded-xl cursor-pointer select-none active:scale-95 transition-all w-full sm:w-auto"
               >
-                Back to Recommendation
+                Back to Summary
               </button>
 
               <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
@@ -1350,7 +1233,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                   className="h-12 px-6 bg-emerald-500 hover:bg-emerald-450 text-slate-950 text-xs font-bold rounded-xl cursor-pointer select-none active:scale-95 transition-all flex items-center justify-center gap-1.5 w-full sm:w-auto group font-extrabold"
                 >
                   <ShieldCheck className="h-4 w-4 text-slate-950" />
-                  <span>Proceed to Filing Review</span>
+                  <span>Continue to Review</span>
                 </button>
               </div>
             </div>
@@ -1359,23 +1242,6 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
         )}
 
       </AnimatePresence>
-
-      {/* Slide sheet details */}
-      <AIReasoningDrawer 
-        isOpen={whySheetOpen} 
-        onClose={() => setWhySheetOpen(false)} 
-        title={whySheetTitle} 
-        explanation={whySheetExplanation} 
-        recommendedRegime={recommendedRegime}
-        savings={calculation.savings}
-        grossSalary={grossSalary}
-        val80C={val80C}
-        val80D={val80D}
-        valHRA={valHRA}
-        valNPS={valNPS}
-        val80CCD2={val80CCD2}
-        valSection24bLetOut={valSection24bLetOut}
-      />
     </div>
   );
 });

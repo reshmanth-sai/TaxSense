@@ -163,7 +163,7 @@ export default function ExtractionConfirm({
             <FileText className="h-6 w-6" />
           </div>
           <div className="space-y-0.5 text-left">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Form 16 Extraction Verification</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Check Your Form 16 Figures</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
               Check every value. Edit any field to correct it before starting.
             </p>
@@ -534,11 +534,11 @@ export default function ExtractionConfirm({
         </div>
       </div>
 
-      {/* Live Mathematical Verification Preview */}
+      {/* Live calculation preview */}
       <div className="bg-slate-50 dark:bg-slate-950/40 text-slate-900 dark:text-white rounded-2xl p-5 border border-slate-200 dark:border-white/[0.06] shadow-md mt-6 text-left">
         <div className="flex items-center gap-2 mb-3">
           <TrendingUp className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-450" />
-          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 font-mono">Live Mathematical Verification Snapshot</h4>
+          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 font-mono">Live Calculation Preview</h4>
         </div>
         
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

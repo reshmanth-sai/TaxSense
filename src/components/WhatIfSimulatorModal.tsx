@@ -203,7 +203,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
       setSimNPSDelta(50000);
       setAiParsedNotice('✨ Applied Preset: +₹50,000 NPS 80CCD(1B)');
     } else if (preset === 'hike') {
-      const hikeAmt = Math.round((incomeProfile.grossSalary || 850000) * 0.2);
+      const hikeAmt = Math.round((incomeProfile.grossSalary || 0) * 0.2);
       setSimSalaryDelta(hikeAmt);
       setAiParsedNotice(`✨ Applied Preset: +20% Salary Hike (${formatINR(hikeAmt)})`);
     } else if (preset === 'health') {

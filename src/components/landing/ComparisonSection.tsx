@@ -22,7 +22,7 @@ export const ComparisonSection: React.FC = React.memo(() => {
           Standard vs TaxSense
         </h2>
         <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed font-sans">
-          Traditional tax filing is slow, manual, and leaves money on the table. TaxSense makes it instant, transparent, and accurate.
+          Traditional tax filing is slow, manual, and leaves money on the table. TaxSense reads your Form 16 and shows how each figure is worked out.
         </p>
       </motion.div>
 
@@ -30,23 +30,22 @@ export const ComparisonSection: React.FC = React.memo(() => {
       <div className="space-y-2">
         <div className="grid grid-cols-3 gap-4 p-4 bg-white/60 dark:bg-[#0E131B]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-2xl text-center backdrop-blur-md shadow-sm">
           <div className="space-y-1">
-            <span className="text-2xs font-mono uppercase text-slate-500 dark:text-slate-400 font-semibold block">Time Required</span>
+            <span className="text-2xs font-mono uppercase text-slate-500 dark:text-slate-400 font-semibold block">Data Entry</span>
             <div className="text-xs sm:text-base font-bold text-slate-900 dark:text-white font-mono">
-              <span className="text-red-500 line-through mr-1 opacity-70">3+ Hours</span>
-              <span className="text-emerald-600 dark:text-[#16E27A]">58s</span>
+              <span className="text-red-500 line-through mr-1 opacity-70">Typed by Hand</span>
+              <span className="text-emerald-600 dark:text-[#16E27A]">Read From Form 16</span>
             </div>
           </div>
           <div className="space-y-1 border-x border-slate-200 dark:border-white/[0.06]">
             <span className="text-2xs font-mono uppercase text-slate-500 dark:text-slate-400 font-semibold block">Regime Analysis</span>
             <div className="text-xs sm:text-base font-bold text-slate-900 dark:text-white font-mono">
-              <span className="text-red-500 line-through mr-1 opacity-70">Manual Guesswork</span>
-              <span className="text-emerald-600 dark:text-[#16E27A]">100% Simulated</span>
+              <span className="text-red-500 line-through mr-1 opacity-70">Done by Hand</span>
+              <span className="text-emerald-600 dark:text-[#16E27A]">Side by Side</span>
             </div>
           </div>
           <div className="space-y-1">
-            <span className="text-2xs font-mono uppercase text-slate-500 dark:text-slate-400 font-semibold block">Example Savings*</span>
+            <span className="text-2xs font-mono uppercase text-slate-500 dark:text-slate-400 font-semibold block">Example Difference*</span>
             <div className="text-xs sm:text-base font-bold text-slate-900 dark:text-white font-mono">
-              <span className="text-red-500 line-through mr-1 opacity-70">₹0</span>
               <span className="text-emerald-600 dark:text-[#16E27A]">₹67,860</span>
             </div>
           </div>
@@ -101,8 +100,8 @@ export const ComparisonSection: React.FC = React.memo(() => {
               <div className="space-y-1 flex gap-3">
                 <X className="w-4 h-4 text-red-500 font-bold shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <span className="text-slate-900 dark:text-slate-200 font-bold block text-xs">Zero AI Verification</span>
-                  <span className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">No automated audit checks to catch arithmetic errors or income mismatch notices.</span>
+                  <span className="text-slate-900 dark:text-slate-200 font-bold block text-xs">Easy to Miss a Slip</span>
+                  <span className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">Arithmetic errors are hard to spot when every figure is typed and added by hand.</span>
                 </div>
               </div>
             </div>
@@ -129,29 +128,29 @@ export const ComparisonSection: React.FC = React.memo(() => {
               </span>
               TaxSense AI Filing
             </h3>
-            <span className="text-2xs font-mono text-emerald-600 dark:text-[#16E27A] font-bold uppercase tracking-wider">58 Seconds</span>
+            <span className="text-2xs font-mono text-emerald-600 dark:text-[#16E27A] font-bold uppercase tracking-wider">In Minutes</span>
           </div>
 
           <div className="space-y-4">
             <div className="pb-3 border-b border-slate-200 dark:border-white/[0.06] space-y-1 flex gap-3">
               <Check className="w-4 h-4 text-emerald-500 font-bold shrink-0 mt-0.5" aria-hidden="true" />
               <div>
-                <span className="text-slate-900 dark:text-white font-bold block text-xs">Instant Form 16 PDF Auto-Parsing</span>
-                <span className="text-xs text-slate-650 dark:text-slate-400 leading-relaxed">Extracts salary Section 17(1), standard deductions, and TDS automatically in under 2 seconds.</span>
+                <span className="text-slate-900 dark:text-white font-bold block text-xs">Form 16 PDF Reading</span>
+                <span className="text-xs text-slate-650 dark:text-slate-400 leading-relaxed">Reads salary, deductions and TDS from your Form 16, then asks you to check them.</span>
               </div>
             </div>
             <div className="pb-3 border-b border-slate-200 dark:border-white/[0.06] space-y-1 flex gap-3">
               <Check className="w-4 h-4 text-emerald-500 font-bold shrink-0 mt-0.5" aria-hidden="true" />
               <div>
                 <span className="text-slate-900 dark:text-white font-bold block text-xs">Live Side-by-Side Regime Simulation</span>
-                <span className="text-xs text-slate-650 dark:text-slate-400 leading-relaxed">Displays exact rupee-by-rupee tax liability comparison between Old and New tax slabs.</span>
+                <span className="text-xs text-slate-650 dark:text-slate-400 leading-relaxed">Shows a rupee-by-rupee tax liability comparison between Old and New tax slabs.</span>
               </div>
             </div>
             <div className="pb-3 border-b border-slate-200 dark:border-white/[0.06] space-y-1 flex gap-3">
               <Check className="w-4 h-4 text-emerald-500 font-bold shrink-0 mt-0.5" aria-hidden="true" />
               <div>
-                <span className="text-slate-900 dark:text-white font-bold block text-xs">AI Smart Deduction Finder</span>
-                <span className="text-xs text-slate-650 dark:text-slate-400 leading-relaxed">Scans for missed 80C, 80D, HRA, and NPS allowances to maximize your net refund.</span>
+                <span className="text-slate-900 dark:text-white font-bold block text-xs">Deduction Reminders</span>
+                <span className="text-xs text-slate-650 dark:text-slate-400 leading-relaxed">Points out common deductions you have not entered, such as 80C, 80D, HRA and NPS.</span>
               </div>
             </div>
             <div className="space-y-1 flex gap-3">

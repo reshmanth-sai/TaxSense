@@ -38,8 +38,7 @@ import {
   LedgerRow,
   PrimaryButton,
   SecondaryButton,
-  DocumentPreviewModal,
-  CopilotDetailsDrawer
+  DocumentPreviewModal
 } from './components/dashboard/DashboardComponents';
 import LandingPage from './components/LandingPage';
 // WorkspaceSelection and Sidebar are the first two screens after the
@@ -211,7 +210,6 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
-  const [complianceYear, setComplianceYear] = useState(() => localStorage.getItem('taxsense_compliance_year') || 'AY 2026-27 (New regime focus)');
 
   const handleLoadPreset = (profileType: 'developer' | 'freelancer' | 'executive') => {
     if (profileType === 'developer') {
@@ -751,7 +749,7 @@ export default function App() {
     if (isDeletingSavedData) return;
     setIsDeletingSavedData(true);
     try {
-      await deleteSavedWorkspace({
+      const result = await deleteSavedWorkspace({
         pauseAutosave: () => {
           updateCloudSyncStatus('loading');
           autosaveControllerRef.current?.cancel();
@@ -763,7 +761,12 @@ export default function App() {
       });
       setIsDeleteConfirmOpen(false);
       setIsSettingsOpen(false);
-      showToast('Your saved tax data was deleted from our servers.', 'success');
+      showToast(
+        result === 'deleted'
+          ? 'Your saved tax data was deleted from our servers.'
+          : 'Your saved tax data was deleted, but sign-out is not finished yet.',
+        result === 'deleted' ? 'success' : 'info'
+      );
     } catch (err: any) {
       showToast(err?.message || 'Could not delete your saved data. Nothing was changed.', 'error');
     } finally {
@@ -1231,7 +1234,7 @@ export default function App() {
                     </button>
                     <div className="flex items-center gap-2">
                       <span className="font-extrabold text-sm tracking-tight text-slate-900 dark:text-white">TaxSense</span>
-                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-md border border-blue-500/20">AY 2025-26</span>
+                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-md border border-blue-500/20">AY 2026-27</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1527,9 +1530,9 @@ export default function App() {
                               <div className="w-16 h-16 bg-slate-100/80 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-full flex items-center justify-center mb-4 shadow-sm">
                                 <Sparkles className="w-8 h-8 text-slate-500 dark:text-slate-400 animate-pulse" />
                               </div>
-                              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 tracking-tight">AI Audit Standby</h3>
+                              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 tracking-tight">No documents yet</h3>
                               <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-2 max-w-sm mx-auto">
-                                The TaxSense AI engine requires a Form 16 document to perform compliance validations. Upload a file in the Document Vault to begin the audit.
+                                Upload a Form 16 in the Document Vault to see your deductions and tax figures here.
                               </p>
                             </div>
                           ) : (
@@ -1729,24 +1732,7 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Slab compliance selection */}
-                        <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800/80">
-                          <div className="space-y-1.5">
-                            <span className="font-bold text-slate-900 dark:text-slate-200 block">Assessment Compliance Year</span>
-                            <select
-                              value={complianceYear}
-                              onChange={(e) => {
-                                setComplianceYear(e.target.value);
-                                localStorage.setItem('taxsense_compliance_year', e.target.value);
-                                showToast(`Switched compliance rules to ${e.target.value}`, 'info');
-                              }}
-                              className="w-full bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-xl p-2.5 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer font-medium"
-                            >
-                              <option value="AY 2026-27 (New regime focus)">AY 2026-27 (New slab rules)</option>
-                              <option value="AY 2025-26 (Standard slabs)">AY 2025-26 (Standard old slabs)</option>
-                            </select>
-                          </div>
-
+                        <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80">
                           <div className="space-y-1.5">
                             <span className="font-bold text-slate-900 dark:text-slate-200 block">ITR Filing Rules</span>
                             <div className="grid grid-cols-2 gap-2">
@@ -1800,24 +1786,6 @@ export default function App() {
                               {sidebarBehavior === 'collapsed' && 'Sidebar remains minimized (hover disabled).'}
                               {sidebarBehavior === 'auto_hover' && 'Hovering the collapsed sidebar expands it.'}
                             </p>
-                          </div>
-                        </div>
-
-                        <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-                          <span className="font-bold text-slate-400 dark:text-slate-500 block uppercase tracking-wider text-[9px] font-mono">Support & Documentation</span>
-                          <div className="flex flex-col gap-2 font-semibold pl-1">
-                            <a href="#" className="text-slate-650 dark:text-slate-450 hover:text-emerald-600 dark:hover:text-emerald-450 transition-colors flex items-center gap-1.5 w-fit">
-                              <span>Privacy Sandbox Policy</span>
-                              <ArrowRight className="w-3 h-3 text-slate-400 dark:text-slate-600" />
-                            </a>
-                            <a href="#" className="text-slate-650 dark:text-slate-450 hover:text-emerald-600 dark:hover:text-emerald-450 transition-colors flex items-center gap-1.5 w-fit">
-                              <span>Section 139(1) Filing Guide</span>
-                              <ArrowRight className="w-3 h-3 text-slate-400 dark:text-slate-600" />
-                            </a>
-                            <a href="#" className="text-slate-650 dark:text-slate-450 hover:text-emerald-600 dark:hover:text-emerald-450 transition-colors flex items-center gap-1.5 w-fit">
-                              <span>Income Tax Department APIs documentation</span>
-                              <ArrowRight className="w-3 h-3 text-slate-400 dark:text-slate-600" />
-                            </a>
                           </div>
                         </div>
 

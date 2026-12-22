@@ -561,10 +561,10 @@ export const DocumentPreviewModal: React.FC<PreviewProps> = ({ isOpen, onClose, 
               </div>
               <div className="space-y-1">
                 <span className="text-[8.5px] text-slate-500 font-bold uppercase tracking-wider block">
-                  OCR Accuracy
+                  Fields Found
                 </span>
                 <span className="text-xs text-purple-600 dark:text-purple-400 font-bold font-mono">
-                  {doc.confidence}% Confidence
+                  {doc.confidence}%
                 </span>
               </div>
             </div>
@@ -617,11 +617,6 @@ export const DocumentPreviewModal: React.FC<PreviewProps> = ({ isOpen, onClose, 
                   <CheckCircle className="w-3.5 h-3.5" />
                   <span>Payload Extracted</span>
                 </div>
-                <span className="text-slate-400 dark:text-slate-600">→</span>
-                <div className="flex items-center gap-1 text-emerald-600 dark:text-emerald-450">
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  <span>Verified OK</span>
-                </div>
               </div>
             </div>
           </div>
@@ -636,130 +631,6 @@ export const DocumentPreviewModal: React.FC<PreviewProps> = ({ isOpen, onClose, 
         </motion.div>
       </div>
     </AnimatePresence>
-  );
-};
-
-// 12. Expandable Copilot Accordion & Confidence Badge
-export const CopilotDetailsDrawer: React.FC<{
-  isOpen: boolean;
-  onToggle: () => void;
-  confidence: number;
-}> = ({ isOpen, onToggle, confidence }) => {
-  const [showConfidenceDetail, setShowConfidenceDetail] = useState(false);
-  const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
-  const sourceDocument = uploadedFiles[0]?.name;
-
-  return (
-    <div className="mt-3.5 border-t border-slate-200/50 dark:border-white/[0.04] pt-3.5 text-left">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          {/* Interactive Confidence Badge */}
-          <button
-            onClick={() => setShowConfidenceDetail(!showConfidenceDetail)}
-            className="flex items-center gap-1.5 text-[10px] text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium bg-purple-500/10 hover:bg-purple-500/15 px-2 py-1 rounded-md border border-purple-200 dark:border-purple-500/20 cursor-pointer focus:outline-none"
-            title="Click to view confidence calculation explanation"
-          >
-            <span>Confidence</span>
-            <span className="text-purple-600 dark:text-purple-400 font-bold font-mono">{confidence}%</span>
-            <Info className="w-3 h-3 text-purple-600 dark:text-purple-400" />
-          </button>
-
-          {/* Quick Stats */}
-          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
-            AI Engine: Gemini Pro 1.5
-          </span>
-        </div>
-
-        <button
-          onClick={onToggle}
-          className="text-[11px] text-purple-600 dark:text-purple-400 hover:text-purple-700 dark:hover:text-purple-300 font-semibold transition-colors flex items-center gap-1 cursor-pointer focus:outline-none"
-        >
-          <span>{isOpen ? 'Collapse Panel' : 'Explain Savings'}</span>
-          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-        </button>
-      </div>
-
-      {/* Confidence explanation popup */}
-      <AnimatePresence>
-        {showConfidenceDetail && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="mt-3 p-3 bg-purple-50/50 dark:bg-purple-950/20 border border-purple-200/50 dark:border-purple-900/30 rounded-xl space-y-2 text-[10.5px] leading-relaxed text-purple-800 dark:text-purple-200"
-          >
-            <div className="flex items-center gap-1.5 font-bold text-purple-700 dark:text-purple-300 uppercase text-[9px] tracking-wider">
-              <Sparkles className="w-3.5 h-3.5" />
-              Confidence Metric Breakdown
-            </div>
-            <p>
-              This {confidence}% score represents a compound score of:
-            </p>
-            <ul className="list-disc pl-4 space-y-1">
-              <li>**Document Parsing Reliability (99%)**: Clean digital OCR scan of Form 16.</li>
-              <li>**Rule Engine Match (98%)**: Strict correspondence to Section 80C and Section 80D provisions of AY 2026-27.</li>
-              <li>**Cross-field Validation (95%)**: Employee employer payroll deduction matching.</li>
-            </ul>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Detailed reasoning accordion */}
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden mt-4 space-y-4"
-          >
-            {/* Why recommendation was made */}
-            <div className="space-y-1.5">
-              <span className="text-[8.5px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider block">
-                Why was this recommendation made?
-              </span>
-              <p className="text-[11.5px] text-slate-650 dark:text-slate-300 leading-relaxed">
-                Our analysis of your Form 16 detected that while you have a gross salary of ₹8,50,000 and ₹40,800 deducted as employee PF contribution under Section 80C, your **Section 80D health insurance** allocation is currently ₹0. A typical salaried profile with this income range actively optimizes ₹25,000 in personal medical premiums, resulting in an immediate direct tax reduction of ₹5,200.
-              </p>
-            </div>
-
-            {/* Documents analyzed */}
-            <div className="space-y-1.5">
-              <span className="text-[8.5px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider block">
-                Source Materials Analyzed
-              </span>
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/50 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.04] rounded-lg text-[10.5px] text-slate-700 dark:text-slate-300">
-                  <FileText className="w-3.5 h-3.5 text-blue-500" />
-                  <span>{sourceDocument || 'No document uploaded'}</span>
-                </div>
-                <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100/50 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.04] rounded-lg text-[10.5px] text-slate-700 dark:text-slate-300">
-                  <ExternalLink className="w-3 h-3 text-slate-500" />
-                  <span>Income Tax Rules API Portal</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Tax Rules Applied */}
-            <div className="space-y-1.5">
-              <span className="text-[8.5px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider block">
-                Income Tax Rules Applied
-              </span>
-              <div className="space-y-2 text-[10.5px] text-slate-650 dark:text-slate-300 leading-relaxed bg-slate-100/50 dark:bg-slate-950/30 p-3 rounded-xl border border-slate-200 dark:border-white/[0.02]">
-                <div className="flex justify-between border-b border-slate-200/30 dark:border-white/[0.02] pb-1.5">
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">Section 80D</span>
-                  <span className="text-slate-500 dark:text-slate-400">Deduction for Medical Insurance Premium paid up to ₹25,000.</span>
-                </div>
-                <div className="flex justify-between pt-0.5">
-                  <span className="font-semibold text-slate-800 dark:text-slate-200">AY 2026-27 (New Regime)</span>
-                  <span className="text-slate-500 dark:text-slate-400">Under the default New Regime, deductions are limited. Old Regime requires full filing confirmation.</span>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
   );
 };
 
@@ -812,7 +683,7 @@ export const LedgerRow: React.FC<{
           )}
         </AnimatePresence>
 
-        <StatusBadge type={doc.status === 'Verified' ? 'success' : 'ai'} text={doc.status} />
+        <StatusBadge type={doc.status === 'Verified' ? 'success' : 'ai'} text={doc.status === 'Verified' ? 'Read' : doc.status} />
       </div>
     </div>
   );

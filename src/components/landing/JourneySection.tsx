@@ -36,7 +36,7 @@ const stepsData: StepItem[] = [
   {
     step: "04",
     title: "File Return",
-    desc: "Check and audit final figures. Download your customized filing report and submit with single-tap accuracy.",
+    desc: "Check the final figures, download your computation report, and file it yourself on the income tax portal.",
     trigger: 0.98,
     icon: CheckCircle2
   }

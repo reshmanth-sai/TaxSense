@@ -22,7 +22,7 @@ export const GetStartedSection: React.FC<GetStartedSectionProps> = React.memo(({
           <h2 className="text-3xl sm:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-tight">
             Ready to save more tax? <br />
             <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-700 to-emerald-700 dark:from-emerald-400 dark:to-blue-400">
-              Start your free comparison in 58 seconds.
+              Start your free comparison in minutes.
             </span>
           </h2>
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 leading-relaxed max-w-md mx-auto font-sans">

@@ -18,16 +18,13 @@ import {
   ChevronUp,
   Check,
   X,
-  File,
   AlertCircle,
   Copy,
-  Terminal,
   User,
   Shield,
   Calculator,
   DollarSign,
   ListTodo,
-  Award,
   Receipt,
   Send
 } from 'lucide-react';
@@ -131,7 +128,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
         >
           <AlertCircle className="w-5 h-5 text-red-500 dark:text-red-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <p className="text-xs font-bold text-red-700 dark:text-red-200">Ingestion Alert</p>
+            <p className="text-xs font-bold text-red-700 dark:text-red-200">Upload Error</p>
             <p className="text-[11px] text-red-600 dark:text-red-300 leading-relaxed font-medium">{errorMessage}</p>
           </div>
         </motion.div>
@@ -144,7 +141,7 @@ export const UploadDropzone: React.FC<UploadDropzoneProps> = ({
           </div>
           <div className="space-y-2">
             <h3 className="text-lg font-bold text-blue-600 dark:text-blue-400">Drop your Form 16 here</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Release to begin secure client verification</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Release to read your Form 16</p>
           </div>
         </div>
       ) : (
@@ -343,8 +340,7 @@ interface ProcessingPipelineProps {
 }
 
 export const ProcessingPipeline: React.FC<ProcessingPipelineProps> = ({
-  ingestionState,
-  backgroundProgress
+  ingestionState
 }) => {
   const [expandedSteps, setExpandedSteps] = useState<Record<number, boolean>>({ 1: true });
 
@@ -383,22 +379,22 @@ export const ProcessingPipeline: React.FC<ProcessingPipelineProps> = ({
     {
       num: 1,
       title: 'Reading Document',
-      desc: 'Secure layout scan & text OCR validation',
-      items: ['Form 16 structure validated', 'OCR character mapping loaded', 'Security checksum verified'],
+      desc: 'Reading layout and text',
+      items: ['Scanning document structure', 'Reading document text'],
       status: getStepStatus(1)
     },
     {
       num: 2,
       title: 'Extracting Income Details',
-      desc: 'Salary elements & identity verification',
-      items: ['Employer details matched', 'Section 17 salary records parsed', 'PAN formats verified'],
+      desc: 'Reading salary and details',
+      items: ['Looking for employer name', 'Reading salary figures', 'Looking for PAN'],
       status: getStepStatus(2)
     },
     {
       num: 3,
-      title: 'Evaluating Deductions & Slabs',
-      desc: 'Regime Slab audits & optimization compliance',
-      items: ['Deductions mapped in sandbox', 'Assessment Year 2026-27 compliance verified', 'Optimal regime calculated'],
+      title: 'Calculating Deductions & Slabs',
+      desc: 'Comparing Old and New tax regimes',
+      items: ['Reading deductions', 'Applying AY 2026–27 tax slabs', 'Comparing Old and New regimes'],
       status: getStepStatus(3)
     }
   ];
@@ -406,10 +402,10 @@ export const ProcessingPipeline: React.FC<ProcessingPipelineProps> = ({
   return (
     <div className="bg-white dark:bg-slate-900/20 border border-slate-200 dark:border-white/[0.03] rounded-[24px] p-6 backdrop-blur-md space-y-6 text-left relative overflow-hidden shadow-xs">
       <div>
-        <span className="text-[9px] text-slate-550 dark:text-slate-500 font-bold uppercase tracking-wider font-mono block">Analysis progress</span>
+        <span className="text-[9px] text-slate-550 dark:text-slate-500 font-bold uppercase tracking-wider font-mono block">Processing progress</span>
         <h3 className="text-xs font-bold text-slate-800 dark:text-slate-400 flex items-center gap-1.5 uppercase tracking-wider">
           <Cpu className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-          Ingestion Timeline
+          Document Processing
         </h3>
       </div>
 
@@ -528,7 +524,7 @@ export const DocumentAttachment: React.FC<DocumentAttachmentProps> = ({
       {/* Row of actions - visible on hover & layout matching */}
       <div className="flex items-center justify-between md:justify-end gap-6 pt-3 md:pt-0 border-t border-slate-200 dark:border-slate-800/40 md:border-0 shrink-0">
         <div className="flex flex-col text-right">
-          <span className="text-[8px] text-slate-550 dark:text-slate-500 font-bold uppercase tracking-wider font-mono">Confidence</span>
+          <span className="text-[8px] text-slate-550 dark:text-slate-500 font-bold uppercase tracking-wider font-mono">Fields found</span>
           <span className="font-mono text-xs font-black text-emerald-600 dark:text-emerald-450">{file.confidence}%</span>
         </div>
 
@@ -545,7 +541,7 @@ export const DocumentAttachment: React.FC<DocumentAttachmentProps> = ({
           {/* Delete File */}
           <button
             onClick={onDelete}
-            title="Purge Attachment"
+            title="Delete file"
             className="p-2 bg-red-500/5 hover:bg-red-500/15 border border-red-500/10 text-red-500 dark:text-red-400 hover:text-red-600 dark:hover:text-red-300 rounded-xl transition-all cursor-pointer shadow-inner active:scale-95"
           >
             <Trash2 className="w-4 h-4" />
@@ -589,20 +585,20 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
         </div>
         <div className="space-y-1 flex-1 min-w-0">
           <div className="flex items-center justify-between">
-            <span className="text-[9px] text-purple-600 dark:text-purple-400 font-bold uppercase tracking-wider font-mono">TaxSense Copilot</span>
+            <span className="text-[9px] text-purple-600 dark:text-purple-400 font-bold uppercase tracking-wider font-mono">Tax Summary</span>
             {avgConfidence !== null && (
               <div className="flex items-center gap-1 bg-emerald-500/10 border border-emerald-500/25 px-2 py-0.5 rounded-full select-none">
                 <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-[8px] font-bold text-emerald-600 dark:text-emerald-450 uppercase tracking-wider">{avgConfidence}% Confidence</span>
+                <span className="text-[8px] font-bold text-emerald-600 dark:text-emerald-450 uppercase tracking-wider">{avgConfidence}% Fields found</span>
               </div>
             )}
           </div>
-          <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 pt-0.5">Expert Verification Review</h4>
+          <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 pt-0.5">Review your figures</h4>
         </div>
       </div>
 
       <p className="text-[11.5px] text-slate-700 dark:text-slate-350 leading-relaxed font-medium">
-        “I’ll review every section of your Form 16, verify extracted values, identify missing deductions, and explain every recommendation before you file.”
+        See the figures read from your Form 16, check deductions you have not entered yet, and compare Old and New tax regimes.
       </p>
 
       {/* Expandable Copilot Insights */}
@@ -614,18 +610,20 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
             exit={{ height: 0, opacity: 0 }}
             className="overflow-hidden space-y-4 pt-4 border-t border-slate-200 dark:border-slate-900/80 text-xs text-slate-500 dark:text-slate-450 font-medium"
           >
-            {/* Why this recommendation */}
+            {/* Entered figures */}
             <div className="space-y-1">
-              <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider font-mono">Why this recommendation?</span>
+              <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider font-mono">Entered figures</span>
               <p className="leading-relaxed text-[11px] text-slate-600 dark:text-slate-400">
-                Extracted salary is {formatINR(incomeProfile?.grossSalary || 0)}.
-                {missing80D ? " We verified zero claims under Section 80D. If you pay medical premiums for parents/self, you could unlock up to ₹25,000 to ₹50,000 in extra deductions." : " Section 80D and standard deductions are mapped correctly."}
+                Gross salary is {formatINR(incomeProfile?.grossSalary || 0)}.
+                {missing80D
+                  ? " No Section 80D deduction is entered yet."
+                  : ` Section 80D deduction entered: ${formatINR(confirmedDeductions['80D'])}.`}
               </p>
             </div>
 
-            {/* Documents analyzed */}
+            {/* Documents uploaded */}
             <div className="space-y-1">
-              <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider font-mono">Documents Analyzed</span>
+              <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider font-mono">Documents Uploaded</span>
               <div className="flex items-center gap-2 flex-wrap">
                 {uploadedFiles.length > 0 ? uploadedFiles.map((f) => (
                   <div key={f.id} className="flex items-center gap-1.5 px-2 py-1 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-white/[0.04] rounded-lg">
@@ -633,18 +631,17 @@ export const CopilotPanel: React.FC<CopilotPanelProps> = ({
                     <span className="text-[10px] font-semibold text-slate-700 dark:text-slate-300 font-sans truncate max-w-[160px]">{f.name}</span>
                   </div>
                 )) : (
-                  <span className="text-[10px] text-slate-500 font-sans">No documents analyzed yet</span>
+                  <span className="text-[10px] text-slate-500 font-sans">No documents uploaded yet</span>
                 )}
               </div>
             </div>
 
             {/* Applicable Rules */}
             <div className="space-y-1">
-              <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider font-mono">Applicable Tax Rules</span>
+              <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider font-mono">Tax Calculation Rules</span>
               <ul className="list-disc pl-4 space-y-1 leading-relaxed text-[11px] text-slate-600 dark:text-slate-400">
-                <li>Section 10(13A) HRA exemption limits calculated based on rent receipts.</li>
-                <li>Standard deduction of ₹75,000 preloaded under AY 2026-27 rules.</li>
-                <li>Section 80C caps verified at ₹1,50,000 maximum.</li>
+                <li>Standard deduction: ₹50,000 (Old Regime) and ₹75,000 (New Regime) for AY 2026–27.</li>
+                <li>Section 80C deductions are capped at ₹1,50,000 in the Old Regime calculation.</li>
               </ul>
             </div>
           </motion.div>
@@ -803,11 +800,13 @@ export const BreathingIllustration: React.FC<{ active: boolean }> = ({ active })
 // 10. ReassuranceText
 // ----------------------------------------------------
 export const ReassuranceText: React.FC = () => {
+  const authMode = useTaxStore((s) => s.authMode);
   const messages = [
-    "Your file is discarded after reading and never stored on our servers.",
-    "Guest sessions never write to our database.",
-    "Extracting text from your document...",
-    "Applying AY 2026-27 slabs to your figures..."
+    authMode === 'GOOGLE'
+      ? "Saved to your TaxSense account."
+      : "Kept in this browser tab only.",
+    "Reading text from your document...",
+    "Applying AY 2026–27 tax slabs to your figures..."
   ];
   const [index, setIndex] = useState(0);
 
@@ -816,20 +815,22 @@ export const ReassuranceText: React.FC = () => {
       setIndex((prev) => (prev + 1) % messages.length);
     }, 3500);
     return () => clearInterval(timer);
-  }, []);
+  }, [messages.length]);
+
+  const currentMessage = messages[index % messages.length];
 
   return (
     <div className="h-6 flex items-center justify-start max-w-xs overflow-hidden">
       <AnimatePresence mode="wait">
         <motion.p
-          key={index}
+          key={index % messages.length}
           initial={{ opacity: 0, y: 5 }}
           animate={{ opacity: 0.5, y: 0 }}
           exit={{ opacity: 0, y: -5 }}
           transition={{ duration: 0.5 }}
           className="text-[10px] text-slate-400 font-semibold text-left select-none"
         >
-          {messages[index]}
+          {currentMessage}
         </motion.p>
       </AnimatePresence>
     </div>
@@ -898,32 +899,32 @@ export const ProcessingLogs: React.FC<{
 
     if (ingestionState === 'UPLOADING') {
       setLogs([]); // clear logs on upload start
-      addLog("Initializing secure upload connection...");
-      const t1 = setTimeout(() => addLog("Uploading document packet..."), 1000);
+      addLog("Starting document upload...");
+      const t1 = setTimeout(() => addLog("Sending document for reading..."), 1000);
       return () => clearTimeout(t1);
     }
 
     if (ingestionState === 'OCR') {
-      addLog("Reading document layout and font geometry...");
-      const t1 = setTimeout(() => addLog("Running OCR character validation..."), 1500);
+      addLog("Reading document layout...");
+      const t1 = setTimeout(() => addLog("Extracting text with OCR..."), 1500);
       return () => clearTimeout(t1);
     }
 
     if (ingestionState === 'EXTRACTING') {
-      addLog("Analyzing salary structures and employer data...");
-      const t1 = setTimeout(() => addLog("Locating Section 17 income variables..."), 1000);
+      addLog("Looking for employer and salary details...");
+      const t1 = setTimeout(() => addLog("Reading salary and TDS figures..."), 1000);
       return () => clearTimeout(t1);
     }
 
     if (ingestionState === 'VERIFYING') {
-      addLog("Auditing investment tax declarations...");
-      const t1 = setTimeout(() => addLog("Cross-checking details against AY 2026-27 regime parameters..."), 1200);
+      addLog("Reading deduction figures...");
+      const t1 = setTimeout(() => addLog("Applying AY 2026–27 tax rules..."), 1200);
       return () => clearTimeout(t1);
     }
 
     if (ingestionState === 'GENERATING_RETURN') {
-      addLog("Calculating optimal tax regime slab...");
-      const t1 = setTimeout(() => addLog("Filing calculations verified and ready."), 1000);
+      addLog("Calculating Old and New regime tax...");
+      const t1 = setTimeout(() => addLog("Tax calculation complete."), 1000);
       return () => clearTimeout(t1);
     }
 
@@ -1068,25 +1069,24 @@ export const ProcessingHero: React.FC<ProcessingHeroProps> = ({
 
   const getETA = () => {
     if (ingestionState === 'UPLOADING') {
-      const remaining = Math.max(2, Math.round((100 - smoothProgress) / 8));
-      return `About ${remaining} seconds remaining`;
+      return "Uploading...";
     }
     if (ingestionState === 'OCR') {
-      return "About 12 seconds remaining";
+      return "Reading text...";
     }
     if (ingestionState === 'EXTRACTING') {
-      return "About 6 seconds remaining";
+      return "Extracting figures...";
     }
     if (ingestionState === 'VERIFYING') {
       return "Almost done...";
     }
     if (ingestionState === 'GENERATING_RETURN') {
-      return "Final verification...";
+      return "Calculating tax...";
     }
     if (ingestionState === 'ERROR') {
       return "Processing failed";
     }
-    return "Preparing recommendations...";
+    return "Calculating...";
   };
 
   const getHumanTitle = () => {
@@ -1096,14 +1096,14 @@ export const ProcessingHero: React.FC<ProcessingHeroProps> = ({
       case 'OCR':
         return "Reading your document...";
       case 'EXTRACTING':
-        return "Analyzing salary details...";
+        return "Reading salary details...";
       case 'VERIFYING':
-        return "Verifying deductions...";
+        return "Reading deductions...";
       case 'ERROR':
-        return "Form 16 ingestion failed";
+        return "Could not read Form 16";
       case 'GENERATING_RETURN':
       default:
-        return "Preparing your tax profile...";
+        return "Calculating your tax...";
     }
   };
 
@@ -1126,8 +1126,8 @@ export const ProcessingHero: React.FC<ProcessingHeroProps> = ({
           </h3>
           <p className="text-xs text-slate-600 dark:text-slate-400 font-semibold leading-relaxed font-sans max-w-xl">
             {ingestionState === 'ERROR'
-              ? "Processing stopped before verification could complete. Please try uploading again or paste the text directly."
-              : "We’re securely verifying your salary details, deductions, and tax regime using AY 2026–27 rules."}
+              ? "Processing stopped before finishing. Please try uploading again or paste the text directly."
+              : "Reading your salary and deduction figures and calculating tax under AY 2026–27 rules."}
           </p>
         </div>
 
@@ -1161,7 +1161,7 @@ export const ProcessingHero: React.FC<ProcessingHeroProps> = ({
             <span className="truncate">
               {ingestionState === 'ERROR'
                 ? (backgroundStatusMessage || "Processing stopped due to an error")
-                : `Current operation: ${backgroundStatusMessage || "Initializing secure workspace"}`}
+                : `Current step: ${backgroundStatusMessage || "Starting..."}`}
             </span>
           </div>
         </div>
@@ -1275,11 +1275,11 @@ export const SummaryCard: React.FC<SummaryCardProps> = ({ title, items }) => {
             <div className="shrink-0 flex items-center justify-center">
               {it.verified ? (
                 <span className="text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 px-2 py-0.5 rounded-full uppercase font-bold tracking-wide font-mono">
-                  Verified
+                  Found
                 </span>
               ) : (
                 <span className="text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-550 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-full uppercase font-bold tracking-wide font-mono">
-                  Pending
+                  Missing
                 </span>
               )}
             </div>
@@ -1297,7 +1297,7 @@ export const DeductionChip: React.FC<{
   sectionCode: string;
   value: string;
   label: string;
-}> = ({ sectionCode, value, label }) => {
+}> = ({ sectionCode, value }) => {
   const [showTooltip, setShowTooltip] = useState(false);
 
   const getDeductionDetails = (code: string) => {
@@ -1319,17 +1319,17 @@ export const DeductionChip: React.FC<{
       },
       'Section 80CCD(2)': {
         desc: "Employer NPS contributions",
-        maxLimit: "Up to 10% of salary",
+        maxLimit: "Up to 14% of basic salary",
         rule: "Income Tax Act Section 80CCD(2)"
       },
       'Section 24(b) (Housing Loan)': {
         desc: "Interest paid on self-occupied housing property loan",
-        maxLimit: "₹2,000,000 max deduction",
+        maxLimit: "₹2,00,000 max deduction",
         rule: "Income Tax Act Section 24(b)"
       }
     };
     return detailsMap[code] || {
-      desc: "Tax deductible allowance mapped from Form 16",
+      desc: "Tax deduction amount",
       maxLimit: "Limit subject to standard rules",
       rule: "Income Tax Act Provisions"
     };
@@ -1414,7 +1414,7 @@ export const ConfidenceBadge: React.FC<{ score: number }> = ({ score }) => {
       onMouseLeave={() => setShowTooltip(false)}
     >
       <span className="text-emerald-600 dark:text-emerald-450 bg-emerald-500/10 border border-emerald-500/25 px-2.5 py-1 rounded-full uppercase text-[10px] font-bold font-mono cursor-help select-none">
-        {score}% Verified
+        {score}% Fields found
       </span>
 
       <AnimatePresence>
@@ -1426,8 +1426,8 @@ export const ConfidenceBadge: React.FC<{ score: number }> = ({ score }) => {
             transition={{ duration: 0.15 }}
             className="absolute bottom-full right-0 mb-2 w-56 p-3 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl text-[10px] leading-relaxed text-slate-700 dark:text-slate-300 space-y-1.5 pointer-events-none z-20 text-left font-sans"
           >
-            <p className="font-bold uppercase tracking-wider text-[8px] font-mono text-emerald-600 dark:text-emerald-450">Extraction Confidence</p>
-            <p className="font-semibold text-slate-800 dark:text-slate-200">Average extraction confidence across your uploaded documents, based on how many core fields (employer, PAN, salary, TDS) each one carried.</p>
+            <p className="font-bold uppercase tracking-wider text-[8px] font-mono text-emerald-600 dark:text-emerald-450">Fields Found</p>
+            <p className="font-semibold text-slate-800 dark:text-slate-200">Average share of the four core fields (employer, PAN, salary, TDS) found in your uploaded documents.</p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -1460,26 +1460,30 @@ export const AuditTimeline: React.FC<AuditTimelineProps> = ({
   const steps = [
     {
       num: 1,
-      title: "Salary verified",
-      desc: `Gross salary of ${new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(grossSalary)} mapped with standard allowances.`,
+      title: grossSalary > 0 ? "Salary entered" : "Salary missing",
+      desc: grossSalary > 0
+        ? `Gross salary of ${formatINR(grossSalary)} included in calculation.`
+        : `Gross salary is ${formatINR(0)}.`,
       status: getStepStatus(1)
     },
     {
       num: 2,
-      title: "Income sources confirmed",
-      desc: `Form type dynamically assigned as ${formType} based on active income streams.`,
+      title: "Form type selected",
+      desc: `Suggested form: ${formType} based on the income types you entered.`,
       status: getStepStatus(2)
     },
     {
       num: 3,
-      title: "Eligible deductions reviewed",
-      desc: "Section 80C, 80D, and rent allowances audited and cross-checked.",
+      title: "Deductions applied",
+      desc: "Entered deductions and exemptions applied to the tax calculation.",
       status: getStepStatus(3)
     },
     {
       num: 4,
-      title: "Best tax regime identified",
-      desc: `Recommendation generated with tax savings of ${new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(savings)}.`,
+      title: "Tax regimes compared",
+      desc: savings === 0
+        ? "Both regimes give the same tax."
+        : `Estimated tax savings of ${formatINR(savings)} compared to the other regime.`,
       status: getStepStatus(4),
       isClimax: true
     }
@@ -1569,14 +1573,25 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({
 
   const oldTotal = oldRegime.totalTaxPayable;
   const newTotal = newRegime.totalTaxPayable;
+  const savings = taxCalculationResult.savings || 0;
+  const recommendedRegime = taxCalculationResult.recommendedRegime;
+  const isSameTax = savings === 0;
+  const isOldBetter = !isSameTax && recommendedRegime === 'OLD';
+  const isNewBetter = !isSameTax && recommendedRegime === 'NEW';
   const maxTotal = Math.max(oldTotal, newTotal, 1);
+
+  const oldStdDeduction = Math.min(50000, oldRegime.totalDeductions);
+  const newStdDeduction = Math.min(75000, newRegime.totalDeductions);
+  const oldOtherDeductions = Math.max(0, oldRegime.totalDeductions - oldStdDeduction);
+  const newOtherDeductions = Math.max(0, newRegime.totalDeductions - newStdDeduction);
+
   return (
     <div className="bg-white dark:bg-slate-900/20 border border-slate-200 dark:border-white/[0.03] rounded-[24px] p-6 backdrop-blur-md relative overflow-hidden shadow-xs dark:shadow-xl text-left">
       <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-emerald-500/[0.01] blur-[60px] rounded-full pointer-events-none" />
 
       <div className="space-y-5">
         <div className="space-y-1">
-          <span className="text-[9px] text-slate-550 dark:text-slate-500 font-bold uppercase tracking-wider font-mono block">Real-time analysis</span>
+          <span className="text-[9px] text-slate-550 dark:text-slate-500 font-bold uppercase tracking-wider font-mono block">Regime comparison</span>
           <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 font-sans">
             <Calculator className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             Tax Regime Comparison
@@ -1588,8 +1603,8 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({
           <div className="flex items-center justify-between text-xs pb-2.5 border-b border-slate-200 dark:border-white/[0.03]">
             <span className="text-slate-550 font-bold font-mono text-[9px] uppercase tracking-wider">Parameters</span>
             <div className="flex items-center gap-6 font-mono font-bold text-[10px] uppercase tracking-wider text-slate-600 dark:text-slate-450">
-              <span className="w-20 text-right">Current Regime</span>
-              <span className="w-20 text-right text-emerald-600 dark:text-emerald-400">Recommended</span>
+              <span className={`w-20 text-right ${isOldBetter ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>Old Regime</span>
+              <span className={`w-20 text-right ${isNewBetter ? 'text-emerald-600 dark:text-emerald-400' : ''}`}>New Regime</span>
             </div>
           </div>
 
@@ -1597,7 +1612,7 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({
           <div className="space-y-2">
             <span className="text-[8.5px] text-slate-500 font-bold uppercase tracking-wider font-mono block font-sans">Income details</span>
             <div className="flex items-center justify-between text-xs py-0.5">
-              <span className="text-slate-700 dark:text-slate-400 font-sans">Gross salary</span>
+              <span className="text-slate-700 dark:text-slate-400 font-sans">Gross total income</span>
               <div className="flex items-center gap-6 font-mono text-slate-800 dark:text-slate-200">
                 <span className="w-20 text-right">{formatINR(oldRegime.grossTotalIncome)}</span>
                 <span className="w-20 text-right">{formatINR(newRegime.grossTotalIncome)}</span>
@@ -1611,15 +1626,15 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({
             <div className="flex items-center justify-between text-xs py-0.5">
               <span className="text-slate-700 dark:text-slate-400 font-sans font-medium">Standard deduction</span>
               <div className="flex items-center gap-6 font-mono text-rose-600 dark:text-rose-500/85">
-                <span className="w-20 text-right">- {formatINR(50000)}</span>
-                <span className="w-20 text-right">- {formatINR(75000)}</span>
+                <span className="w-20 text-right">- {formatINR(oldStdDeduction)}</span>
+                <span className="w-20 text-right">- {formatINR(newStdDeduction)}</span>
               </div>
             </div>
             <div className="flex items-center justify-between text-xs py-0.5">
-              <span className="text-slate-700 dark:text-slate-400 font-sans font-medium">Other confirmed deductions</span>
+              <span className="text-slate-700 dark:text-slate-400 font-sans font-medium">Other deductions</span>
               <div className="flex items-center gap-6 font-mono text-rose-600 dark:text-rose-500/85">
-                <span className="w-20 text-right">- {formatINR(Math.max(0, oldRegime.totalDeductions - 50000))}</span>
-                <span className="w-20 text-right">- {formatINR(0)}</span>
+                <span className="w-20 text-right">- {formatINR(oldOtherDeductions)}</span>
+                <span className="w-20 text-right">- {formatINR(newOtherDeductions)}</span>
               </div>
             </div>
           </div>
@@ -1637,8 +1652,8 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({
             <div className="flex items-center justify-between text-xs py-1 px-2 -mx-2">
               <span className="text-slate-800 dark:text-slate-200 font-bold font-sans">Net estimated tax</span>
               <div className="flex items-center gap-6 font-mono font-bold">
-                <span className="w-20 text-right text-slate-500 dark:text-slate-450">{formatINR(oldTotal)}</span>
-                <span className="w-20 text-right text-emerald-600 dark:text-emerald-400 font-extrabold">{formatINR(newTotal)}</span>
+                <span className={`w-20 text-right ${isOldBetter ? 'text-emerald-600 dark:text-emerald-400 font-extrabold' : 'text-slate-500 dark:text-slate-450'}`}>{formatINR(oldTotal)}</span>
+                <span className={`w-20 text-right ${isNewBetter ? 'text-emerald-600 dark:text-emerald-400 font-extrabold' : 'text-slate-500 dark:text-slate-450'}`}>{formatINR(newTotal)}</span>
               </div>
             </div>
           </div>
@@ -1646,34 +1661,40 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({
 
         {/* Visual comparison bars */}
         <div className="space-y-4 pt-1">
-          <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider font-mono block">Tax Burden Visualization</span>
+          <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider font-mono block">Tax Comparison</span>
 
           <div className="space-y-3">
-            {/* Current Regime */}
+            {/* Old Regime */}
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-[11px] font-mono font-medium">
-                <span className="text-slate-500 dark:text-slate-450 font-sans">Current Regime (Old)</span>
-                <span className="text-slate-800 dark:text-slate-400 font-bold">{formatINR(oldTotal)}</span>
+                <span className="text-slate-500 dark:text-slate-450 font-sans">Old Regime{isOldBetter ? ' (Lower Tax)' : ''}</span>
+                <span className={isOldBetter ? 'text-emerald-600 dark:text-emerald-450 font-extrabold' : 'text-slate-800 dark:text-slate-400 font-bold'}>{formatINR(oldTotal)}</span>
               </div>
-              <div className="h-2 w-full bg-slate-100 dark:bg-slate-950 rounded-full overflow-hidden border border-slate-200/50 dark:border-white/[0.02]">
-                <div className="h-full bg-slate-400 dark:bg-slate-600 rounded-full" style={{ width: `${(oldTotal / maxTotal) * 100}%` }} />
+              <div className="h-2 w-full bg-slate-100 dark:bg-slate-950 rounded-full flex overflow-hidden border border-slate-200/50 dark:border-white/[0.02]">
+                <div
+                  className={`h-full rounded-l-full ${isOldBetter ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600 rounded-r-full'}`}
+                  style={{ width: `${(oldTotal / maxTotal) * 100}%` }}
+                />
+                {isOldBetter && (
+                  <div className="h-full bg-emerald-500/10 border-l border-dashed border-emerald-400 flex-1" />
+                )}
               </div>
             </div>
 
-            {/* Recommended Regime */}
+            {/* New Regime */}
             <div className="space-y-1.5 text-xs">
               <div className="flex justify-between text-[11px] font-mono font-medium">
-                <span className="text-slate-500 dark:text-slate-450 font-sans">Recommended Regime (New)</span>
-                <span className="text-emerald-600 dark:text-emerald-450 font-extrabold">{formatINR(newTotal)}</span>
+                <span className="text-slate-500 dark:text-slate-450 font-sans">New Regime{isNewBetter ? ' (Lower Tax)' : ''}</span>
+                <span className={isNewBetter ? 'text-emerald-600 dark:text-emerald-450 font-extrabold' : 'text-slate-800 dark:text-slate-400 font-bold'}>{formatINR(newTotal)}</span>
               </div>
               <div className="h-2 w-full bg-slate-100 dark:bg-slate-950 rounded-full flex overflow-hidden border border-slate-200/50 dark:border-white/[0.02]">
                 <motion.div
                   initial={{ width: 0 }}
                   animate={{ width: `${(newTotal / maxTotal) * 100}%` }}
                   transition={{ duration: 0.8, ease: "easeOut" }}
-                  className="h-full bg-emerald-500 rounded-l-full"
+                  className={`h-full rounded-l-full ${isNewBetter ? 'bg-emerald-500' : 'bg-slate-400 dark:bg-slate-600 rounded-r-full'}`}
                 />
-                {taxCalculationResult.savings > 0 && (
+                {isNewBetter && (
                   <motion.div
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
@@ -1686,19 +1707,34 @@ export const ComparisonCard: React.FC<ComparisonCardProps> = ({
           </div>
         </div>
 
-        {/* Savings Hero Accent */}
-        {taxCalculationResult.savings > 0 && (
+        {/* Savings / Result Accent */}
+        {isSameTax ? (
+          <div className="bg-slate-100/80 dark:bg-slate-900/60 border border-slate-200 dark:border-white/[0.06] rounded-2xl p-4 flex items-center justify-between gap-4 relative overflow-hidden mt-1 select-none">
+            <div className="space-y-1 text-left relative z-10">
+              <span className="text-[9px] text-slate-600 dark:text-slate-400 font-mono font-bold uppercase tracking-wider">Equal Tax</span>
+              <p className="text-[11px] text-slate-700 dark:text-slate-400 leading-relaxed font-sans">
+                Both regimes give the same tax ({formatINR(newTotal)}).
+              </p>
+            </div>
+            <div className="shrink-0 text-right bg-slate-200/60 dark:bg-slate-800/60 border border-slate-300/60 dark:border-white/[0.08] px-3.5 py-2.5 rounded-xl">
+              <span className="text-[8px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider block font-mono">Difference</span>
+              <span className="text-base font-extrabold text-slate-800 dark:text-slate-200 font-mono">{formatINR(0)}</span>
+            </div>
+          </div>
+        ) : (
           <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-2xl p-4 flex items-center justify-between gap-4 relative overflow-hidden mt-1 select-none">
             <div className="absolute -left-[50px] -bottom-[50px] w-24 h-24 bg-emerald-500/[0.03] rounded-full blur-xl pointer-events-none" />
             <div className="space-y-1 text-left relative z-10">
-              <span className="text-[9px] text-emerald-600 dark:text-emerald-450 font-mono font-bold uppercase tracking-wider">Recommended Option Savings</span>
+              <span className="text-[9px] text-emerald-600 dark:text-emerald-450 font-mono font-bold uppercase tracking-wider">
+                {recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'} Saves More
+              </span>
               <p className="text-[11px] text-slate-700 dark:text-slate-400 leading-relaxed font-sans">
-                Based on your verified income and deductions, switching to the Recommended Regime reduces your estimated tax liability by <span className="font-bold text-slate-900 dark:text-white font-mono">{formatINR(taxCalculationResult.savings)}</span>.
+                Based on your entered income and deductions, the {recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'} lowers your estimated tax by <span className="font-bold text-slate-900 dark:text-white font-mono">{formatINR(savings)}</span>.
               </p>
             </div>
             <div className="shrink-0 text-right bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/20 dark:border-emerald-500/25 px-3.5 py-2.5 rounded-xl shadow-inner">
               <span className="text-[8px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider block font-mono">Est. Savings</span>
-              <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">{formatINR(taxCalculationResult.savings)}</span>
+              <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">{formatINR(savings)}</span>
             </div>
           </div>
         )}
@@ -1752,10 +1788,10 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
 
           <div className="space-y-1">
             <h2 className="text-base font-black text-slate-900 dark:text-slate-100 tracking-tight flex items-center gap-2 font-sans">
-              AI Tax Review Complete
+              Tax Calculation Complete
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400 font-semibold leading-relaxed font-sans">
-              We’ve securely reviewed your income, deductions, exemptions, and tax regime using the latest AY 2026–27 income tax rules.
+              Calculated your tax under Old and New regimes using AY 2026–27 rules.
             </p>
           </div>
         </div>
@@ -1763,12 +1799,12 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
         {/* Audit timeline */}
         <AuditTimeline
           analysisProgress={analysisProgress}
-          grossSalary={taxData.grossSalary}
+          grossSalary={taxData?.grossSalary || 0}
           formType={formType}
           savings={taxCalculationResult.savings}
         />
 
-        {/* Confidence Badge & CTA Progress Bar */}
+        {/* Fields found & CTA Progress Bar */}
         {analysisProgress >= 4 && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
@@ -1778,8 +1814,8 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
           >
             <div className="flex items-center justify-between">
               <div className="space-y-0.5 text-left">
-                <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider font-mono block">Validation details</span>
-                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 font-sans">AI Confidence Index</span>
+                <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider font-mono block">Document extraction</span>
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-200 font-sans">Fields found</span>
               </div>
               <ConfidenceBadge score={confidenceScore} />
             </div>
@@ -1805,7 +1841,7 @@ export const AuditPanel: React.FC<AuditPanelProps> = ({
                 </PrimaryCTA>
 
                 <span className="text-[10px] text-slate-600 dark:text-slate-450 font-semibold text-center sm:text-left leading-relaxed font-sans">
-                  You’ll review personalized tax recommendations based on your verified return details.
+                  Review the regime comparison based on the figures you entered.
                 </span>
               </motion.div>
             )}
@@ -1839,13 +1875,16 @@ interface RecommendationsPanelProps {
 
 // Animated Savings Hero Counter for premium loaded feel
 const HeroSavingsCounter: React.FC<{ value: number }> = React.memo(({ value }) => {
-  const [displayValue, setDisplayValue] = React.useState(0);
+  const [displayValue, setDisplayValue] = React.useState(value);
 
   React.useEffect(() => {
+    if (value <= 0) {
+      setDisplayValue(value);
+      return;
+    }
+
     let start = 0;
     const end = value;
-    if (start === end) return;
-
     const duration = 600; // 600ms duration
     const increment = end / (duration / 16);
 
@@ -1866,7 +1905,6 @@ const HeroSavingsCounter: React.FC<{ value: number }> = React.memo(({ value }) =
 });
 
 export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
-  taxData,
   taxCalculationResult,
   incomeProfile,
   confirmedDeductions,
@@ -1874,8 +1912,14 @@ export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
   formatINR,
   setActiveStep
 }) => {
-  const savingsVal = taxCalculationResult.savings;
+  const savingsVal = taxCalculationResult.savings || 0;
   const recommendedRegime = taxCalculationResult.recommendedRegime;
+  const isSameTax = savingsVal === 0;
+  const recommendedLabel = recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime';
+  const otherLabel = recommendedRegime === 'NEW' ? 'Old Regime' : 'New Regime';
+  const recommendedTax = recommendedRegime === 'OLD' && !isSameTax
+    ? taxCalculationResult.oldRegime.totalTaxPayable
+    : taxCalculationResult.newRegime.totalTaxPayable;
   const [isDetailsOpen, setIsDetailsOpen] = React.useState(false);
 
   const hasEmployer = !!incomeProfile?.employerName;
@@ -1885,18 +1929,18 @@ export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
     (v) => typeof v === 'number' && v > 0
   );
 
-  const verificationChecklist = [
-    { label: 'Employer data captured', verified: hasEmployer },
-    { label: 'PAN captured', verified: hasPan },
-    { label: 'Salary captured', verified: hasSalary },
-    { label: 'Calculated using AY 2026–27 rules', verified: true },
+  const fieldChecklist = [
+    { label: `Employer: ${hasEmployer ? 'Entered' : 'Missing'}`, present: hasEmployer },
+    { label: `PAN: ${hasPan ? 'Entered' : 'Missing'}`, present: hasPan },
+    { label: `Salary: ${hasSalary ? 'Entered' : 'Missing'}`, present: hasSalary },
+    { label: 'Calculated using AY 2026–27 rules', present: true },
   ];
 
-  const credentialChips = [
-    hasPan && 'PAN Captured',
-    hasSalary && 'Salary Captured',
-    hasEmployer && 'Employer Captured',
-    hasDeductions && 'Deductions Reviewed',
+  const summaryChips = [
+    hasPan && 'PAN Entered',
+    hasSalary && 'Salary Entered',
+    hasEmployer && 'Employer Entered',
+    hasDeductions && 'Deductions Entered',
     'AY 2026–27 Rules Applied',
   ].filter(Boolean) as string[];
 
@@ -1944,12 +1988,12 @@ export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
         <div className="flex items-center justify-center gap-2 mb-1">
           <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
           <span className="text-[10.5px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-widest bg-blue-500/10 border border-blue-500/20 px-3 py-1 rounded-full">
-            AY 2026–27 AI Strategy Verified
+            AY 2026–27 Tax Calculation
           </span>
         </div>
 
         <h2 className="text-sm md:text-base font-bold text-slate-700 dark:text-slate-300 tracking-wide uppercase select-none">
-          Your Optimal Tax Savings Calculation Is Ready
+          {isSameTax ? 'Both Regimes Give the Same Tax' : 'Your Tax Regime Comparison Is Ready'}
         </h2>
 
         {/* Big Savings Metric */}
@@ -1961,10 +2005,12 @@ export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
 
         <div className="space-y-1">
           <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-            Estimated Net Tax Savings
+            {isSameTax ? 'Tax Difference Between Regimes' : 'Estimated Tax Savings'}
           </p>
           <p className="text-xs text-slate-600 dark:text-slate-350 font-medium">
-            By adopting the recommended strategy compared to your current filing.
+            {isSameTax
+              ? 'Old Regime and New Regime give the same tax for your entered figures.'
+              : `With the ${recommendedLabel} compared to the ${otherLabel}.`}
           </p>
         </div>
       </motion.div>
@@ -1975,68 +2021,72 @@ export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
         className="grid grid-cols-2 md:grid-cols-4 gap-4 p-6 bg-white/70 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl backdrop-blur-xl shadow-md z-10"
       >
         <div className="space-y-1.5 p-4 rounded-2xl bg-slate-50/50 dark:bg-white/[0.02] border border-slate-200/50 dark:border-white/[0.03]">
-          <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">New Tax Liability</span>
+          <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">
+            {isSameTax ? 'Tax Payable (Both)' : `${recommendedLabel} Tax`}
+          </span>
           <span className="font-mono text-slate-900 dark:text-white font-extrabold text-xl block">
-            {formatINR(taxCalculationResult.newRegime.totalTaxPayable)}
+            {formatINR(recommendedTax)}
           </span>
         </div>
 
         <div className="space-y-1.5 p-4 rounded-2xl bg-slate-50/50 dark:bg-white/[0.02] border border-slate-200/50 dark:border-white/[0.03]">
-          <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">Time Required</span>
-          <span className="text-slate-900 dark:text-white text-sm font-bold block pt-1">Less than 1 minute</span>
+          <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">Suggested Form</span>
+          <span className="text-slate-900 dark:text-white text-sm font-bold block pt-1">{formType}</span>
         </div>
 
         <div className="space-y-1.5 p-4 rounded-2xl bg-slate-50/50 dark:bg-white/[0.02] border border-slate-200/50 dark:border-white/[0.03]">
           <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">Recommendation</span>
           <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 mt-0.5">
-            Switch to {recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'}
+            {isSameTax ? 'Both regimes give the same tax' : `Switch to ${recommendedLabel}`}
           </span>
         </div>
 
         <div className="space-y-1.5 p-4 rounded-2xl bg-slate-50/50 dark:bg-white/[0.02] border border-slate-200/50 dark:border-white/[0.03]">
-          <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">Expected Impact</span>
-          <span className="text-slate-900 dark:text-white text-sm font-bold block pt-1">Lowest Tax Liability</span>
+          <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider block">Tax Difference</span>
+          <span className="text-slate-900 dark:text-white text-sm font-bold block pt-1">
+            {isSameTax ? 'No difference (₹0)' : `Saves ${formatINR(savingsVal)}`}
+          </span>
         </div>
       </motion.div>
 
-      {/* 3. AI Verification Journey (2 Columns Restored) */}
+      {/* 3. Input Summary (2 Columns) */}
       <motion.div
         variants={panelItem}
         className="bg-white/70 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-6 space-y-4 backdrop-blur-xl shadow-md z-10"
       >
         <div className="flex items-center gap-2 border-b border-slate-200/60 dark:border-white/[0.04] pb-3">
-          <ShieldCheck className="h-5 w-5 text-emerald-500 dark:text-emerald-400" />
+          <FileText className="h-5 w-5 text-emerald-500 dark:text-emerald-400" />
           <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-            AI Verification Journey
+            Input Summary
           </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start pt-1">
-          {/* Verification checklist */}
+          {/* Field checklist */}
           <div className="space-y-3 text-left border-slate-200 dark:border-slate-800/60 md:border-r border-b md:border-b-0 pb-4 md:pb-0 pr-6">
             <h4 className="text-xs font-black text-slate-850 dark:text-slate-200 uppercase tracking-widest flex items-center gap-1.5">
-              🛡 AI Verification Complete
+              Entered & Read Fields
             </h4>
             <div className="space-y-2 text-xs text-slate-600 dark:text-slate-350 font-semibold leading-relaxed">
-              {verificationChecklist.map((item) => (
+              {fieldChecklist.map((item) => (
                 <div key={item.label} className="flex items-center gap-2">
-                  <span className={`w-1.5 h-1.5 rounded-full ${item.verified ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                  <span className={`w-1.5 h-1.5 rounded-full ${item.present ? 'bg-emerald-500' : 'bg-amber-500'}`} />
                   <span>{item.label}</span>
                 </div>
               ))}
             </div>
           </div>
 
-          {/* Verified credentials chips */}
+          {/* Summary chips */}
           <div className="space-y-2 select-none">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-              Verified Credentials
+              Included Information
             </span>
             <motion.div
               variants={chipContainer}
               className="flex flex-wrap gap-2 pt-1"
             >
-              {credentialChips.map((chip) => (
+              {summaryChips.map((chip) => (
                 <motion.div
                   key={chip}
                   variants={chipItem}
@@ -2057,33 +2107,68 @@ export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
         className="bg-white/70 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-6 space-y-4 backdrop-blur-xl shadow-md z-10"
       >
         <span className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
-          Compared to your current filing
+          Regime Comparison
         </span>
 
         {/* 3-Column Comparison Flow */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono tabular-nums select-none">
-          {/* Current Filing */}
-          <div className="p-4 rounded-2xl bg-slate-100/60 dark:bg-slate-900/40 border border-slate-200/60 dark:border-white/[0.04] space-y-1">
-            <span className="text-[10.5px] font-bold text-slate-400 uppercase tracking-wider block">Current Filing (Old Regime)</span>
-            <span className="text-lg font-bold text-slate-700 dark:text-slate-300 block">
+          {/* Old Regime */}
+          <div className={`p-4 rounded-2xl border space-y-1 ${
+            !isSameTax && recommendedRegime === 'OLD'
+              ? 'bg-blue-500/10 dark:bg-blue-500/15 border-blue-500/25'
+              : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200/60 dark:border-white/[0.04]'
+          }`}>
+            <span className={`text-[10.5px] font-bold uppercase tracking-wider block ${
+              !isSameTax && recommendedRegime === 'OLD'
+                ? 'text-blue-600 dark:text-blue-400'
+                : 'text-slate-400'
+            }`}>
+              Old Regime{!isSameTax && recommendedRegime === 'OLD' ? ' (Lower)' : ''}
+            </span>
+            <span className={`text-lg font-bold block ${
+              !isSameTax && recommendedRegime === 'OLD'
+                ? 'text-blue-700 dark:text-blue-300'
+                : 'text-slate-700 dark:text-slate-300'
+            }`}>
               {formatINR(taxCalculationResult.oldRegime.totalTaxPayable)}
             </span>
           </div>
 
-          {/* Recommended Filing */}
-          <div className="p-4 rounded-2xl bg-blue-500/10 dark:bg-blue-500/15 border border-blue-500/25 space-y-1">
-            <span className="text-[10.5px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider block">Recommended (New Regime)</span>
-            <span className="text-lg font-bold text-blue-700 dark:text-blue-300 block">
+          {/* New Regime */}
+          <div className={`p-4 rounded-2xl border space-y-1 ${
+            !isSameTax && recommendedRegime === 'NEW'
+              ? 'bg-blue-500/10 dark:bg-blue-500/15 border-blue-500/25'
+              : 'bg-slate-100/60 dark:bg-slate-900/40 border-slate-200/60 dark:border-white/[0.04]'
+          }`}>
+            <span className={`text-[10.5px] font-bold uppercase tracking-wider block ${
+              !isSameTax && recommendedRegime === 'NEW'
+                ? 'text-blue-600 dark:text-blue-400'
+                : 'text-slate-400'
+            }`}>
+              New Regime{!isSameTax && recommendedRegime === 'NEW' ? ' (Lower)' : ''}
+            </span>
+            <span className={`text-lg font-bold block ${
+              !isSameTax && recommendedRegime === 'NEW'
+                ? 'text-blue-700 dark:text-blue-300'
+                : 'text-slate-700 dark:text-slate-300'
+            }`}>
               {formatINR(taxCalculationResult.newRegime.totalTaxPayable)}
             </span>
           </div>
 
           {/* Net Savings */}
           <div className="p-4 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/15 border border-emerald-500/25 space-y-1">
-            <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">Estimated Savings</span>
+            <span className="text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">
+              {isSameTax ? 'Both Regimes Equal' : 'Estimated Savings'}
+            </span>
             <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 block">
               {formatINR(savingsVal)}
             </span>
+            {isSameTax && (
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 font-sans block">
+                Both regimes give the same tax
+              </span>
+            )}
           </div>
         </div>
       </motion.div>
@@ -2098,7 +2183,7 @@ export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
             onClick={() => setActiveStep(6)}
             className="w-full sm:w-auto px-8 py-3.5 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-lg shadow-blue-500/20 hover:scale-102 active:scale-98 flex items-center justify-center gap-2"
           >
-            <span>Continue with AI Filing</span>
+            <span>Continue to Review & Summary</span>
             <ArrowRight className="h-4 w-4" />
           </button>
           
@@ -2111,7 +2196,7 @@ export const RecommendationsPanel: React.FC<RecommendationsPanelProps> = ({
         </div>
 
         <p className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
-          You can review every calculation and deduction line-item before final submission.
+          You can review and edit every figure and deduction in the next steps.
         </p>
       </motion.div>
 
@@ -2145,10 +2230,10 @@ interface CurrencyInputProps {
 }
 
 export const CurrencyInput: React.FC<CurrencyInputProps> = ({ value, onChange, label, sourceText }) => {
-  const [localVal, setLocalVal] = useState(value.toLocaleString('en-IN'));
+  const [localVal, setLocalVal] = useState((value || 0).toLocaleString('en-IN'));
 
   useEffect(() => {
-    setLocalVal(value.toLocaleString('en-IN'));
+    setLocalVal((value || 0).toLocaleString('en-IN'));
   }, [value]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2202,28 +2287,41 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
   incomeProfile,
   taxData,
   handleNumericChange,
-  executeFilingSubmission,
-  taxCalculationResult,
-  formatINR,
-  setActiveStep
+  executeFilingSubmission
 }) => {
-  const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
-  const val80C = confirmedDeductions?.['80C'] || 0;
-  const val80D = confirmedDeductions?.['80D'] || 0;
-  const val80CCD2 = confirmedDeductions?.['80CCD(2)'] || 0;
+  const authMode = useTaxStore((state) => state.authMode);
+  const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
+  const isSignedIn = authMode === 'GOOGLE';
+  const storageStatusText = isSignedIn
+    ? 'Saved to your TaxSense account'
+    : 'Kept in this browser tab only';
 
-  const getAdvisorDeductionsMessage = () => {
-    if (val80C === 0) {
-      return "You haven't claimed Section 80C deductions yet. You could save up to ₹46,800 by maxing this out.";
-    }
-    if (val80C > 0 && val80C < 150000) {
-      return `You're leaving ${formatINR(150000 - val80C)} unused under Section 80C. Click 'Max out' to capture full savings.`;
-    }
-    if (val80CCD2 === 0) {
-      return "NPS could reduce another ₹12,000 from your tax liability. Review the New Regime NPS Strategy card.";
-    }
-    return "Your deductions are fully optimized. We've pre-selected the best possible exemptions based on your Form 16.";
-  };
+  const personalFields = [
+    {
+      label: 'Full Name',
+      value: incomeProfile?.employeeName || '',
+      placeholder: 'Add your name in the Document Vault',
+      disabled: false,
+    },
+    {
+      label: 'Permanent Account Number (PAN)',
+      value: incomeProfile?.pan || '',
+      placeholder: 'Not entered',
+      disabled: false,
+    },
+    {
+      label: 'Employer Category',
+      value: incomeProfile?.employerCategory || '',
+      placeholder: 'Not provided',
+      disabled: true,
+    },
+    {
+      label: 'Residential Status',
+      value: incomeProfile?.residentialStatus || '',
+      placeholder: 'Not provided',
+      disabled: true,
+    },
+  ];
 
   const steps = [
     { id: 1, label: "Personal Details", progress: 20, icon: User },
@@ -2258,7 +2356,7 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
             <ListTodo className="w-4.5 h-4.5 text-blue-600 dark:text-blue-400" />
-            ITR Filing Pipeline
+            Tax Summary Steps
           </h2>
           <span className="text-xs text-slate-500 dark:text-slate-400 font-bold font-mono">
             Step {guidedFilingStep} of 5 • {currentStepInfo.progress}% Complete
@@ -2382,7 +2480,7 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
           {/* Left Side: Form Content Card */}
           <div className="lg:col-span-8 bg-white/70 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-5 sm:p-7 backdrop-blur-xl space-y-8 relative shadow-md">
 
-            {/* Form Header with Auto-save Status */}
+            {/* Form Header with Storage Status */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left">
               <div className="space-y-1">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
@@ -2390,15 +2488,15 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
                   {guidedFilingStep === 2 && "Income Summary"}
                 </h3>
                 <p className="text-[11.5px] text-slate-500 dark:text-slate-400 font-medium">
-                  {guidedFilingStep === 1 && "Verify your personal profile particulars extracted from Form 16."}
-                  {guidedFilingStep === 2 && "Configure and confirm ledger details of your gross taxable income."}
+                  {guidedFilingStep === 1 && "Review your personal details read from your document or entered here."}
+                  {guidedFilingStep === 2 && "Review or edit your salary and other income figures."}
                 </p>
               </div>
 
-              {/* Reassurance Auto-save Badge */}
+              {/* Storage Status Badge */}
               <div className="self-start sm:self-auto flex items-center gap-1.5 text-[9.5px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full select-none shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                All changes saved
+                {storageStatusText}
               </div>
             </div>
 
@@ -2406,71 +2504,36 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
               {/* Step 1: Personal Info */}
               {guidedFilingStep === 1 && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-left">
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Full Name</label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={incomeProfile?.employeeName || ''}
-                        placeholder="Add your name in the Document Vault"
-                        readOnly
-                        className="w-full bg-slate-100/60 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/[0.06] rounded-2xl py-3 pl-4 pr-24 text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-not-allowed focus:outline-none"
-                      />
-                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[9.5px] text-emerald-600 dark:text-emerald-400 uppercase tracking-wider font-bold bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-lg flex items-center gap-1 select-none">
-                        <Check className="w-3 h-3 text-emerald-500" />
-                        Verified
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Permanent Account Number (PAN)</label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={incomeProfile?.pan || ''}
-                        placeholder="Not detected"
-                        readOnly
-                        className="w-full bg-slate-100/60 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/[0.06] rounded-2xl py-3 pl-4 pr-24 text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-not-allowed focus:outline-none"
-                      />
-                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[9.5px] text-emerald-600 dark:text-emerald-400 uppercase tracking-wider font-bold bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-lg flex items-center gap-1 select-none">
-                        <Check className="w-3 h-3 text-emerald-500" />
-                        Verified
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Employer Category</label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        defaultValue="Private Sector Co."
-                        disabled
-                        className="w-full bg-slate-100/60 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/[0.06] rounded-2xl py-3 pl-4 pr-24 text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-not-allowed focus:outline-none"
-                      />
-                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[9.5px] text-emerald-600 dark:text-emerald-400 uppercase tracking-wider font-bold bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-lg flex items-center gap-1 select-none">
-                        <Check className="w-3 h-3 text-emerald-500" />
-                        Verified
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Residential Status</label>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        defaultValue="Resident Individual"
-                        disabled
-                        className="w-full bg-slate-100/60 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/[0.06] rounded-2xl py-3 pl-4 pr-24 text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-not-allowed focus:outline-none"
-                      />
-                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[9.5px] text-emerald-600 dark:text-emerald-400 uppercase tracking-wider font-bold bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-lg flex items-center gap-1 select-none">
-                        <Check className="w-3 h-3 text-emerald-500" />
-                        Verified
-                      </span>
-                    </div>
-                  </div>
+                  {personalFields.map((field) => {
+                    const isPresent = Boolean(String(field.value).trim());
+                    return (
+                      <div key={field.label} className="space-y-2">
+                        <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                          {field.label}
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="text"
+                            value={field.value}
+                            placeholder={field.placeholder}
+                            readOnly={!field.disabled}
+                            disabled={field.disabled}
+                            className="w-full bg-slate-100/60 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/[0.06] rounded-2xl py-3 pl-4 pr-24 text-xs font-semibold text-slate-900 dark:text-slate-100 cursor-not-allowed focus:outline-none"
+                          />
+                          {isPresent ? (
+                            <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[9.5px] text-emerald-600 dark:text-emerald-400 uppercase tracking-wider font-bold bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-lg flex items-center gap-1 select-none">
+                              <Check className="w-3 h-3 text-emerald-500" />
+                              Entered
+                            </span>
+                          ) : (
+                            <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[9.5px] text-amber-600 dark:text-amber-400 uppercase tracking-wider font-bold bg-amber-500/10 border border-amber-500/20 px-2.5 py-0.5 rounded-lg select-none">
+                              Missing
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -2481,14 +2544,14 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
                     value={taxData.grossSalary}
                     onChange={(val) => handleNumericChange('grossSalary', val)}
                     label="Gross Salary (Section 17(1))"
-                    sourceText="Extracted from verified Form 16"
+                    sourceText={uploadedFiles.length > 0 ? "Read from your document (editable)" : "Entered by you"}
                   />
 
                   <CurrencyInput
                     value={taxData.otherIncome}
                     onChange={(val) => handleNumericChange('otherIncome', val)}
                     label="Income from Other Sources"
-                    sourceText="Estimated / Self-declared"
+                    sourceText="Entered by you"
                   />
                 </div>
               )}
@@ -2514,30 +2577,30 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
 
           </div>
 
-          {/* Right Side: Contextual Assistant Advice (4 columns) */}
+          {/* Right Side: Contextual Notes (4 columns) */}
           <div className="lg:col-span-4 space-y-6 text-left">
             <div className="bg-white/70 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-6 backdrop-blur-xl space-y-4 shadow-md relative overflow-hidden">
               <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-radial from-blue-500/10 via-transparent to-transparent pointer-events-none blur-xl z-0" />
               <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 relative z-10">
                 <Sparkles className="w-4.5 h-4.5 text-blue-600 dark:text-blue-400" />
-                <span className="text-xs font-bold uppercase tracking-wider">Advisor Guidance</span>
+                <span className="text-xs font-bold uppercase tracking-wider">Notes</span>
               </div>
 
               <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium relative z-10">
-                {guidedFilingStep === 1 && "Everything here was automatically extracted from your Form 16. You remain in control and can verify the ledger entries before filing."}
-                {guidedFilingStep === 2 && "Verify your income ledgers. Your gross salary corresponds to section 17(1) of Form 16. You can edit any parameters if needed."}
-                {guidedFilingStep === 4 && "This is a pre-filing compliance audit check. Switched regime liability calculations are verified against AY 2026-27 rules."}
-                {guidedFilingStep === 5 && "Final review before generating your return. Guest work stays in this tab; signed-in returns save to your account."}
+                {guidedFilingStep === 1 && "Review the details read from your document or entered in this session."}
+                {guidedFilingStep === 2 && "Check your gross salary and other income figures. You can edit either amount here."}
+                {guidedFilingStep === 4 && "Review your entered income and deductions before preparing your tax summary."}
+                {guidedFilingStep === 5 && `Final review before preparing your return summary. ${storageStatusText}.`}
               </p>
 
               <div className="pt-3 border-t border-slate-200/80 dark:border-white/[0.06] space-y-2.5 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider relative z-10">
                 <div className="flex items-center gap-2">
                   <Lock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                  <span>Tab-only for guests; saved on sign-in</span>
+                  <span>{storageStatusText}</span>
                 </div>
                 <div className="flex items-center gap-2">
                   <CheckCircle className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                  <span>Checked against official AY 2026-27 tax rules</span>
+                  <span>Calculated with AY 2026–27 tax rules</span>
                 </div>
               </div>
             </div>
@@ -2545,28 +2608,30 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
             {/* Checklist Status */}
             <div className="bg-white/70 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-6 backdrop-blur-xl shadow-md relative overflow-hidden">
               <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-radial from-emerald-500/10 via-transparent to-transparent pointer-events-none blur-xl z-0" />
-              <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider mb-3 relative z-10">Filing Progress</h4>
+              <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider mb-3 relative z-10">Step Progress</h4>
               <div className="space-y-2.5 text-xs">
                 <div className={`flex justify-between items-center ${guidedFilingStep === 1 ? 'text-slate-900 dark:text-white font-bold' : 'opacity-60 text-slate-400'}`}>
                   <span>1. Personal Details</span>
-                  <span className="text-emerald-600 dark:text-emerald-400 font-bold font-mono">✓ Verified</span>
+                  <span className={guidedFilingStep > 1 ? "text-emerald-600 dark:text-emerald-400 font-bold font-mono" : "font-mono"}>
+                    {guidedFilingStep > 1 ? "✓ Done" : "• Active"}
+                  </span>
                 </div>
                 <div className={`flex justify-between items-center ${guidedFilingStep === 2 ? 'text-slate-900 dark:text-white font-bold' : guidedFilingStep > 2 ? 'opacity-60 text-slate-400' : 'opacity-40 text-slate-500'}`}>
                   <span>2. Income</span>
                   <span className={guidedFilingStep > 2 ? "text-emerald-600 dark:text-emerald-400 font-bold font-mono" : "font-mono"}>
-                    {guidedFilingStep > 2 ? "✓ Verified" : guidedFilingStep === 2 ? "• Active" : "Pending"}
+                    {guidedFilingStep > 2 ? "✓ Done" : guidedFilingStep === 2 ? "• Active" : "Pending"}
                   </span>
                 </div>
                 <div className={`flex justify-between items-center ${guidedFilingStep === 3 ? 'text-slate-900 dark:text-white font-bold' : guidedFilingStep > 3 ? 'opacity-60 text-slate-400' : 'opacity-40 text-slate-500'}`}>
                   <span>3. Deductions</span>
                   <span className={guidedFilingStep > 3 ? "text-emerald-600 dark:text-emerald-400 font-bold font-mono" : "font-mono"}>
-                    {guidedFilingStep > 3 ? "✓ Verified" : guidedFilingStep === 3 ? "• Active" : "Pending"}
+                    {guidedFilingStep > 3 ? "✓ Done" : guidedFilingStep === 3 ? "• Active" : "Pending"}
                   </span>
                 </div>
                 <div className={`flex justify-between items-center ${guidedFilingStep === 4 ? 'text-slate-900 dark:text-white font-bold' : guidedFilingStep > 4 ? 'opacity-60 text-slate-400' : 'opacity-40 text-slate-500'}`}>
                   <span>4. Review</span>
                   <span className={guidedFilingStep > 4 ? "text-emerald-600 dark:text-emerald-400 font-bold font-mono" : "font-mono"}>
-                    {guidedFilingStep > 4 ? "✓ Verified" : guidedFilingStep === 4 ? "• Active" : "Pending"}
+                    {guidedFilingStep > 4 ? "✓ Done" : guidedFilingStep === 4 ? "• Active" : "Pending"}
                   </span>
                 </div>
               </div>

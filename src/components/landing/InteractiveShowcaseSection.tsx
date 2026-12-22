@@ -33,7 +33,7 @@ export const InteractiveShowcaseSection: React.FC = React.memo(() => {
     hra,
     nps80CCD1B,
   });
-  const savings = Math.max(0, oldTax - newTax);
+  const savings = Math.abs(oldTax - newTax);
   const recommendedRegime = newTax <= oldTax ? 'New Tax Regime' : 'Old Tax Regime';
 
   return (

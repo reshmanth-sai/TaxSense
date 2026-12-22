@@ -1,19 +1,12 @@
 import React from 'react';
 import { 
-  Sparkles, 
-  CheckCircle2, 
   Lock, 
   ArrowRight,
   ShieldCheck,
-  FileCheck2,
-  Clock,
-  Download,
-  Terminal,
-  AlertCircle
+  FileCheck2
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../store/useTaxStore';
-import { calculateTax, formatINR } from '../utils/taxCalculator';
+import { buildTaxData, calculateTax, formatINR } from '../utils/taxCalculator';
 import { AIFilingWorkspaceModal } from './AIFilingWorkspaceModal';
 
 interface GenerateReturnCardProps {
@@ -26,42 +19,20 @@ export const GenerateReturnCard: React.FC<GenerateReturnCardProps> = React.memo(
 
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
+  const authMode = useTaxStore((s) => s.authMode);
+  const isSignedIn = authMode === 'GOOGLE';
 
-  const taxDataForCalc = React.useMemo(() => ({
-    assessmentYear: '2026-27',
-    grossSalary: incomeProfile?.grossSalary || 0,
-    hraExemption: confirmedDeductions?.['HRA exemption'] || confirmedDeductions?.hraExemption || 0,
-    ltaExemption: 0,
-    standardDeductionOld: 50000,
-    standardDeductionNew: 75000,
-    otherIncome: incomeProfile?.otherIncome || 0,
-    deduction80C: confirmedDeductions?.['80C'] || 0,
-    deduction80D: confirmedDeductions?.['80D'] || 0,
-    deduction80TTA: confirmedDeductions?.['80TTA'] || 0,
-    deduction80G: confirmedDeductions?.['80G'] || 0,
-    section24b: confirmedDeductions?.['section24b'] || 0,
-    tdsDeducted: incomeProfile?.tdsDeducted || 0,
-    stcg: incomeProfile?.stcg || 0,
-    ltcg: incomeProfile?.ltcg || 0,
-    deduction80CCD1B: confirmedDeductions?.['80CCD(1B)'] || 0,
-    deduction80CCD2: confirmedDeductions?.['80CCD(2)'] || 0,
-    deduction80DD: confirmedDeductions?.['80DD'] || 0,
-    deduction80U: confirmedDeductions?.['80U'] || 0,
-    deduction80DDB: confirmedDeductions?.['80DDB'] || 0,
-    deduction80E: confirmedDeductions?.['80E'] || 0,
-    deduction80EEA: confirmedDeductions?.['80EEA'] || 0,
-    deduction80GG: confirmedDeductions?.['80GG'] || 0,
-    deduction80TTB: confirmedDeductions?.['80TTB'] || 0,
-    deduction80CCH: confirmedDeductions?.['80CCH'] || 0,
-    section24bLetOut: confirmedDeductions?.['section24bLetOut'] || 0,
-  }), [incomeProfile, confirmedDeductions]);
+  const taxDataForCalc = React.useMemo(
+    () => buildTaxData(incomeProfile, confirmedDeductions),
+    [incomeProfile, confirmedDeductions]
+  );
 
   const calculation = React.useMemo(() => {
     return calculateTax(taxDataForCalc);
   }, [taxDataForCalc]);
 
-  const recommendedRegime = calculation.recommendedRegime || 'NEW';
-  const savingsAmount = calculation.savings || 51480;
+  const recommendedRegime = calculation.recommendedRegime;
+  const savingsAmount = calculation.savings;
 
   const triggerGenerate = React.useCallback(() => {
     setIsModalOpen(true);
@@ -78,32 +49,30 @@ export const GenerateReturnCard: React.FC<GenerateReturnCardProps> = React.memo(
           <FileCheck2 className="h-7 w-7 text-emerald-500 dark:text-emerald-400 animate-pulse" />
         </div>
         
-        <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">Your return is ready.</h1>
+        <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">Your tax summary is ready.</h1>
         <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 max-w-xl mx-auto leading-relaxed font-medium">
-          Everything has been reviewed. You're one step away from generating your Income Tax Return.
+          Open the filing workspace to view your calculated figures and export a TaxSense summary. TaxSense does not file returns.
         </p>
 
-        {/* Final Exemption Summary Grid */}
+        {/* Final Summary Grid */}
         <div className="mt-6 bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/[0.06] rounded-2xl p-5 text-left shadow-inner">
           <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest block border-b border-slate-200/60 dark:border-white/[0.04] pb-2.5 mb-4">
-            Final Exemption Summary
+            Calculation Summary
           </span>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-semibold">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs font-semibold">
             <div className="bg-white/60 dark:bg-slate-950/40 p-3 rounded-xl border border-slate-200/50 dark:border-white/[0.02]">
               <span className="text-[9px] text-slate-500 uppercase tracking-wider block mb-0.5">Estimated Savings</span>
               <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 font-mono">{formatINR(savingsAmount)}</span>
             </div>
             <div className="bg-white/60 dark:bg-slate-950/40 p-3 rounded-xl border border-slate-200/50 dark:border-white/[0.02]">
               <span className="text-[9px] text-slate-500 uppercase tracking-wider block mb-0.5">Tax Regime</span>
-              <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'}</span>
+              <span className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                {savingsAmount === 0 ? 'Same tax in both' : recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'}
+              </span>
             </div>
             <div className="bg-white/60 dark:bg-slate-950/40 p-3 rounded-xl border border-slate-200/50 dark:border-white/[0.02]">
               <span className="text-[9px] text-slate-500 uppercase tracking-wider block mb-0.5">Filing Status</span>
-              <span className="text-sm font-bold text-blue-600 dark:text-blue-400">Ready for Filing</span>
-            </div>
-            <div className="bg-white/60 dark:bg-slate-950/40 p-3 rounded-xl border border-slate-200/50 dark:border-white/[0.02]">
-              <span className="text-[9px] text-slate-500 uppercase tracking-wider block mb-0.5">Compliance</span>
-              <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400">Verified</span>
+              <span className="text-sm font-bold text-blue-600 dark:text-blue-400">Not filed yet</span>
             </div>
           </div>
         </div>
@@ -116,10 +85,10 @@ export const GenerateReturnCard: React.FC<GenerateReturnCardProps> = React.memo(
         </span>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
           {[
-            { step: '1', title: 'Generate Return', desc: 'Build ledger' },
-            { step: '2', title: 'Filing Workspace', desc: 'Verify JSON' },
-            { step: '3', title: 'Final Preview', desc: 'Double-check XML' },
-            { step: '4', title: 'Portal Submit', desc: 'Secure upload' }
+            { step: '1', title: 'Open Workspace', desc: 'View your TaxSense summary' },
+            { step: '2', title: 'Check Figures', desc: 'Compare with your records' },
+            { step: '3', title: 'Export Summary', desc: 'Download TaxSense JSON' },
+            { step: '4', title: 'File Yourself', desc: 'Submit on the Income Tax portal' }
           ].map((item, idx) => (
             <div key={item.title} className="bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/80 dark:border-white/[0.04] p-4 rounded-2xl space-y-2 relative shadow-sm">
               <div className="w-6 h-6 bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/[0.06] rounded-lg flex items-center justify-center text-[10px] font-black text-slate-600 dark:text-slate-300">
@@ -141,9 +110,13 @@ export const GenerateReturnCard: React.FC<GenerateReturnCardProps> = React.memo(
       <div className="bg-emerald-500/10 dark:bg-emerald-500/[0.04] border border-emerald-500/20 dark:border-emerald-500/10 rounded-2xl p-4.5 flex items-start gap-3.5 text-left">
         <Lock className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">Local-Only Sandbox</span>
+          <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider block">
+            {isSignedIn ? 'Saved to your TaxSense account' : 'Kept in this browser tab only'}
+          </span>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
-            Your figures stay in this browser and are never written to our database. Nothing is submitted automatically without your signature.
+            {isSignedIn
+              ? 'Your figures are saved to your TaxSense account. TaxSense does not submit returns — you file on the Income Tax portal yourself.'
+              : 'Your figures are kept in this browser tab only and are not saved to a server. TaxSense does not submit returns — you file on the Income Tax portal yourself.'}
           </p>
         </div>
       </div>

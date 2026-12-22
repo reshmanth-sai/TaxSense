@@ -6,15 +6,15 @@ import { useDialog } from '../../hooks/useDialog';
 interface ShareSavingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  savingsAmount?: number;
-  ctcAmount?: number;
+  savingsAmount: number;
+  ctcAmount: number;
 }
 
 export const ShareSavingsModal: React.FC<ShareSavingsModalProps> = ({
   isOpen,
   onClose,
-  savingsAmount = 24850,
-  ctcAmount = 1850000
+  savingsAmount,
+  ctcAmount
 }) => {
   const [copied, setCopied] = useState(false);
   const dialogRef = useDialog(isOpen, onClose);
@@ -26,7 +26,7 @@ export const ShareSavingsModal: React.FC<ShareSavingsModalProps> = ({
   // button is the worst place to publish a guess -- it posts to LinkedIn
   // and Twitter on the user's behalf.
   const shareUrl = typeof window !== 'undefined' ? window.location.origin : '';
-  const shareText = `I just compared my tax regimes and identified ₹${savingsAmount.toLocaleString('en-IN')} in tax savings using TaxSense! Compare your tax regimes in 58 seconds${shareUrl ? `: ${shareUrl}` : '.'}`;
+  const shareText = `I compared the Old and New tax regimes on TaxSense: the difference for me is ₹${savingsAmount.toLocaleString('en-IN')}. Compare yours${shareUrl ? `: ${shareUrl}` : '.'}`;
 
   const handleCopyText = () => {
     navigator.clipboard.writeText(shareText);
@@ -83,14 +83,14 @@ export const ShareSavingsModal: React.FC<ShareSavingsModalProps> = ({
             </div>
 
             <div className="space-y-1">
-              <span className="text-2xs font-mono uppercase text-emerald-400 font-bold block">Tax Savings Identified</span>
+              <span className="text-2xs font-mono uppercase text-emerald-400 font-bold block">Old vs New Regime Difference</span>
               <div className="text-3xl font-extrabold font-mono text-white">
-                +₹{savingsAmount.toLocaleString('en-IN')}
+                ₹{savingsAmount.toLocaleString('en-IN')}
               </div>
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed font-sans border-t border-white/10 pt-3">
-              "Compared Old vs New Tax Regime for my ₹{(ctcAmount / 100000).toFixed(1)}L CTC in 58 seconds with zero manual paperwork."
+              "Compared Old vs New Tax Regime for my ₹{(ctcAmount / 100000).toFixed(1)}L CTC."
             </p>
           </div>
 

@@ -16,7 +16,7 @@ export const RefundFinderWidget: React.FC<RefundFinderWidgetProps> = React.memo(
     investsNPS: true,
   });
 
-  // Calculate estimated savings based on quick responses
+  // Rough upper estimate: assumes the 30% slab, because salary is not asked here.
   const rentSavings = answers.monthlyRent > 10000 ? Math.min(120000, (answers.monthlyRent - 5000) * 12) * 0.30 : 0;
   const healthSavings = answers.hasParentsHealthIns ? 50000 * 0.30 : 0;
   const npsSavings = answers.investsNPS ? 50000 * 0.30 : 0;
@@ -37,10 +37,10 @@ export const RefundFinderWidget: React.FC<RefundFinderWidgetProps> = React.memo(
           <span>30-Second Micro Audit</span>
         </div>
         <h2 className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
-          No Form 16 Yet? Uncover Hidden Refunds
+          No Form 16 Yet? See What to Check
         </h2>
         <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-          Answer 3 simple questions to estimate how much unclaimed tax refund you could recover this year.
+          Answer 3 simple questions to see which Old Regime deductions are worth checking.
         </p>
       </motion.div>
 
@@ -164,19 +164,19 @@ export const RefundFinderWidget: React.FC<RefundFinderWidgetProps> = React.memo(
 
               {/* Final Result Card */}
               <div className="p-6 bg-gradient-to-br from-emerald-500/10 via-teal-500/5 to-blue-500/10 border border-emerald-500/30 rounded-2xl space-y-3">
-                <span className="text-2xs font-mono text-emerald-600 dark:text-[#16E27A] font-bold uppercase tracking-wider block">Estimated Refund Unlocked</span>
+                <span className="text-2xs font-mono text-emerald-600 dark:text-[#16E27A] font-bold uppercase tracking-wider block">Rough Upper Estimate</span>
                 <div className="text-4xl font-extrabold font-mono text-slate-900 dark:text-white">
                   <CountUp value={totalEstimatedRefund} prefix="₹" />
                 </div>
                 <p className="text-xs text-slate-650 dark:text-slate-400 leading-relaxed">
-                  Based on your responses, claiming your HRA, 80D, and NPS allowances could reduce your annual tax liability by up to <strong>₹{totalEstimatedRefund.toLocaleString('en-IN')}</strong>.
+                  Based on your responses, HRA, 80D and NPS claims could lower Old Regime tax by about <strong>₹{totalEstimatedRefund.toLocaleString('en-IN')}</strong> if you are in the 30% slab. It helps only if the Old Regime is cheaper for you.
                 </p>
                 <div className="pt-2 flex items-center gap-3">
                   <button
                     onClick={onStart}
                     className="px-6 py-3 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs font-mono uppercase tracking-wider rounded-xl transition-all cursor-pointer shadow-md flex items-center gap-1.5"
                   >
-                    <span>Claim My Full Refund</span>
+                    <span>Compare With My Figures</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <button

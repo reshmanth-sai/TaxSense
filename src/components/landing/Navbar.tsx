@@ -53,7 +53,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onStart, activeSection, bannerVi
   const primaryLinks = [
     { id: 'comparison', label: 'Compare Regimes' },
     { id: 'interactive-showcase', label: 'Tax Planner' },
-    { id: 'refund-finder', label: 'Refund Audit' },
+    { id: 'refund-finder', label: 'Deduction Check' },
     { id: 'security', label: 'Security & Privacy' },
   ];
 

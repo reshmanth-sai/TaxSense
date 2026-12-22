@@ -3,38 +3,28 @@ import {
   ShieldCheck, 
   Lock, 
   Cpu, 
-  UploadCloud, 
-  FileText, 
   AlertCircle, 
-  CheckCircle, 
-  Trash2, 
   RefreshCw, 
-  Eye, 
-  Clock, 
   Sparkles, 
   X,
-  ArrowRight,
-  ChevronRight
+  ArrowRight
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { useTaxStore, UploadedFile, type TaxStoreState } from '../store/useTaxStore';
+import { useTaxStore, type TaxStoreState } from '../store/useTaxStore';
 import { apiFetch } from '../services/apiClient';
-import { calculateTax, formatINR } from '../utils/taxCalculator';
+import { formatINR } from '../utils/taxCalculator';
 import { 
   SecurityBadge, 
   UploadDropzone, 
   ProcessingPipeline, 
   DocumentAttachment, 
   CopilotPanel, 
-  CollapsePanel, 
-  MetricChip,
   ProcessingHero,
   ProcessingLogs,
   AnimatedSuccessCheckmark,
   VerificationMetric,
   SummaryCard,
-  DeductionChip,
-  PrimaryCTA
+  DeductionChip
 } from './vault/VaultComponents';
 import { DocumentPreviewModal } from './dashboard/DashboardComponents';
 import { SmartDocumentChecklist } from './SmartDocumentChecklist';
@@ -142,6 +132,8 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
   const ingestionState = useTaxStore((state) => state.ingestionState);
   const formType = useTaxStore((state) => state.formType);
+  const isSignedIn = useTaxStore((s) => s.authMode) === 'GOOGLE';
+  const storageLabel = isSignedIn ? 'Saved to your TaxSense account' : 'Kept in this browser tab only';
 
   const setBackgroundProcessing = useTaxStore((state) => state.setBackgroundProcessing);
   const setBackgroundProgress = useTaxStore((state) => state.setBackgroundProgress);
@@ -382,13 +374,13 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         setBackgroundStatusMessage('Reading your document...');
       } else if (pct < 65) {
         setIngestionState('EXTRACTING');
-        setBackgroundStatusMessage('AI is understanding your Form 16...');
+        setBackgroundStatusMessage('Reading your Form 16 with Gemini...');
       } else if (pct < 85) {
         setIngestionState('VERIFYING');
         setBackgroundStatusMessage('Extracting salary, deductions and tax details...');
       } else {
         setIngestionState('GENERATING_RETURN');
-        setBackgroundStatusMessage('Cross-checking against AY 2026-27 rules...');
+        setBackgroundStatusMessage('Formatting extracted fields...');
       }
     }, 250);
     activeProcessingInterval = intervalId;
@@ -505,13 +497,13 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
           setBackgroundStatusMessage('Reading your document...');
         } else if (pct < 75) {
           setIngestionState('EXTRACTING');
-          setBackgroundStatusMessage('AI is understanding your Form 16...');
+          setBackgroundStatusMessage('Reading your Form 16 with Gemini...');
         } else if (pct < 88) {
           setIngestionState('VERIFYING');
           setBackgroundStatusMessage('Extracting salary, deductions and tax details...');
         } else {
           setIngestionState('GENERATING_RETURN');
-          setBackgroundStatusMessage('Cross-checking against AY 2026-27 rules...');
+          setBackgroundStatusMessage('Formatting extracted fields...');
         }
       }, 300);
       activeProcessingInterval = intervalId;
@@ -530,7 +522,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       }
 
       // Call the structured extraction API to parse text with Gemini
-      setBackgroundStatusMessage('Analyzing extracted text with AI...');
+      setBackgroundStatusMessage('Extracting fields with Gemini...');
       
       let data = null;
 
@@ -576,7 +568,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         activeProcessingInterval = null;
       }
       console.error('PDF ingestion error:', err);
-      failIngestion(err?.message || "We couldn't verify this document. Please upload another copy or use manual raw text entry.");
+      failIngestion(err?.message || "We couldn't read this document. Please upload another copy or use manual raw text entry.");
     }
   };
 
@@ -634,7 +626,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
             if (myGeneration !== processingGeneration) return;
             failIngestion(
               err?.message ||
-                "We couldn't verify this document. Please upload another copy or use manual raw text entry."
+                "We couldn't read this document. Please upload another copy or use manual raw text entry."
             );
           }
           return;
@@ -818,12 +810,11 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   const timelineProgress = [
     { label: 'Upload received', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING', 'EXTRACTING', 'OCR', 'UPLOADING'].includes(ingestionState) },
     { label: 'OCR completed', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING', 'EXTRACTING', 'OCR'].includes(ingestionState) },
-    { label: 'Salary identified', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING', 'EXTRACTING'].includes(ingestionState) },
-    { label: 'PAN verified', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING', 'EXTRACTING'].includes(ingestionState) },
-    { label: 'Employer identified', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING'].includes(ingestionState) },
-    { label: 'HRA detected', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING'].includes(ingestionState) },
-    { label: 'PF detected', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING'].includes(ingestionState) },
-    { label: 'Deductions mapped', completed: ['COMPLETED', 'GENERATING_RETURN'].includes(ingestionState) },
+    { label: 'Reading salary', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING', 'EXTRACTING'].includes(ingestionState) },
+    { label: 'PAN read', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING', 'EXTRACTING'].includes(ingestionState) },
+    { label: 'Reading employer', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING'].includes(ingestionState) },
+    { label: 'Reading HRA and PF', completed: ['COMPLETED', 'GENERATING_RETURN', 'VERIFYING'].includes(ingestionState) },
+    { label: 'Reading deductions', completed: ['COMPLETED', 'GENERATING_RETURN'].includes(ingestionState) },
     { label: 'Ready for review', completed: ['COMPLETED'].includes(ingestionState) }
   ];
 
@@ -832,7 +823,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
       <span className="text-[10px] text-blue-600 dark:text-blue-500 font-bold uppercase tracking-wider font-mono block">AY 2026-27 Secure Workspace</span>
       <h1 className="text-3xl font-black tracking-tight text-slate-900 dark:text-white">Document Vault</h1>
       <p className="text-xs text-slate-650 dark:text-slate-400 max-w-2xl leading-relaxed">
-        Upload your Form 16 securely. We'll automatically extract, verify, and prepare your return.
+        Upload your Form 16 to read your salary, TDS, and deduction figures for your calculation.
       </p>
     </div>
   );
@@ -960,11 +951,11 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
 
             {/* Privacy & Trust Assurances */}
             <div className="flex flex-wrap items-center justify-center gap-3 pt-6 border-t border-slate-900/50">
-              <SecurityBadge icon={Lock} text="Tab-only unless signed in" />
+              <SecurityBadge icon={Lock} text={storageLabel} />
               <SecurityBadge icon={Cpu} text="Read on your device first" />
               <SecurityBadge icon={ShieldCheck} text="Raw files never stored" />
               <SecurityBadge icon={RefreshCw} text="Encrypted transmission" />
-              <SecurityBadge icon={Sparkles} text="Verified AI extraction" />
+              <SecurityBadge icon={Sparkles} text="Automatic field extraction" />
             </div>
           </div>
         ) : (
@@ -1117,7 +1108,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
         className="space-y-6 text-left"
       >
-        {/* 1. Success Hero (Cohesive Verification Report Card) */}
+        {/* 1. Success Hero */}
         <div className="bg-white/80 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-6 md:p-8 shadow-md backdrop-blur-xl relative overflow-hidden flex flex-col sm:flex-row sm:items-center gap-6">
           <div className="absolute inset-0 bg-gradient-radial from-emerald-500/10 via-transparent to-transparent pointer-events-none blur-2xl" />
           
@@ -1125,18 +1116,18 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
           
           <div className="space-y-1 flex-1">
             <div className="flex items-center justify-between">
-              <h3 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Your Form 16 is ready</h3>
+              <h3 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Fields read from your Form 16</h3>
               <span className="text-[10px] font-extrabold uppercase tracking-widest text-emerald-700 dark:text-emerald-400 font-mono bg-emerald-500/15 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                ✓ Verified
+                Figures Read
               </span>
             </div>
             <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
-              We’ve securely verified your salary, deductions, and tax information against AY 2026–27 rules. Your return is now ready for review.
+              We read the available salary, deduction, and TDS fields from your document. Please check every value before continuing.
             </p>
             <div className="flex items-center gap-2 pt-2 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider font-mono select-none">
-              <span>Values ready to check</span>
+              <span>Check every value</span>
               <span>•</span>
-              <span>File not saved on servers</span>
+              <span>{storageLabel}</span>
             </div>
           </div>
         </div>
@@ -1145,11 +1136,11 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
           <VerificationMetric 
             label="Employer Name" 
-            value={incomeProfile?.employerName || 'Not detected'} 
+            value={incomeProfile?.employerName || 'Not read'} 
           />
           <VerificationMetric 
             label="Taxpayer PAN" 
-            value={incomeProfile?.pan || 'Not detected'} 
+            value={incomeProfile?.pan || 'Not read'} 
           />
           <VerificationMetric 
             label="ITR Form" 
@@ -1158,12 +1149,12 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
           />
           <VerificationMetric
             label="Gross Salary"
-            value={incomeProfile?.grossSalary ? formatINR(incomeProfile.grossSalary) : 'Not detected'}
+            value={typeof incomeProfile?.grossSalary === 'number' ? formatINR(incomeProfile.grossSalary) : 'Not read'}
             type="success"
           />
           <VerificationMetric 
             label="Status" 
-            value="Verification Complete" 
+            value="Ready to Check" 
             type="status"
           />
         </div>
@@ -1171,19 +1162,19 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         {/* 3. Extraction Summaries Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
           <SummaryCard
-            title="Identity Verification"
+            title="Employer & PAN Read"
             items={[
-              { label: 'Employer name detected', verified: !!incomeProfile?.employerName, type: 'identity' },
-              { label: 'PAN detected', verified: !!incomeProfile?.pan, type: 'identity' },
+              { label: 'Employer name read — please check', verified: !!incomeProfile?.employerName, type: 'identity' },
+              { label: 'PAN read — please check', verified: !!incomeProfile?.pan, type: 'identity' },
             ]}
           />
 
           <SummaryCard
-            title="Income & Tax Review"
+            title="Income & TDS Read"
             items={[
-              { label: 'Gross salary extracted', verified: !!incomeProfile?.grossSalary, type: 'salary' },
-              { label: 'Tax regime slabs evaluated', verified: !!incomeProfile?.grossSalary, type: 'tax' },
-              { label: 'TDS amount extracted', verified: !!incomeProfile?.tdsDeducted, type: 'tax' }
+              { label: 'Gross salary read — please check', verified: !!incomeProfile?.grossSalary, type: 'salary' },
+              { label: 'Ready for tax calculation', verified: !!incomeProfile?.grossSalary, type: 'tax' },
+              { label: 'TDS amount read — please check', verified: !!incomeProfile?.tdsDeducted, type: 'tax' }
             ]}
           />
 
@@ -1192,7 +1183,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
             <div className="space-y-1.5">
               <h5 className="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-widest font-mono">Parsed Payload</h5>
               <p className="text-xs text-slate-600 dark:text-slate-400 font-medium leading-relaxed">
-                Inspect raw OCR text records and structured parameter mappings resolved during ingestion.
+                Check the raw text read from your document and the fields mapped from it.
               </p>
             </div>
             <button
@@ -1208,7 +1199,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
         {Object.keys(confirmedDeductions || {}).some(k => confirmedDeductions[k] > 0) && (
           <div className="bg-white/80 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-2xl p-5 space-y-3 backdrop-blur-xl shadow-sm">
             <h4 className="text-[10.5px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-widest font-mono border-b border-slate-200/80 dark:border-white/[0.04] pb-2">
-              Confirmed Deductions
+              Deductions Read (Please Check)
             </h4>
             <div className="flex flex-wrap gap-2.5">
               {Object.keys(confirmedDeductions || {})
@@ -1255,7 +1246,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
             onClick={() => setActiveStep?.(4)}
             className="h-12 px-8 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl cursor-pointer active:scale-98 transition-all flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20"
           >
-            <span>Continue to AI Recommendations</span>
+            <span>Continue to Tax Calculation</span>
             <ArrowRight className="w-4 h-4" />
           </button>
 
