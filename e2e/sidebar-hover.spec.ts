@@ -19,8 +19,12 @@ test('sidebar closes when the pointer is over the page even if "pointer left" ne
       }
     }, selector);
 
-  await over('aside nav button');
-  await expect.poll(width).toBeGreaterThan(200);
+  // The real pointer still rests on the page, and the browser reports it again whenever the layout moves,
+  // which cancels this pretend hover. So hover again until it opens.
+  await expect(async () => {
+    await over('aside nav button');
+    await expect.poll(width, { timeout: 1500 }).toBeGreaterThan(200);
+  }).toPass({ timeout: 15_000 });
 
   await over('main');
   await expect.poll(width, { timeout: 3000 }).toBeLessThan(100);
