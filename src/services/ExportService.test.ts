@@ -59,6 +59,16 @@ describe('ExportService.generateFilingPayload -- capital gains block', () => {
     });
   });
 
+  it('sets a short-term loss off before the exemption and reports what is carried forward', () => {
+    const payload = ExportService.generateFilingPayload(baseTaxData({ stcg: -50000, ltcg: 200000 }), 'ITR-2');
+    expect(payload.incomeDetails.capitalGains).toMatchObject({
+      shortTerm: -50000,
+      taxableLongTermAfterExemption: 25000, // 200000 - 50000 - 125000
+      shortTermLossCarriedForward: 0,
+      longTermLossCarriedForward: 0,
+    });
+  });
+
   it('omits schedule112A when there is no uploaded capital gains statement', () => {
     const payload = ExportService.generateFilingPayload(baseTaxData({ stcg: 3000, ltcg: 5000 }), 'ITR-2');
     expect(payload.incomeDetails.capitalGains?.schedule112A).toBeUndefined();

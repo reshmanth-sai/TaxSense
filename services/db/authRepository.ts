@@ -225,6 +225,9 @@ function validateBoundedString(value: unknown, maxLen: number, path: string): st
 type FieldValidator = (value: unknown, path: string) => unknown;
 
 // Signed: losses are negative, and charges can exceed the proceeds of a near-worthless holding.
+// Capital gains are the only workspace totals that can be negative (a net loss).
+const SIGNED_NUMBER_KEYS = new Set(['stcg', 'ltcg']);
+
 const signedAmount: FieldValidator = (value, path) => {
   if (typeof value !== 'number' || !(Math.abs(value) <= MAX_FINANCIAL_AMOUNT)) {
     throw new WorkspaceValidationError(`Workspace payload field "${path}" must be a finite number.`);
@@ -345,7 +348,7 @@ function validateIncomeProfile(input: unknown, path: string): Record<string, unk
   const out: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(input)) {
     if (INCOME_PROFILE_NUMBER_KEYS.has(key)) {
-      out[key] = validateFiniteNonNegNumber(val, `${path}.${key}`);
+      out[key] = (SIGNED_NUMBER_KEYS.has(key) ? signedAmount : validateFiniteNonNegNumber)(val, `${path}.${key}`);
       continue;
     }
     if (key in INCOME_PROFILE_STRING_LIMITS) {
@@ -431,7 +434,7 @@ function validateTaxData(input: unknown, path: string): Record<string, unknown> 
   const out: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(input)) {
     if (TAX_DATA_NUMBER_KEYS.has(key)) {
-      out[key] = validateFiniteNonNegNumber(val, `${path}.${key}`);
+      out[key] = (SIGNED_NUMBER_KEYS.has(key) ? signedAmount : validateFiniteNonNegNumber)(val, `${path}.${key}`);
       continue;
     }
     if (key in TAX_DATA_STRING_LIMITS) {

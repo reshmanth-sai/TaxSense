@@ -1,6 +1,13 @@
 # AY 2026-27 tax-law research (Q1–Q7)
 
-Status: research only. **No tax rule in the code has been changed.** Research date: 2026-12-15.
+Research date: 2026-12-15.
+
+Status, 2026-12-22: Q1, Q2, Q3 and Q5 are implemented in `src/utils/taxCalculator.ts`. Q4, Q6 and Q7 are not. None of it has been checked by a tax professional or against the statute text. Choices made where the sources are silent, for the reviewer to confirm:
+
+- Q1: the 25% and 37% tiers look at income without 111A/112A gains, and total income above 2 crore that misses those tiers pays 15%. For marginal relief, the comparison at a threshold cuts slab income first, then LTCG, then STCG. Dividends are not identified separately, so they get the normal surcharge rate, not the 15% cap.
+- Q3: in the old regime the rebate still covers 111A tax. Unused basic exemption is used against STCG before LTCG.
+- Q4: all LTCG still counts toward the new-regime ₹12 lakh limit, because the ITR-1 and ITR-2 portal rules differ. This can overstate tax, never understate it.
+- Q5: losses from earlier years are not supported.
 Scope: resident individual, Income-tax Act 1961 as amended by the Finance Act 2025 (AY 2026-27 = FY 2025-26). The Income-tax Act 2025 applies from tax year 2026-27 onward and is out of scope.
 
 ## Sources and how they were read

@@ -121,45 +121,143 @@ describe('calculateTax - Section 87A rebate cliff (new regime, threshold 12L)', 
     expect(result.newRegime.totalTaxPayable).toBe(0);
   });
 
-  it('loses the entire rebate one rupee above the boundary', () => {
+  it('gives marginal relief one rupee above the boundary', () => {
     const result = calculateTax(baseInput({ grossSalary: 1275001 })); // taxable 1200001
-    expect(result.newRegime.taxableIncome).toBe(1200001);
-    expect(result.newRegime.rebate87A).toBe(0);
-    expect(result.newRegime.totalTaxPayable).toBe(62400); // 60000 base tax + 4% cess
+    expect(result.newRegime.rebate87A).toBe(59999); // slab tax 60,000, capped at the ₹1 above ₹12L
+    expect(result.newRegime.totalTaxPayable).toBe(1);
+  });
+
+  // docs/tax-rules/AY2026-27-research.md, Q2
+  it.each([
+    [1210000, 10400],
+    [1280000, 74880], // relief has run out
+  ])('taxable %i pays %i', (taxable, tax) => {
+    expect(calculateTax(baseInput({ grossSalary: taxable + 75000 })).newRegime.totalTaxPayable).toBe(tax);
+  });
+});
+
+// Research note Q1, plus the same arithmetic by hand at the higher tiers.
+describe('calculateTax - surcharge and marginal relief', () => {
+  const at = (taxable: number, regime: 'oldRegime' | 'newRegime') =>
+    calculateTax(baseInput({ grossSalary: taxable + (regime === 'oldRegime' ? 50000 : 75000) }))[regime];
+
+  it('charges nothing at exactly ₹50 lakh', () => {
+    expect(at(5000000, 'newRegime').surcharge).toBe(0);
+    expect(at(5000000, 'oldRegime').surcharge).toBe(0);
+  });
+
+  it.each([
+    ['newRegime', 6000000, 1578720], // 13,80,000 + 10%
+    ['newRegime', 5010000, 1133600], // relief: 10,80,000 + 10,000
+    ['newRegime', 10100000, 3055520], // relief: 25,80,000 x 1.1 + 1,00,000
+    ['oldRegime', 6000000, 1844700], // 16,12,500 + 10%
+    ['oldRegime', 50100000, 19360250], // relief: 1,48,12,500 x 1.25 + 1,00,000
+  ] as const)('%s taxable %i pays %i', (regime, taxable, tax) => {
+    expect(at(taxable, regime).totalTaxPayable).toBe(tax);
+  });
+
+  it('stops at 25% in the new regime and 37% in the old', () => {
+    const rate = (r: { surcharge: number; taxAfterRebate: number }) => r.surcharge / r.taxAfterRebate;
+    expect(rate(at(100000000, 'newRegime'))).toBeCloseTo(0.25, 5);
+    expect(rate(at(100000000, 'oldRegime'))).toBeCloseTo(0.37, 5);
+  });
+
+  it('caps surcharge on share gains at 15%', () => {
+    // Slab income 3 crore: 85,80,000 x 25% + STCG tax 2,00,000 x 15%.
+    const mixed = calculateTax(baseInput({ grossSalary: 30075000, stcg: 1000000 })).newRegime;
+    expect(mixed.surcharge).toBe(2175000);
+    // Gains push the total past 2 crore but slab income is small: 15% on everything.
+    const gains = calculateTax(baseInput({ grossSalary: 1075000, ltcg: 30000000 })).newRegime;
+    expect(gains.surcharge).toBe(566156);
+  });
+
+  it.each([0, 3000000])('never charges more than the extra income as salary rises (LTCG %i)', (ltcg) => {
+    const jumps: string[] = [];
+    for (const regime of ['oldRegime', 'newRegime'] as const) {
+      let previous: number | undefined;
+      // From above the old regime's ₹5L rebate cliff, which has no marginal relief in law.
+      for (let salary = 1000000; salary <= 56000000; salary += 5000) {
+        const tax = calculateTax(baseInput({ grossSalary: salary, ltcg }))[regime].totalTaxPayable;
+        if (previous !== undefined && (tax < previous || tax - previous > 5000 * 1.04 + 3)) {
+          jumps.push(`${regime} ${salary}: ${previous} -> ${tax}`);
+        }
+        previous = tax;
+      }
+    }
+    expect(jumps).toEqual([]);
   });
 });
 
 describe('calculateTax - capital gains', () => {
+  // Salary that uses up the whole basic exemption in both regimes.
+  const salary = { grossSalary: 1075000 }; // taxable 10,25,000 old, 10,00,000 new
+
   it('taxes STCG at a flat 20% regardless of slab', () => {
-    const result = calculateTax(baseInput({ stcg: 100000 }));
-    // stcgTax = 20000. Taxable income (100000) is within the old-regime rebate
-    // zone, but the rebate itself is capped at 12,500 -- it only partially
-    // offsets the 20,000 STCG tax, leaving 7500 + 4% cess = 7800 payable.
-    expect(result.oldRegime.rebate87A).toBe(12500);
-    expect(result.oldRegime.totalTaxPayable).toBe(7800);
+    const without = calculateTax(baseInput(salary));
+    const result = calculateTax(baseInput({ ...salary, stcg: 100000 }));
+    expect(result.oldRegime.baseTax - without.oldRegime.baseTax).toBe(20000);
+    expect(result.newRegime.baseTax - without.newRegime.baseTax).toBe(20000);
   });
 
   it('exempts LTCG up to 1.25L and taxes the excess at 12.5%', () => {
-    const atExemption = calculateTax(baseInput({ ltcg: 125000 }));
-    expect(atExemption.oldRegime.totalTaxPayable).toBe(0);
-
-    const aboveExemption = calculateTax(baseInput({ ltcg: 225000 }));
-    // ltcgTax = (225000-125000)*12.5% = 12500; cess = round(12500*4%) = 500
-    expect(aboveExemption.oldRegime.totalTaxPayable).toBe(13000);
+    const without = calculateTax(baseInput(salary)).oldRegime.baseTax;
+    expect(calculateTax(baseInput({ ...salary, ltcg: 125000 })).oldRegime.baseTax).toBe(without);
+    expect(calculateTax(baseInput({ ...salary, ltcg: 225000 })).oldRegime.baseTax).toBe(without + 12500);
   });
 
-  it('does NOT let the 87A rebate offset LTCG tax, even when otherwise fully rebated', () => {
-    // Zero salary income (fully rebated base tax) but taxable LTCG present.
-    const result = calculateTax(baseInput({ ltcg: 225000 }));
-    expect(result.oldRegime.rebate87A).toBe(0); // nothing to rebate against (base tax + STCG tax = 0)
-    expect(result.oldRegime.totalTaxPayable).toBe(13000); // LTCG tax + cess survives untouched
+  it('uses the unused basic exemption against gains when there is little other income', () => {
+    // New regime: 5,00,000 - 4,00,000 = 1,00,000 at 20%, + cess. Not covered by the rebate.
+    expect(calculateTax(baseInput({ stcg: 500000 })).newRegime.totalTaxPayable).toBe(20800);
+    // STCG uses the exemption first: 3,00,000 of 4,00,000. LTCG 2,25,000 - 1,00,000 is within ₹1.25L.
+    expect(calculateTax(baseInput({ stcg: 300000, ltcg: 225000 })).newRegime.totalTaxPayable).toBe(0);
   });
 
-  it('DOES let the 87A rebate offset STCG tax when income is within the threshold', () => {
-    const result = calculateTax(baseInput({ stcg: 50000 })); // stcgTax = 10000
-    expect(result.oldRegime.taxableIncome).toBe(50000); // within the 5L rebate zone
-    expect(result.oldRegime.rebate87A).toBe(10000);
-    expect(result.oldRegime.totalTaxPayable).toBe(0);
+  it('new regime: the 87A rebate covers slab tax but not STCG tax (research Q3)', () => {
+    const result = calculateTax(baseInput({ grossSalary: 1000000, stcg: 200000 })).newRegime;
+    expect(result.rebate87A).toBe(32500);
+    expect(result.totalTaxPayable).toBe(41600);
+  });
+
+  it('old regime: the 87A rebate also covers STCG tax, never LTCG tax', () => {
+    // Taxable salary 3,00,000: slab tax 2,500. STCG tax 10,000. Total income 3,50,000.
+    const stcg = calculateTax(baseInput({ grossSalary: 350000, stcg: 50000 })).oldRegime;
+    expect(stcg.rebate87A).toBe(12500);
+    expect(stcg.totalTaxPayable).toBe(0);
+    // Total income 4,75,000. LTCG tax (1,75,000 - 1,25,000) x 12.5% = 6,250, + cess.
+    const ltcg = calculateTax(baseInput({ grossSalary: 350000, ltcg: 175000 })).oldRegime;
+    expect(ltcg.rebate87A).toBe(2500);
+    expect(ltcg.totalTaxPayable).toBe(6500);
+  });
+});
+
+// Research note Q5
+describe('calculateTax - capital losses', () => {
+  const salary = { grossSalary: 1075000 };
+
+  it('sets a short-term loss off against long-term gains', () => {
+    const result = calculateTax(baseInput({ ...salary, stcg: -100000, ltcg: 300000 }));
+    expect(result.capitalGains).toEqual({ stcg: 0, ltcg: 200000, shortTermLossCarriedForward: 0, longTermLossCarriedForward: 0 });
+    // Total income 12,00,000: slab tax rebated. LTCG tax 75,000 x 12.5% = 9,375, + cess.
+    expect(result.newRegime.totalTaxPayable).toBe(9750);
+  });
+
+  it('carries forward the part of a short-term loss that gains cannot absorb', () => {
+    expect(calculateTax(baseInput({ stcg: -100000, ltcg: 30000 })).capitalGains).toEqual({
+      stcg: 0, ltcg: 0, shortTermLossCarriedForward: 70000, longTermLossCarriedForward: 0,
+    });
+  });
+
+  it('never sets a long-term loss off against short-term gains', () => {
+    const loss = calculateTax(baseInput({ ...salary, stcg: 100000, ltcg: -100000 }));
+    const noLoss = calculateTax(baseInput({ ...salary, stcg: 100000 }));
+    expect(loss.newRegime).toEqual(noLoss.newRegime);
+    expect(loss.oldRegime).toEqual(noLoss.oldRegime);
+    expect(loss.capitalGains.longTermLossCarriedForward).toBe(100000);
+  });
+
+  it('never reduces tax on salary', () => {
+    const loss = calculateTax(baseInput({ grossSalary: 2000000, stcg: -500000, ltcg: -500000 }));
+    expect(loss.newRegime).toEqual(calculateTax(baseInput({ grossSalary: 2000000 })).newRegime);
   });
 });
 

@@ -54,7 +54,9 @@ export class ExportService {
         capitalGains: formType === 'ITR-2' ? {
           shortTerm: taxData.stcg || 0,
           longTerm: taxData.ltcg || 0,
-          taxableLongTermAfterExemption: Math.max(0, (taxData.ltcg || 0) - TAX_CONFIG.ltcgExemption112A),
+          taxableLongTermAfterExemption: Math.max(0, calculation.capitalGains.ltcg - TAX_CONFIG.ltcgExemption112A),
+          shortTermLossCarriedForward: calculation.capitalGains.shortTermLossCarriedForward,
+          longTermLossCarriedForward: calculation.capitalGains.longTermLossCarriedForward,
           schedule112A: buildSchedule112ABlock(taxData)
         } : undefined
       },
@@ -83,6 +85,7 @@ export class ExportService {
         totalTaxableIncome: currentRegimeBreakdown.taxableIncome,
         tdsDeducted: taxData.tdsDeducted,
         baseTax: currentRegimeBreakdown.baseTax,
+        surcharge: currentRegimeBreakdown.surcharge,
         healthAndEducationCess: currentRegimeBreakdown.cess,
         section87ARebate: currentRegimeBreakdown.rebate87A,
         totalTaxPayable: currentRegimeBreakdown.totalTaxPayable,
@@ -270,6 +273,7 @@ export class ExportService {
         ['Total Taxable Income', formatVal(currentRegimeBreakdown.taxableIncome)],
         ['Calculated Base Tax', formatVal(currentRegimeBreakdown.baseTax)],
         ['Section 87A Rebate', formatVal(currentRegimeBreakdown.rebate87A)],
+        ['Surcharge', formatVal(currentRegimeBreakdown.surcharge)],
         ['Health & Cess (4%)', formatVal(currentRegimeBreakdown.cess)],
         ['Total Tax Liability', formatVal(currentRegimeBreakdown.totalTaxPayable)],
         ['TDS Deposited / Paid', formatVal(taxData.tdsDeducted)],

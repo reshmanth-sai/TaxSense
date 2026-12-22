@@ -395,8 +395,9 @@ export default function CapitalGainsUpload() {
                 <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
                   <TrendingDown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                   <p className="text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
-                    You have a net capital loss this year. Loss set-off and carry-forward aren't supported yet, so a negative
-                    total here will show as zero rather than offsetting other income -- consult a CA if you want to claim it.
+                    You have a net capital loss. A short-term loss is set off against your long-term gains; a long-term
+                    loss can't reduce short-term gains, and neither reduces tax on salary. What's left can be carried
+                    forward for 8 years, but only if you file by the due date.
                   </p>
                 </div>
               )}

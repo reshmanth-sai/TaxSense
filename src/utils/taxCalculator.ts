@@ -1,4 +1,4 @@
-import { TaxData, TaxCalculation, TaxRegimeBreakdown } from '../types';
+import { NetCapitalGains, TaxData, TaxCalculation, TaxRegimeBreakdown } from '../types';
 import { TAX_CONFIG } from '../config';
 
 export const INITIAL_TAX_DATA: TaxData = {
@@ -17,17 +17,162 @@ export const INITIAL_TAX_DATA: TaxData = {
   tdsDeducted: 15000,
 };
 
+type Regime = 'OLD' | 'NEW';
+
+const LAKH = 100000;
+const CRORE = 10000000;
+
+// Slabs for AY 2026-27. `upTo` is the top of the slab.
+const SLABS: Record<Regime, Array<{ slab: string; upTo: number; percent: number }>> = {
+  OLD: [
+    { slab: 'Up to ₹2.5 Lakhs', upTo: 2.5 * LAKH, percent: 0 },
+    { slab: '₹2.5 Lakhs to ₹5 Lakhs', upTo: 5 * LAKH, percent: 5 },
+    { slab: '₹5 Lakhs to ₹10 Lakhs', upTo: 10 * LAKH, percent: 20 },
+    { slab: 'Above ₹10 Lakhs', upTo: Infinity, percent: 30 },
+  ],
+  NEW: [
+    { slab: 'Up to ₹4 Lakhs', upTo: 4 * LAKH, percent: 0 },
+    { slab: '₹4 Lakhs to ₹8 Lakhs', upTo: 8 * LAKH, percent: 5 },
+    { slab: '₹8 Lakhs to ₹12 Lakhs', upTo: 12 * LAKH, percent: 10 },
+    { slab: '₹12 Lakhs to ₹16 Lakhs', upTo: 16 * LAKH, percent: 15 },
+    { slab: '₹16 Lakhs to ₹20 Lakhs', upTo: 20 * LAKH, percent: 20 },
+    { slab: '₹20 Lakhs to ₹24 Lakhs', upTo: 24 * LAKH, percent: 25 },
+    { slab: 'Above ₹24 Lakhs', upTo: Infinity, percent: 30 },
+  ],
+};
+
+/**
+ * Nets this year's capital gains and losses (negative numbers are losses).
+ * A short-term loss reduces long-term gains; a long-term loss never reduces
+ * short-term gains; neither reduces salary or other income. What is left over
+ * is carried forward.
+ */
+function netCapitalGains(data: TaxData): NetCapitalGains {
+  const stcg = Number(data.stcg) || 0;
+  const ltcg = Number(data.ltcg) || 0;
+  const setOff = Math.min(Math.max(0, -stcg), Math.max(0, ltcg));
+  return {
+    stcg: Math.max(0, stcg),
+    ltcg: Math.max(0, ltcg - setOff),
+    shortTermLossCarriedForward: Math.max(0, -stcg - setOff),
+    longTermLossCarriedForward: Math.max(0, -ltcg),
+  };
+}
+
+/** Tax before surcharge and cess, with slab tax and capital gains tax kept apart. */
+function taxBeforeSurcharge(regime: Regime, slabIncome: number, stcg: number, ltcg: number) {
+  let from = 0;
+  const taxSlabs = SLABS[regime].map(({ slab, upTo, percent }) => {
+    const tax = Math.round((Math.max(0, Math.min(slabIncome, upTo) - from) * percent) / 100);
+    from = upTo;
+    return { slab, rate: `${percent}%`, tax };
+  });
+  const slabTax = taxSlabs.reduce((sum, s) => sum + s.tax, 0);
+
+  // Residents use any unused basic exemption against share gains, highest rate first.
+  const unusedExemption = Math.max(0, SLABS[regime][0].upTo - slabIncome);
+  const chargeableStcg = Math.max(0, stcg - unusedExemption);
+  const chargeableLtcg = Math.max(0, ltcg - Math.max(0, unusedExemption - stcg));
+  // STCG at 20% (s.111A); LTCG at 12.5% above ₹1.25L (s.112A).
+  const stcgTax = Math.round(chargeableStcg * 0.2);
+  const ltcgTax = Math.round(Math.max(0, chargeableLtcg - TAX_CONFIG.ltcgExemption112A) * 0.125);
+
+  // Section 87A rebate. It never reduces LTCG tax (s.112A(6)).
+  const totalIncome = slabIncome + stcg + ltcg;
+  let rebate = 0;
+  if (regime === 'OLD') {
+    if (totalIncome <= 5 * LAKH) rebate = Math.min(12500, slabTax + stcgTax);
+  } else if (totalIncome <= 12 * LAKH) {
+    // From AY 2026-27 the new-regime rebate covers slab tax only, not STCG tax.
+    rebate = Math.min(60000, slabTax);
+  } else {
+    // Marginal relief: slab tax is never more than the income above ₹12L.
+    rebate = Math.max(0, slabTax - (totalIncome - 12 * LAKH));
+  }
+
+  // The rebate uses up slab tax first; only the old regime has any left for STCG.
+  const slabTaxAfterRebate = Math.max(0, slabTax - rebate);
+  const gainsTaxAfterRebate = stcgTax + ltcgTax - Math.max(0, rebate - slabTax);
+  return { taxSlabs, baseTax: slabTax + stcgTax + ltcgTax, rebate, slabTaxAfterRebate, gainsTaxAfterRebate };
+}
+
+/** Tax plus surcharge, before marginal relief. */
+function taxWithSurcharge(regime: Regime, slabIncome: number, stcg: number, ltcg: number): number {
+  const { slabTaxAfterRebate, gainsTaxAfterRebate } = taxBeforeSurcharge(regime, slabIncome, stcg, ltcg);
+  const totalIncome = slabIncome + stcg + ltcg;
+  // Surcharge on share gains stops at 15%, and the 25% and 37% tiers look at
+  // income without those gains.
+  const gainsRate = totalIncome > CRORE ? 0.15 : totalIncome > 50 * LAKH ? 0.1 : 0;
+  let slabRate = gainsRate;
+  if (slabIncome > 5 * CRORE) slabRate = regime === 'OLD' ? 0.37 : 0.25;
+  else if (slabIncome > 2 * CRORE) slabRate = 0.25;
+  return slabTaxAfterRebate * (1 + slabRate) + gainsTaxAfterRebate * (1 + gainsRate);
+}
+
+/**
+ * Surcharge after marginal relief: crossing a threshold never costs more than
+ * the income above it. The comparison point is the same taxpayer with slab
+ * income cut back to the threshold first, then long-term and short-term gains.
+ */
+function surchargeAfterRelief(regime: Regime, slabIncome: number, stcg: number, ltcg: number, tax: number): number {
+  let payable = taxWithSurcharge(regime, slabIncome, stcg, ltcg);
+
+  for (const threshold of [50 * LAKH, CRORE]) {
+    const excess = slabIncome + stcg + ltcg - threshold;
+    if (excess <= 0) continue;
+    const slabCut = Math.min(excess, slabIncome);
+    const ltcgCut = Math.min(excess - slabCut, ltcg);
+    const stcgCut = excess - slabCut - ltcgCut;
+    payable = Math.min(
+      payable,
+      taxWithSurcharge(regime, slabIncome - slabCut, stcg - stcgCut, ltcg - ltcgCut) + excess
+    );
+  }
+  for (const threshold of [2 * CRORE, 5 * CRORE]) {
+    const excess = slabIncome - threshold;
+    if (excess > 0) payable = Math.min(payable, taxWithSurcharge(regime, threshold, stcg, ltcg) + excess);
+  }
+
+  return Math.max(0, Math.round(payable - tax));
+}
+
+/** Everything after taxable income is known: slabs, rebate, surcharge, cess, balance. */
+function settle(
+  regime: Regime,
+  slabIncome: number,
+  gains: NetCapitalGains,
+  grossTotalIncome: number,
+  totalDeductions: number,
+  tdsDeducted: number
+): TaxRegimeBreakdown {
+  const { stcg, ltcg } = gains;
+  const t = taxBeforeSurcharge(regime, slabIncome, stcg, ltcg);
+  const taxAfterRebate = t.slabTaxAfterRebate + t.gainsTaxAfterRebate;
+  const surcharge = surchargeAfterRelief(regime, slabIncome, stcg, ltcg, taxAfterRebate);
+  const cess = Math.round((taxAfterRebate + surcharge) * 0.04);
+  const totalTaxPayable = taxAfterRebate + surcharge + cess;
+  return {
+    grossTotalIncome,
+    totalDeductions,
+    taxableIncome: slabIncome + stcg + ltcg,
+    taxSlabs: t.taxSlabs,
+    baseTax: t.baseTax,
+    rebate87A: t.rebate,
+    taxAfterRebate,
+    surcharge,
+    cess,
+    totalTaxPayable,
+    refundOrOwed: totalTaxPayable - tdsDeducted,
+  };
+}
+
+/**
+ * Old and new regime tax for a resident individual below 60, AY 2026-27.
+ * Sources and open legal questions: docs/tax-rules/AY2026-27-research.md
+ */
 export function calculateTax(data: TaxData): TaxCalculation {
-  // --- SPECIAL INCOMES & SPECIAL TAX RATES ---
-  const stcg = Math.max(0, Number(data.stcg) || 0);
-  const ltcg = Math.max(0, Number(data.ltcg) || 0);
-  
-  // STCG taxed at flat 20%, LTCG taxed at 12.5% with 1.25L exemption (Union Budget 2024 rules)
-  const stcgTax = Math.round(stcg * 0.20);
-  const ltcgExempt = TAX_CONFIG.ltcgExemption112A;
-  const ltcgTaxable = Math.max(0, ltcg - ltcgExempt);
-  const ltcgTax = Math.round(ltcgTaxable * 0.125);
-  const totalCapitalGainsTax = stcgTax + ltcgTax;
+  const capitalGains = netCapitalGains(data);
+  const { stcg, ltcg } = capitalGains;
 
   // --- OLD REGIME CALCULATION ---
   // Gross Total Income (exclusive of flat-taxed capital gains for slab calculation)
@@ -77,60 +222,7 @@ export function calculateTax(data: TaxData): TaxCalculation {
 
   // Slab tax applies to normal income
   const oldSlabTaxableIncome = Math.max(0, oldBaseSalaryTotal - oldTotalDeductions);
-  const oldTaxableIncome = oldSlabTaxableIncome + stcg + ltcg;
-  
-  // Old regime slabs:
-  let oldBaseTax = 0;
-  const oldSlabs = [
-    { slab: 'Up to ₹2.5 Lakhs', rate: '0%', tax: 0 },
-    { slab: '₹2.5 Lakhs to ₹5 Lakhs', rate: '5%', tax: 0 },
-    { slab: '₹5 Lakhs to ₹10 Lakhs', rate: '20%', tax: 0 },
-    { slab: 'Above ₹10 Lakhs', rate: '30%', tax: 0 },
-  ];
-
-  if (oldSlabTaxableIncome > 250000) {
-    const slab2Taxable = Math.min(250000, oldSlabTaxableIncome - 250000);
-    oldSlabs[1].tax = Math.round(slab2Taxable * 0.05);
-    oldBaseTax += oldSlabs[1].tax;
-  }
-  if (oldSlabTaxableIncome > 500000) {
-    const slab3Taxable = Math.min(500000, oldSlabTaxableIncome - 500000);
-    oldSlabs[2].tax = Math.round(slab3Taxable * 0.20);
-    oldBaseTax += oldSlabs[2].tax;
-  }
-  if (oldSlabTaxableIncome > 1000000) {
-    const slab4Taxable = oldSlabTaxableIncome - 1000000;
-    oldSlabs[3].tax = Math.round(slab4Taxable * 0.30);
-    oldBaseTax += oldSlabs[3].tax;
-  }
-
-  // Include flat tax on capital gains in base tax
-  const oldTotalBaseTax = oldBaseTax + totalCapitalGainsTax;
-
-  // Rebate under 87A (Old regime): If total taxable income <= 5,00,000, rebate of 100% of tax up to ₹12,500
-  // Note: Rebate under 87A is explicitly NOT allowed to offset Section 112A LTCG tax.
-  let oldRebate = 0;
-  if (oldTaxableIncome <= 500000) {
-    oldRebate = Math.min(12500, oldBaseTax + stcgTax);
-  }
-  const oldTaxAfterRebate = Math.max(0, (oldBaseTax + stcgTax) - oldRebate) + ltcgTax;
-  const oldCess = Math.round(oldTaxAfterRebate * 0.04);
-  const oldTotalTaxPayable = oldTaxAfterRebate + oldCess;
-  const oldRefundOrOwed = oldTotalTaxPayable - data.tdsDeducted;
-
-  const oldBreakdown: TaxRegimeBreakdown = {
-    grossTotalIncome: oldGrossTotalIncome,
-    totalDeductions: oldTotalDeductions,
-    taxableIncome: oldTaxableIncome,
-    taxSlabs: oldSlabs,
-    baseTax: oldTotalBaseTax,
-    rebate87A: oldRebate,
-    taxAfterRebate: oldTaxAfterRebate,
-    cess: oldCess,
-    totalTaxPayable: oldTotalTaxPayable,
-    refundOrOwed: oldRefundOrOwed,
-  };
-
+  const oldBreakdown = settle('OLD', oldSlabTaxableIncome, capitalGains, oldGrossTotalIncome, oldTotalDeductions, data.tdsDeducted);
 
   // --- NEW REGIME CALCULATION ---
   // New regime allows: standard deduction ₹75,000 + 80CCD(2) employer NPS (14%) + 80CCH Agniveer + 24(b) let-out
@@ -139,86 +231,16 @@ export function calculateTax(data: TaxData): TaxCalculation {
   
   const newTotalDeductions = data.standardDeductionNew + capped80CCD2 + capped80CCH + cappedSection24bLetOut;
   const newSlabTaxableIncome = Math.max(0, newBaseSalaryTotal - newTotalDeductions);
-  const newTaxableIncome = newSlabTaxableIncome + stcg + ltcg;
-
-  // New regime slabs for FY 2025-26 (AY 2026-27) under Union Budget 2025:
-  let newBaseTax = 0;
-  const newSlabs = [
-    { slab: 'Up to ₹4 Lakhs', rate: '0%', tax: 0 },
-    { slab: '₹4 Lakhs to ₹8 Lakhs', rate: '5%', tax: 0 },
-    { slab: '₹8 Lakhs to ₹12 Lakhs', rate: '10%', tax: 0 },
-    { slab: '₹12 Lakhs to ₹16 Lakhs', rate: '15%', tax: 0 },
-    { slab: '₹16 Lakhs to ₹20 Lakhs', rate: '20%', tax: 0 },
-    { slab: '₹20 Lakhs to ₹24 Lakhs', rate: '25%', tax: 0 },
-    { slab: 'Above ₹24 Lakhs', rate: '30%', tax: 0 },
-  ];
-
-  if (newSlabTaxableIncome > 400000) {
-    const slab2Taxable = Math.min(400000, newSlabTaxableIncome - 400000);
-    newSlabs[1].tax = Math.round(slab2Taxable * 0.05);
-    newBaseTax += newSlabs[1].tax;
-  }
-  if (newSlabTaxableIncome > 800000) {
-    const slab3Taxable = Math.min(400000, newSlabTaxableIncome - 800000);
-    newSlabs[2].tax = Math.round(slab3Taxable * 0.10);
-    newBaseTax += newSlabs[2].tax;
-  }
-  if (newSlabTaxableIncome > 1200000) {
-    const slab4Taxable = Math.min(400000, newSlabTaxableIncome - 1200000);
-    newSlabs[3].tax = Math.round(slab4Taxable * 0.15);
-    newBaseTax += newSlabs[3].tax;
-  }
-  if (newSlabTaxableIncome > 1600000) {
-    const slab5Taxable = Math.min(400000, newSlabTaxableIncome - 1600000);
-    newSlabs[4].tax = Math.round(slab5Taxable * 0.20);
-    newBaseTax += newSlabs[4].tax;
-  }
-  if (newSlabTaxableIncome > 2000000) {
-    const slab6Taxable = Math.min(400000, newSlabTaxableIncome - 2000000);
-    newSlabs[5].tax = Math.round(slab6Taxable * 0.25);
-    newBaseTax += newSlabs[5].tax;
-  }
-  if (newSlabTaxableIncome > 2400000) {
-    const slab7Taxable = newSlabTaxableIncome - 2400000;
-    newSlabs[6].tax = Math.round(slab7Taxable * 0.30);
-    newBaseTax += newSlabs[6].tax;
-  }
-
-  // Include flat tax on capital gains in base tax
-  const newTotalBaseTax = newBaseTax + totalCapitalGainsTax;
-
-  // Rebate under 87A (New regime): If total taxable income <= 12,00,000, rebate of 100% of tax up to ₹60,000.
-  // Note: Rebate under 87A is explicitly NOT allowed to offset Section 112A LTCG tax.
-  let newRebate = 0;
-  if (newTaxableIncome <= 1200000) {
-    newRebate = Math.min(60000, newBaseTax + stcgTax);
-  }
-  
-  const newTaxAfterRebate = Math.max(0, (newBaseTax + stcgTax) - newRebate) + ltcgTax;
-  const newCess = Math.round(newTaxAfterRebate * 0.04);
-  const newTotalTaxPayable = newTaxAfterRebate + newCess;
-  const newRefundOrOwed = newTotalTaxPayable - data.tdsDeducted;
-
-  const newBreakdown: TaxRegimeBreakdown = {
-    grossTotalIncome: newGrossTotalIncome,
-    totalDeductions: newTotalDeductions,
-    taxableIncome: newTaxableIncome,
-    taxSlabs: newSlabs,
-    baseTax: newTotalBaseTax,
-    rebate87A: newRebate,
-    taxAfterRebate: newTaxAfterRebate,
-    cess: newCess,
-    totalTaxPayable: newTotalTaxPayable,
-    refundOrOwed: newRefundOrOwed,
-  };
+  const newBreakdown = settle('NEW', newSlabTaxableIncome, capitalGains, newGrossTotalIncome, newTotalDeductions, data.tdsDeducted);
 
   // Recommendations:
-  const recommendedRegime = oldTotalTaxPayable < newTotalTaxPayable ? 'OLD' : 'NEW';
-  const savings = Math.abs(oldTotalTaxPayable - newTotalTaxPayable);
+  const recommendedRegime = oldBreakdown.totalTaxPayable < newBreakdown.totalTaxPayable ? 'OLD' : 'NEW';
+  const savings = Math.abs(oldBreakdown.totalTaxPayable - newBreakdown.totalTaxPayable);
 
   return {
     oldRegime: oldBreakdown,
     newRegime: newBreakdown,
+    capitalGains,
     recommendedRegime,
     savings,
   };

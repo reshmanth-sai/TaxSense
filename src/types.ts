@@ -137,14 +137,25 @@ export interface TaxRegimeBreakdown {
   baseTax: number;
   rebate87A: number;
   taxAfterRebate: number;
+  /** After marginal relief. */
+  surcharge: number;
   cess: number;
   totalTaxPayable: number;
   refundOrOwed: number; // Positive means owned/to pay, Negative means refund expected
 }
 
+/** Capital gains after this year's losses are set off; every figure is >= 0. */
+export interface NetCapitalGains {
+  stcg: number;
+  ltcg: number;
+  shortTermLossCarriedForward: number;
+  longTermLossCarriedForward: number;
+}
+
 export interface TaxCalculation {
   oldRegime: TaxRegimeBreakdown;
   newRegime: TaxRegimeBreakdown;
+  capitalGains: NetCapitalGains;
   recommendedRegime: 'OLD' | 'NEW';
   savings: number;
 }

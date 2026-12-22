@@ -438,7 +438,7 @@ const withActiveProfileSaved = (state: TaxStoreState): TaxProfile[] =>
   );
 
 const formTypeFor = (income: IncomeProfile, multiHouse: boolean, foreignAssets: boolean): 'ITR-1' | 'ITR-2' =>
-  (income.stcg ?? 0) > 0 || (income.ltcg ?? 0) > 0 || income.grossSalary > 5000000 || multiHouse || foreignAssets
+  (income.stcg ?? 0) !== 0 || (income.ltcg ?? 0) !== 0 || income.grossSalary > 5000000 || multiHouse || foreignAssets
     ? 'ITR-2'
     : 'ITR-1';
 
@@ -577,11 +577,13 @@ export const useTaxStore = create<TaxStoreState>()(
 
       setIncomeProfile: (profile) =>
         set((state) => {
-          // Sanitize numerical inputs to ensure no negatives or NaN
+          // Sanitize numerical inputs to ensure no negatives or NaN. Capital gains
+          // keep their sign: a negative figure is a loss the engine sets off.
           const sanitizedProfile = { ...profile };
           for (const key in sanitizedProfile) {
             if (typeof sanitizedProfile[key as keyof typeof sanitizedProfile] === 'number') {
-              sanitizedProfile[key as keyof typeof sanitizedProfile] = Math.max(0, Number(sanitizedProfile[key as keyof typeof sanitizedProfile]) || 0) as never;
+              const amount = Number(sanitizedProfile[key as keyof typeof sanitizedProfile]) || 0;
+              sanitizedProfile[key as keyof typeof sanitizedProfile] = (key === 'stcg' || key === 'ltcg' ? amount : Math.max(0, amount)) as never;
             }
           }
 

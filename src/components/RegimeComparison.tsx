@@ -384,8 +384,8 @@ const RegimeComparison = React.memo(({ hideHero = false }: { hideHero?: boolean 
                   <tbody className="divide-y divide-slate-100 dark:divide-white/[0.02] text-slate-600 dark:text-slate-350 font-medium">
                     <tr>
                       <td className="p-3">Gross Salary + Interest</td>
-                      <td className="p-3 text-right font-mono">{formatINR(oldRegime.grossTotalIncome - (incomeProfile?.stcg || 0) - (incomeProfile?.ltcg || 0))}</td>
-                      <td className="p-3 text-right font-mono">{formatINR(newRegime.grossTotalIncome - (incomeProfile?.stcg || 0) - (incomeProfile?.ltcg || 0))}</td>
+                      <td className="p-3 text-right font-mono">{formatINR(oldRegime.grossTotalIncome - calculation.capitalGains.stcg - calculation.capitalGains.ltcg)}</td>
+                      <td className="p-3 text-right font-mono">{formatINR(newRegime.grossTotalIncome - calculation.capitalGains.stcg - calculation.capitalGains.ltcg)}</td>
                     </tr>
                     <tr>
                       <td className="p-3 text-rose-600 dark:text-rose-500">Standard Deduction</td>
@@ -414,6 +414,13 @@ const RegimeComparison = React.memo(({ hideHero = false }: { hideHero?: boolean 
                       <td className="p-3 text-right font-mono text-emerald-600 dark:text-emerald-450">-{formatINR(oldRegime.rebate87A)}</td>
                       <td className="p-3 text-right font-mono text-emerald-600 dark:text-emerald-450">-{formatINR(newRegime.rebate87A)}</td>
                     </tr>
+                    {(oldRegime.surcharge > 0 || newRegime.surcharge > 0) && (
+                      <tr>
+                        <td className="p-3">Surcharge (after marginal relief)</td>
+                        <td className="p-3 text-right font-mono">{formatINR(oldRegime.surcharge)}</td>
+                        <td className="p-3 text-right font-mono">{formatINR(newRegime.surcharge)}</td>
+                      </tr>
+                    )}
                     <tr>
                       <td className="p-3">Health & Education Cess (4%)</td>
                       <td className="p-3 text-right font-mono">{formatINR(oldRegime.cess)}</td>
@@ -455,7 +462,7 @@ const RegimeComparison = React.memo(({ hideHero = false }: { hideHero?: boolean 
                   <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                   <div>
                     <strong className="text-slate-800 dark:text-slate-300 block mb-1">Section 87A Rebate</strong>
-                    Rebate up to ₹60,000 for New Regime (taxable income up to ₹12,00,000) and ₹12,500 for Old Regime (taxable income up to ₹5,00,000).
+                    Rebate up to ₹60,000 for New Regime (taxable income up to ₹12,00,000, with marginal relief just above it) and ₹12,500 for Old Regime (taxable income up to ₹5,00,000).
                   </div>
                 </li>
               </ul>

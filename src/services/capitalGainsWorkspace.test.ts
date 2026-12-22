@@ -141,3 +141,23 @@ describe('K11-FU1: large statements fit by not saving lots', () => {
   });
 
 });
+
+describe('net capital losses', () => {
+  it('keep their sign in the store and in the saved workspace, and need ITR-2', () => {
+    useTaxStore.getState().setCapitalGainsSummary(summary);
+    const { incomeProfile, formType } = useTaxStore.getState();
+    expect(incomeProfile.stcg).toBe(summary.totalStcg);
+    expect(incomeProfile.ltcg).toBe(summary.totalLtcg);
+    expect(formType).toBe('ITR-2');
+
+    const figures = { stcg: summary.totalStcg, ltcg: summary.totalLtcg };
+    expect(sanitizeWorkspacePayload({ incomeProfile: figures })).toEqual({ incomeProfile: figures });
+  });
+
+  it('are the only figures that may be negative', () => {
+    useTaxStore.getState().setIncomeProfile({ grossSalary: -5 });
+    expect(useTaxStore.getState().incomeProfile.grossSalary).toBe(0);
+    expect(() => sanitizeWorkspacePayload({ incomeProfile: { grossSalary: -5 } })).toThrow(WorkspaceValidationError);
+    expect(() => sanitizeWorkspacePayload({ incomeProfile: { stcg: -Infinity } })).toThrow(WorkspaceValidationError);
+  });
+});

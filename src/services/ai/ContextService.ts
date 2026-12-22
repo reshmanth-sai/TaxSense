@@ -34,7 +34,7 @@ export class ContextService {
     const income = state.incomeProfile;
     const deductions = state.confirmedDeductions;
     
-    const hasCapitalGains = (income.stcg || 0) > 0 || (income.ltcg || 0) > 0;
+    const hasCapitalGains = (income.stcg || 0) !== 0 || (income.ltcg || 0) !== 0;
     const formType = hasCapitalGains ? 'ITR-2' : state.formType || 'ITR-1';
 
     // Construct full TaxData snapshot for taxEngine run

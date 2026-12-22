@@ -64,6 +64,8 @@ Net Taxable Income: ${formatINR(regimeDetails.taxableIncome)}
 
 TAX LIABILITY & REFUND
 Base Tax Payable: ${formatINR(regimeDetails.baseTax)}
+Rebate (Sec 87A): ${formatINR(regimeDetails.rebate87A)}
+Surcharge: ${formatINR(regimeDetails.surcharge)}
 Health & Education Cess (4%): ${formatINR(regimeDetails.cess)}
 Net Tax Payable: ${formatINR(regimeDetails.totalTaxPayable)}
 TDS Deducted: ${formatINR(taxData.tdsDeducted)}
@@ -244,6 +246,18 @@ Generated via TaxSense AI Copilot Workspace
                   <span className="text-slate-600 dark:text-slate-400">Base Tax on Slab Rates</span>
                   <span>{formatINR(regimeDetails.baseTax)}</span>
                 </div>
+                {regimeDetails.rebate87A > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Rebate (Sec 87A)</span>
+                    <span>-{formatINR(regimeDetails.rebate87A)}</span>
+                  </div>
+                )}
+                {regimeDetails.surcharge > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Surcharge</span>
+                    <span>{formatINR(regimeDetails.surcharge)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2">
                   <span className="text-slate-600 dark:text-slate-400">Health & Education Cess (4%)</span>
                   <span>{formatINR(regimeDetails.cess)}</span>
