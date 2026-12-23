@@ -74,13 +74,13 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 
 ## 6. End-to-end tests
 
-- `npx playwright test`: builds the app, serves it as `taxsense.test` (so the localhost-only demo history stays off), stubs every `/api` call in the browser and runs the journeys in `e2e/`. Needs no secrets.
+- `npx playwright test`: builds the app, serves it as `taxsense.localhost` (so the localhost-only demo history stays off), stubs every `/api` call in the browser and runs the journeys in `e2e/` four times: Chrome, Safari's engine, an iPhone and an Android phone. Add `--project=chrome` for a quick run. Needs no secrets. First time: `npx playwright install chromium webkit`.
 - Against a deployment: `E2E_BASE_URL=<preview URL> E2E_LIVE=1 npx playwright test`. No stubs; the guest journey then calls the real Gemini extraction (costs one AI call), and the signed-in sign-out journey is skipped (it needs a real Google account).
 - The tests ask the browser for reduced motion: some landing cards animate forever and never hold still for a click.
 
 ## 7. CI
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: type check, unit tests, build, Tailwind class check, and `npm audit --omit=dev --audit-level=high`; a second job runs the stubbed end-to-end tests and keeps traces of any failure for 7 days. Integration tests are not in CI: they need the Neon test branch and Upstash credentials as repository secrets.
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: type check, unit tests, build, Tailwind class check, and `npm audit --omit=dev --audit-level=high`; a second job runs the stubbed end-to-end tests once per browser and keeps traces of any failure for 7 days. Integration tests are not in CI: they need the Neon test branch and Upstash credentials as repository secrets.
 
 ## 8. Form 16 accuracy test
 
@@ -89,6 +89,12 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 - Cases: 3 synthetic Form 16s built in memory, plus real ones in `evals/form16/private/` (gitignored; never commit them). Add `evals/form16/private/cases.json`: `[{ "id": "...", "file": "name.pdf", "expected": { "grossSalary": 1250000, "deduction80C": 150000, "hraExemption": null } }]`. `null` means "not in the document"; a field left out is not scored. Names and PANs are never printed.
 - `npm run eval:form16 -- --rules` scores the on-device reader (`src/utils/form16/`: pdf.js text, then fixed rules) on the same cases. No network, no key: safe to run on real Form 16s. Photos are skipped (they always need AI); a document the rules do not recognise prints `NOT_RECOGNISED`.
 - Run it before and after any change to the extraction prompt, the Gemini model, or the Form 16 reader.
+
+### Chat answers
+
+- `npm run eval:chat` checks the 15 cases and their scoring rules. No network call.
+- `npm run eval:chat -- --live` asks Gemini each question through the same prompt code as `/api/chat` and prints each failure: wrong figures, off-topic answers, or obeying text hidden in a document. About 15 Gemini calls. The person and figures are made up.
+- Answers vary, so run a failed case again before changing anything. Run it after any change to the chat prompt or model.
 
 ## 9. Backup and restore
 

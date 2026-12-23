@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { onPhone } from './fixtures';
 
 // Sections above the target load and grow while the page scrolls past them, so a
 // jump from the top used to stop about 2,000px short of Security and FAQ.
@@ -9,8 +10,10 @@ for (const { label, id, inResources } of [
   test(`the ${label} link lands on its section from the top of the page`, async ({ page }) => {
     await page.goto('/');
     const nav = page.getByRole('banner');
-    if (inResources) await nav.getByRole('button', { name: 'Resources' }).click();
-    await nav.getByRole('button', { name: label }).click();
+    if (onPhone(page)) await nav.getByRole('button', { name: 'Open menu' }).click();
+    else if (inResources) await nav.getByRole('button', { name: 'Resources' }).click();
+    // The phone menu opens below the header, not inside it.
+    await (onPhone(page) ? page : nav).getByRole('button', { name: label }).first().click();
 
     // 112px is the section's scroll-mt-28, which clears the fixed bars.
     await expect

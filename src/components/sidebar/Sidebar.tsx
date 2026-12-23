@@ -251,6 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Main Sidebar Panel */}
       <motion.aside
         ref={mobileDrawerRef}
+        inert={isMobile && !isMobileOpen}
         role={isMobileDrawerOpen ? 'dialog' : undefined}
         aria-modal={isMobileDrawerOpen ? true : undefined}
         aria-label={isMobileDrawerOpen ? 'Navigation' : undefined}
@@ -401,6 +402,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="relative group/guest-item flex justify-center">
                 <button
                   onClick={() => handleItemAction(onGoogleSignIn)}
+                  aria-label="Guest session: click to sign in"
                   className="w-9 h-9 flex items-center justify-center bg-amber-500/10 dark:bg-amber-500/15 border border-amber-500/25 hover:bg-amber-500/20 rounded-xl text-amber-600 dark:text-amber-400 transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-amber-500/50 shadow-xs"
                 >
                   <AlertCircle className="w-4 h-4 text-amber-500 animate-pulse" />

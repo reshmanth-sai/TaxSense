@@ -1,10 +1,14 @@
 import { test, expect } from '@playwright/test';
-import { stubApi, launchGuestSandbox } from './fixtures';
+import { stubApi, launchGuestSandbox, onPhone } from './fixtures';
 
 // Opening the sidebar redraws the item icon under the pointer. If the pointer leaves in that same frame,
 // the browser sends "pointer left" to the old icon, which is no longer on the page, so nothing reaches
 // the sidebar; the next thing the page hears is "pointer is over the main area". A failing e2e run
 // recorded exactly that order. Real timing hits it rarely, so this test replays the recorded events.
+test.beforeEach(({ page }) => {
+  test.skip(onPhone(page), 'phones have a menu button instead of hover');
+});
+
 test('sidebar closes when the pointer is over the page even if "pointer left" never arrived', async ({ page }) => {
   await stubApi(page);
   await launchGuestSandbox(page);

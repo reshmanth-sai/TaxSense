@@ -216,6 +216,7 @@ export default function ExtractionConfirm({
           </div>
           <div className="md:col-span-7">
             <input
+              aria-label="Employer name"
               type="text"
               value={employerName}
               onChange={(e) => setEmployerName(e.target.value)}
@@ -257,6 +258,7 @@ export default function ExtractionConfirm({
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-slate-500 text-xs font-semibold">₹</span>
               <input
+                aria-label="Gross salary"
                 type="text"
                 inputMode="numeric"
                 value={grossSalary || ''}
@@ -300,6 +302,7 @@ export default function ExtractionConfirm({
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-slate-500 text-xs font-semibold">₹</span>
               <input
+                aria-label="Tax deducted at source (TDS)"
                 type="text"
                 inputMode="numeric"
                 value={tdsDeducted || ''}
@@ -343,6 +346,7 @@ export default function ExtractionConfirm({
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-slate-500 text-xs font-semibold">₹</span>
               <input
+                aria-label="Provident fund"
                 type="text"
                 inputMode="numeric"
                 value={pfContribution || ''}
@@ -384,6 +388,7 @@ export default function ExtractionConfirm({
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-slate-500 text-xs font-semibold">₹</span>
               <input
+                aria-label="HRA exemption"
                 type="text"
                 inputMode="numeric"
                 value={hraExemption || ''}
@@ -409,6 +414,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Other Income"
                   type="text"
                   inputMode="numeric"
                   value={otherIncome || ''}
@@ -423,6 +429,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Deduction 80C"
                   type="text"
                   inputMode="numeric"
                   value={deduction80C || ''}
@@ -437,6 +444,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Deduction 80D"
                   type="text"
                   inputMode="numeric"
                   value={deduction80D || ''}
@@ -451,6 +459,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Basic Salary"
                   type="text"
                   inputMode="numeric"
                   value={basicSalary || ''}
@@ -465,6 +474,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="NPS (80CCD(1B))"
                   type="text"
                   inputMode="numeric"
                   value={deduction80CCD1B || ''}
@@ -479,6 +489,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Edu Loan (80E)"
                   type="text"
                   inputMode="numeric"
                   value={deduction80E || ''}
@@ -493,6 +504,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Donations (80G)"
                   type="text"
                   inputMode="numeric"
                   value={deduction80G || ''}
@@ -507,6 +519,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Savings Int (80TTA)"
                   type="text"
                   inputMode="numeric"
                   value={deduction80TTA || ''}
@@ -521,6 +534,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Home Loan Int (24b)"
                   type="text"
                   inputMode="numeric"
                   value={section24b || ''}

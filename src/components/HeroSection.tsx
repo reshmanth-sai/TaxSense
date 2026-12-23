@@ -592,7 +592,6 @@ export default function HeroSection({ onStart }: HeroSectionProps) {
           <button
             onClick={resetTimeline}
             className="px-3 py-1.5 bg-white/70 hover:bg-white text-slate-600 border border-slate-200/80 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:text-slate-400 dark:border-white/10 rounded-full transition-all flex items-center gap-1.5 text-xs font-semibold shadow-sm dark:shadow-none backdrop-blur-md cursor-pointer"
-            aria-label="Replay the product demo"
             title="Replay Interactive Workflow"
           >
             <RotateCcw className={`w-3.5 h-3.5 transition-transform ${isSpinning ? 'animate-spin text-blue-500' : ''}`} />

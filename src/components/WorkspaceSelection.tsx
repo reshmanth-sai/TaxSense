@@ -438,12 +438,9 @@ export default function WorkspaceSelection({
             
             {/* SANDBOX CARD (Try Instantly) */}
             <div
+              // Mouse shortcut only; keyboards and screen readers use the button inside.
               onClick={onLaunchSandbox}
-              role="button"
-              tabIndex={0}
-              aria-label="Try Instantly in a secure, temporary session."
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onLaunchSandbox(); }}
-              className="p-8 rounded-[24px] flex flex-col justify-between text-left cursor-pointer select-none relative overflow-hidden group h-full focus-visible:ring-2 focus-visible:ring-[#00f0ff] focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950 focus-visible:outline-none glass-card-sandbox"
+              className="p-8 rounded-[24px] flex flex-col justify-between text-left cursor-pointer select-none relative overflow-hidden group h-full glass-card-sandbox"
             >
               <div className="space-y-6">
                 <div className="space-y-2">

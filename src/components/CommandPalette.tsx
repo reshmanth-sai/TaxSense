@@ -115,6 +115,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-white/[0.06]">
             <Search className="w-5 h-5 text-slate-400 shrink-0" />
             <input
+              aria-label="Search commands"
               ref={inputRef}
               type="text"
               value={query}

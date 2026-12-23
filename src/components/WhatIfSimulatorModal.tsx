@@ -337,6 +337,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                 <Sparkles className="w-4 h-4 animate-pulse" />
               </div>
               <input
+                aria-label="Ask a what-if question"
                 type="text"
                 value={promptInput}
                 onChange={(e) => setPromptInput(e.target.value)}
@@ -436,6 +437,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="Gross Salary Change"
                   type="range"
                   min={-300000}
                   max={1000000}
@@ -460,6 +462,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="Section 80C Additional Investment"
                   type="range"
                   min={0}
                   max={Math.max(0, 150000 - baselineData.deduction80C)}
@@ -483,6 +486,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="Section 80D Health Insurance"
                   type="range"
                   min={0}
                   max={Math.max(0, limit80D(baselineData.ageGroup) - baselineData.deduction80D)}
@@ -506,6 +510,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="NPS Sec 80CCD(1B) Contribution"
                   type="range"
                   min={0}
                   max={Math.max(0, 50000 - (baselineData.deduction80CCD1B || 0))}
@@ -529,6 +534,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="Home Loan Interest (Sec 24b)"
                   type="range"
                   min={0}
                   max={Math.max(0, 200000 - baselineData.section24b)}

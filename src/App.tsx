@@ -1233,24 +1233,24 @@ export default function App() {
 
                 {/* Mobile Horizontal Tax Status Ribbon (Scrollable horizontally, pinned under mobile header) */}
                 {activeStep >= 3 && activeStep <= 9 && (
-                  <div className="md:hidden flex items-center gap-2 overflow-x-auto scrollbar-none px-3.5 py-2 bg-slate-50/90 dark:bg-[#060a12]/90 border-b border-slate-200/60 dark:border-white/[0.04] shrink-0 z-20 select-none text-[10px]">
+                  <div tabIndex={0} role="group" aria-label="Your figures" className="md:hidden flex items-center gap-2 overflow-x-auto scrollbar-none px-3.5 py-2 bg-slate-50/90 dark:bg-[#060a12]/90 border-b border-slate-200/60 dark:border-white/[0.04] shrink-0 z-20 select-none text-[10px]">
                     <span className="font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[8px] shrink-0 mr-0.5">Status:</span>
 
                     {/* Salary */}
                     <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 rounded-md font-medium border border-slate-200 dark:border-white/[0.04] shrink-0">
-                      <span className="opacity-70 text-[8px] uppercase tracking-wider font-bold">Salary</span>
+                      <span className="text-[8px] uppercase tracking-wider font-bold">Salary</span>
                       <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{formatINR(taxData.grossSalary)}</span>
                     </div>
 
                     {/* ITR */}
                     <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 rounded-md font-medium border border-slate-200 dark:border-white/[0.04] shrink-0">
-                      <span className="opacity-70 text-[8px] uppercase tracking-wider font-bold">ITR</span>
+                      <span className="text-[8px] uppercase tracking-wider font-bold">ITR</span>
                       <span className="font-bold text-slate-900 dark:text-slate-100">{formType}</span>
                     </div>
 
                     {/* Claimed */}
                     <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 rounded-md font-medium border border-slate-200 dark:border-white/[0.04] shrink-0">
-                      <span className="opacity-70 text-[8px] uppercase tracking-wider font-bold">Claimed</span>
+                      <span className="text-[8px] uppercase tracking-wider font-bold">Claimed</span>
                       <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         {formatINR(
                           taxData.deduction80C +
@@ -1284,19 +1284,19 @@ export default function App() {
 
                         {/* Salary */}
                         <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 rounded-lg font-medium border border-slate-200 dark:border-white/[0.02]">
-                          <span className="opacity-70 text-[9px] uppercase tracking-wider font-bold">Salary</span>
+                          <span className="text-[9px] uppercase tracking-wider font-bold">Salary</span>
                           <span className="font-mono font-bold text-slate-900 dark:text-slate-200">{formatINR(taxData.grossSalary)}</span>
                         </div>
 
                         {/* ITR */}
                         <div className={`flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 rounded-lg font-medium border border-slate-200 dark:border-white/[0.02] ${showStickyContinue && activeStep === 5 ? 'hidden md:flex' : 'flex'}`}>
-                          <span className="opacity-70 text-[9px] uppercase tracking-wider font-bold">ITR</span>
+                          <span className="text-[9px] uppercase tracking-wider font-bold">ITR</span>
                           <span className="font-bold text-slate-900 dark:text-slate-200">{formType}</span>
                         </div>
 
                         {/* Claimed */}
                         <div className={`flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 rounded-lg font-medium border border-slate-200 dark:border-white/[0.02] ${showStickyContinue && activeStep === 5 ? 'hidden md:flex' : 'flex'}`}>
-                          <span className="opacity-70 text-[9px] uppercase tracking-wider font-bold">Claimed</span>
+                          <span className="text-[9px] uppercase tracking-wider font-bold">Claimed</span>
                           <span className="font-mono font-bold text-slate-900 dark:text-slate-200">
                             {formatINR(
                               taxData.deduction80C +
@@ -1638,7 +1638,7 @@ export default function App() {
                     transition={{ duration: 0.2 }}
                     onClick={() => setIsFloatingAIChatOpen(true)}
                     title="Open TaxSense AI Copilot"
-                    className="fixed right-4 bottom-4 sm:right-6 sm:bottom-6 z-40 px-4 py-2.5 bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs rounded-full shadow-[0_4px_20px_rgba(139,92,246,0.4)] dark:shadow-[0_6px_25px_rgba(139,92,246,0.6)] cursor-pointer transition-all hover:scale-105 active:scale-95 flex items-center gap-2 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 border border-purple-400/30 ring-2 ring-purple-500/20 font-sans"
+                    className="fixed right-4 bottom-4 sm:right-6 sm:bottom-6 z-30 px-4 py-2.5 bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs rounded-full shadow-[0_4px_20px_rgba(139,92,246,0.4)] dark:shadow-[0_6px_25px_rgba(139,92,246,0.6)] cursor-pointer transition-all hover:scale-105 active:scale-95 flex items-center gap-2 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 border border-purple-400/30 ring-2 ring-purple-500/20 font-sans"
                   >
                     <Sparkles className="w-4 h-4 text-purple-200 animate-pulse shrink-0 group-hover:rotate-12 transition-transform duration-300" />
                     <span className="hidden sm:inline">

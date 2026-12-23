@@ -72,6 +72,7 @@ export const RefundFinderWidget: React.FC<RefundFinderWidgetProps> = React.memo(
                   <span>₹{answers.monthlyRent.toLocaleString('en-IN')}/mo</span>
                 </div>
                 <input
+                  aria-label="Monthly Rent"
                   type="range"
                   min="0"
                   max="60000"

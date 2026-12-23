@@ -579,6 +579,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                             <div className="flex items-center gap-3 relative">
                               <button 
                                 type="button"
+                                aria-label="Reduce 80C deduction"
                                 onClick={() => setDeductionPreset('80C', Math.max(0, val80C - 5000))}
                                 className="p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-350 rounded-md transition-colors cursor-pointer"
                               >
@@ -587,6 +588,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                               
                               <div className="flex-1 relative flex items-center">
                                 <input
+                                  aria-label="80C deduction"
                                   id="range-80c"
                                   type="range"
                                   min="0"
@@ -602,6 +604,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
 
                               <button 
                                 type="button"
+                                aria-label="Increase 80C deduction"
                                 onClick={() => setDeductionPreset('80C', Math.min(LIMIT_80C, val80C + 5000))}
                                 className="p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-350 rounded-md transition-colors cursor-pointer"
                               >
@@ -704,6 +707,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                             <div className="flex items-center gap-3 relative">
                               <button 
                                 type="button"
+                                aria-label="Reduce 80D deduction"
                                 onClick={() => setDeductionPreset('80D', Math.max(0, val80D - 2500))}
                                 className="p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-350 rounded-md transition-colors cursor-pointer"
                               >
@@ -712,6 +716,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                               
                               <div className="flex-1 relative flex items-center">
                                 <input
+                                  aria-label="80D deduction"
                                   id="range-80d"
                                   type="range"
                                   min="0"
@@ -727,6 +732,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
 
                               <button 
                                 type="button"
+                                aria-label="Increase 80D deduction"
                                 onClick={() => setDeductionPreset('80D', Math.min(LIMIT_80D, val80D + 2500))}
                                 className="p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-350 rounded-md transition-colors cursor-pointer"
                               >
@@ -833,6 +839,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                             <div className="flex items-center gap-3 relative">
                               <button 
                                 type="button"
+                                aria-label="Reduce HRA exemption"
                                 onClick={() => setDeductionPreset('HRA exemption', Math.max(0, valHRA - 10000))}
                                 className="p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-md transition-colors cursor-pointer"
                               >
@@ -841,6 +848,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
                               
                               <div className="flex-1 relative flex items-center">
                                 <input
+                                  aria-label="HRA exemption"
                                   id="range-hra"
                                   type="range"
                                   min="0"
@@ -856,6 +864,7 @@ export const DeductionCard: React.FC<DeductionCardProps> = React.memo(({ onConti
 
                               <button 
                                 type="button"
+                                aria-label="Increase HRA exemption"
                                 onClick={() => setDeductionPreset('HRA exemption', Math.min(LIMIT_HRA, valHRA + 10000))}
                                 className="p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 rounded-md transition-colors cursor-pointer"
                               >

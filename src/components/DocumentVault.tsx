@@ -926,6 +926,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
                   </div>
                   <form onSubmit={handleManualTextSubmit} className="space-y-4">
                     <textarea
+                      aria-label="Form 16 text"
                       value={manualRawText}
                       onChange={(e) => setManualRawText(e.target.value)}
                       placeholder="Paste the raw text content of your Form 16 here..."
@@ -1005,6 +1006,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
                     </div>
                     <form onSubmit={handleManualTextSubmit} className="space-y-4">
                       <textarea
+                        aria-label="Form 16 text"
                         value={manualRawText}
                         onChange={(e) => setManualRawText(e.target.value)}
                         placeholder="Paste the raw text content of your Form 16 here..."

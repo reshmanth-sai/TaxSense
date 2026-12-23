@@ -565,6 +565,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                 <div className="relative">
                   <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                   <input
+                    aria-label="Search saved returns"
                     type="text"
                     placeholder="Search by AY, regime..."
                     value={searchQuery}

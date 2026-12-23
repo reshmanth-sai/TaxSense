@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { LIVE, stubApi, getUnstubbedPaths, launchGuestSandbox, openSidebarItem } from './fixtures';
+import { accessibilityProblems, LIVE, stubApi, getUnstubbedPaths, launchGuestSandbox, openSidebarItem } from './fixtures';
 
 const SYNTHETIC_FORM_16_TEXT = [
   'Assessment Year: 2026-27 (FY 2025-26)',
@@ -64,6 +64,7 @@ test('guest sandbox Form 16 paste -> confirm -> Optimize -> Generate PDF flow', 
     exact: true,
   });
   await expect(confirmBtn).toBeVisible();
+  expect(await accessibilityProblems(page)).toEqual([]);
 
   if (!LIVE) {
     await expect
@@ -95,6 +96,7 @@ test('guest sandbox Form 16 paste -> confirm -> Optimize -> Generate PDF flow', 
   await expect(pdfDialog.getByRole('button', { name: 'Copy Summary', exact: true })).toBeVisible();
   const closeBtn = pdfDialog.getByRole('button', { name: 'Close statement', exact: true });
   await expect(closeBtn).toBeVisible();
+  expect(await accessibilityProblems(page)).toEqual([]);
 
   if (!LIVE) {
     // PDFComputationExporter renders PAN, Taxpayer Name, Gross Salary, and TDS

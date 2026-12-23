@@ -118,6 +118,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.04]">
               <Search className="w-4 h-4 text-slate-500 shrink-0" />
               <input
+                aria-label="Search pages, commands, or settings"
                 ref={inputRef}
                 type="text"
                 placeholder="Search pages, commands, or settings..."

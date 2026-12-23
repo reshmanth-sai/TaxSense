@@ -444,6 +444,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                     <span className="font-bold text-emerald-600 dark:text-emerald-400 text-sm">₹{customSalary.toLocaleString('en-IN')}</span>
                   </div>
                   <input
+                    aria-label="Gross Annual CTC Income"
                     type="range"
                     min="600000"
                     max="3000000"

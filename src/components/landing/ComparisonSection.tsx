@@ -117,7 +117,7 @@ export const ComparisonSection: React.FC = React.memo(() => {
             viewport={{ once: true, margin: "-80px" }}
             transition={{ duration: 0.6, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
           >
-          <div className="absolute top-0 right-0 bg-emerald-500 text-white dark:bg-[#16E27A] dark:text-[#050607] px-3.5 py-1 text-2xs font-black uppercase tracking-wider rounded-bl-xl shadow-md">
+          <div className="absolute top-0 right-0 bg-emerald-700 text-white dark:bg-[#16E27A] dark:text-[#050607] px-3.5 py-1 text-2xs font-black uppercase tracking-wider rounded-bl-xl shadow-md">
             Recommended
           </div>
 

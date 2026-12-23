@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 // Local runs: the production build, stubbed API, on a non-localhost name, because
 // localhost switches on the sample history (HistoryArchive) that real visitors never see.
 // Staging runs: E2E_BASE_URL=<preview URL> E2E_LIVE=1 npx playwright test (no stubs, no local server).
-const baseURL = process.env.E2E_BASE_URL || 'http://taxsense.test:4173';
+const baseURL = process.env.E2E_BASE_URL || 'http://taxsense.localhost:4173';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -12,13 +12,17 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: 'list',
   use: {
-    ...devices['Desktop Chrome'],
     baseURL,
     // Some landing cards animate forever, so they never count as "stable" for a click.
     reducedMotion: 'reduce',
     trace: 'retain-on-failure',
-    launchOptions: { args: ['--host-resolver-rules=MAP taxsense.test 127.0.0.1'] },
   },
+  projects: [
+    { name: 'chrome', use: devices['Desktop Chrome'] },
+    { name: 'safari', use: devices['Desktop Safari'] },
+    { name: 'iphone', use: devices['iPhone 15'] },
+    { name: 'android', use: devices['Pixel 7'] },
+  ],
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : {

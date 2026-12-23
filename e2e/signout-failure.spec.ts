@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { LIVE, stubApi, getUnstubbedPaths } from './fixtures';
+import { LIVE, stubApi, getUnstubbedPaths, openSidebar } from './fixtures';
 
 test('signed-in logout 503 shows pending dialog and recovers on retry', async ({ page }) => {
   test.skip(LIVE, 'Needs a real Google account in live mode');
@@ -115,12 +115,8 @@ test('signed-in logout 503 shows pending dialog and recovers on retry', async ({
   // '/' is always the landing page; a signed-in user works from /dashboard.
   await page.goto('/dashboard');
 
-  const dashboardBtn = page.getByRole('button', { name: 'Dashboard', exact: true });
-  await dashboardBtn.waitFor({ state: 'visible' });
-  await dashboardBtn.hover();
-
   const signOutBtn = page.getByRole('button', { name: 'Sign Out Session', exact: true });
-  await signOutBtn.waitFor({ state: 'visible' });
+  await openSidebar(page, signOutBtn);
   await signOutBtn.click();
 
   const pendingDialog = page.getByRole('alertdialog', { name: 'Sign-out did not finish' });

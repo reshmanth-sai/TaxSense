@@ -77,6 +77,7 @@ export const InteractiveShowcaseSection: React.FC = React.memo(() => {
               </span>
             </div>
             <input
+              aria-label="Gross Annual CTC"
               type="range"
               min="600000"
               max="3000000"

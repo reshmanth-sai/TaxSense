@@ -48,6 +48,7 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
               </span>
             </div>
             <input
+              aria-label="Annual Salary (CTC)"
               type="range"
               min="600000"
               max="3000000"
@@ -72,6 +73,7 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
               </span>
             </div>
             <input
+              aria-label="Claimed Exemptions (80C + 80D + HRA)"
               type="range"
               min="0"
               max="1000000"

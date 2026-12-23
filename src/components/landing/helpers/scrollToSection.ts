@@ -32,7 +32,13 @@ export function scrollToSection(id: string, containerId = id) {
   // A second after the last movement, so a section still downloading can land.
   const waitToSettle = () => {
     clearTimeout(settled);
-    settled = setTimeout(stop, 1000);
+    settled = setTimeout(() => {
+      // Safari can end a smooth scroll early when the page grows on the way. Moving here waits again.
+      const before = window.scrollY;
+      find()?.scrollIntoView({ behavior: 'instant' });
+      if (Math.abs(window.scrollY - before) < 2) stop();
+      else waitToSettle();
+    }, 1000);
   };
 
   stopPrevious = stop;

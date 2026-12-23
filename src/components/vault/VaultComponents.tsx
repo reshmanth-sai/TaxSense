@@ -472,6 +472,7 @@ export const DocumentAttachment: React.FC<DocumentAttachmentProps> = ({
             {isEditing ? (
               <div className="flex items-center gap-1.5 flex-1">
                 <input
+                  aria-label="File name"
                   type="text"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
@@ -2256,6 +2257,7 @@ export const CurrencyInput: React.FC<CurrencyInputProps> = ({ value, onChange, l
       <div className="flex items-center gap-2 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2.5 focus-within:border-blue-500 dark:focus-within:border-blue-450 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all duration-150 w-48 shadow-xs">
         <span className="text-slate-500 font-mono text-xs font-bold">₹</span>
         <input
+          aria-label={label}
           type="text"
           value={localVal}
           onChange={handleChange}
@@ -2389,6 +2391,8 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
                 <button
                   key={s.id}
                   onClick={() => setGuidedFilingStep(s.id)}
+                  aria-label={s.label}
+                  aria-current={isActive ? 'step' : undefined}
                   className="flex flex-col items-center group cursor-pointer focus:outline-none bg-transparent border-none p-0 w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:focus-visible:outline-blue-400 rounded-xl"
                 >
                   <div
@@ -2426,7 +2430,7 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
                     >
                       {s.label.split(' ').map((word, wIdx) => (
                         <span key={wIdx} className="block">
-                          {word}
+                          {word}{' '}
                         </span>
                       ))}
                     </span>
@@ -2513,6 +2517,7 @@ export const FilingWorkspacePanel: React.FC<FilingWorkspacePanelProps> = ({
                         </label>
                         <div className="relative">
                           <input
+                            aria-label={field.label}
                             type="text"
                             value={field.value}
                             placeholder={field.placeholder}

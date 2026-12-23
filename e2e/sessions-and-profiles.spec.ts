@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { LIVE, launchGuestSandbox, stubApi, type ApiOverride } from './fixtures';
+import { LIVE, launchGuestSandbox, onPhone, openSidebar, stubApi, type ApiOverride } from './fixtures';
 
 test.beforeEach(() => {
   test.skip(LIVE, 'Uses a stubbed API');
@@ -101,14 +101,10 @@ async function signedInFamily(page: Page, overrides: Record<string, ApiOverride>
 async function switchTo(page: Page, from: string, to: string) {
   await page.keyboard.press('Escape');
   const switcher = page.getByRole('button', { name: new RegExp(`${from}.*Self|${from}.*Spouse`) }).first();
-  // Hovering opens the sidebar. On a busy machine one instant jump can be missed, so move away and back like a person would.
-  await expect(async () => {
-    await page.mouse.move(1000, 450);
-    await page.getByRole('button', { name: 'Dashboard', exact: true }).first().hover();
-    await expect(switcher).toBeVisible({ timeout: 1_500 });
-  }).toPass({ timeout: 15_000 });
+  await openSidebar(page, switcher);
   await switcher.click();
   await page.getByRole('button', { name: new RegExp(`${to}$`) }).last().click();
+  if (onPhone(page)) await page.keyboard.press('Escape'); // the phone menu stays open and covers the page
   await page.mouse.move(1000, 450);
 }
 
@@ -193,11 +189,7 @@ test('a new family member starts empty', async ({ page }) => {
   const add = async (name: string, salary?: string) => {
     await page.keyboard.press('Escape');
     const switcher = page.getByRole('button', { name: /(Self|Spouse)$/ }).first();
-    await expect(async () => {
-      await page.mouse.move(1000, 450);
-      await page.getByRole('button', { name: 'Dashboard', exact: true }).first().hover();
-      await expect(switcher).toBeVisible({ timeout: 1_500 });
-    }).toPass({ timeout: 15_000 });
+    await openSidebar(page, switcher);
     await switcher.click();
     await page.getByRole('button', { name: /Add Family Profile/ }).click();
     const form = page.getByRole('dialog', { name: 'Add Family Member Profile' });
@@ -233,7 +225,9 @@ test('Delete my account asks first, reports a failure honestly, then deletes and
     },
   });
   await page.goto('/dashboard');
-  await page.getByRole('button', { name: /settings/i }).first().click();
+  const settings = page.getByRole('button', { name: /settings/i }).first();
+  await openSidebar(page, settings);
+  await settings.click();
   const askToDelete = page.getByRole('button', { name: 'Delete my account', exact: true });
   await askToDelete.click();
   await expect(page.getByText(/every family member/)).toBeVisible();

@@ -280,6 +280,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
       <div className="p-4 bg-slate-50/80 dark:bg-[#040608]/90 border-t border-slate-200 dark:border-white/[0.05]">
         <div className="relative flex items-center">
           <input
+            aria-label="Your question"
             ref={inputRef}
             data-autofocus
             type="text"

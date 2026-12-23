@@ -108,6 +108,7 @@ export const FAQSection: React.FC = React.memo(() => {
         {/* Search Input */}
         <div className="relative">
           <input
+            aria-label="Search tax questions"
             type="text"
             placeholder="Search tax questions (e.g. 80D, standard deduction, security)..."
             value={faqSearch}
