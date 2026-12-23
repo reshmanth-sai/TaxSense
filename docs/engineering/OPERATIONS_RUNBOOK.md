@@ -57,6 +57,7 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 - **The 002–008 release (workspace version, least-privilege role, RLS, login function, version grant, account deletion, idle sign-out)** ships together with the wave 10 app code:
   - Rolling the app back to a build from before wave 10 needs `DATABASE_URL` (owner) in the runtime environment again, because older builds connect as the owner. Re-add it, redeploy the old build, and remove it again once the new build is back.
   - Rolling the database back instead (restoring the pre-release branch) drops every sign-in and workspace saved since the release. Prefer fixing forward.
+- `009_cleanup_index.sql` only adds an index. Builds from before it work with it, so an app rollback needs no database step.
 
 ### Bad configuration
 - `Refusing database role that bypasses RLS`: `APP_DATABASE_URL` points at the owner. Set it to the `taxsense_app` URL and redeploy.
@@ -88,3 +89,27 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 - Cases: 3 synthetic Form 16s built in memory, plus real ones in `evals/form16/private/` (gitignored; never commit them). Add `evals/form16/private/cases.json`: `[{ "id": "...", "file": "name.pdf", "expected": { "grossSalary": 1250000, "deduction80C": 150000, "hraExemption": null } }]`. `null` means "not in the document"; a field left out is not scored. Names and PANs are never printed.
 - `npm run eval:form16 -- --rules` scores the on-device reader (`src/utils/form16/`: pdf.js text, then fixed rules) on the same cases. No network, no key: safe to run on real Form 16s. Photos are skipped (they always need AI); a document the rules do not recognise prints `NOT_RECOGNISED`.
 - Run it before and after any change to the extraction prompt, the Gemini model, or the Form 16 reader.
+
+## 9. Backup and restore
+
+Neon can only go back 6 hours on the free plan. These backups cover anything older.
+
+### Back up
+1. Once, on a new computer: `brew install libpq gnupg`.
+2. In a terminal, in the project folder: `npm run db:backup`. Type the backup passphrase twice (Tab moves to the second box, Enter confirms).
+3. It prints the file it saved in `~/TaxSense-backups`. Run it every week and before every migration.
+
+- It reads `DATABASE_URL` from `.env` and stops unless that is the live database. It only reads.
+- It saves `users` and `tax_workspaces`. Sign-ins are left out, so everyone signs in again after a restore.
+- The data is encrypted before it reaches the disk. **Without the passphrase a backup cannot be opened by anyone**, so keep it in a password manager.
+- Each successful run deletes backups older than 30 days. If no run happens, old files stay.
+- The files are on one computer only. If it is lost, so are the backups.
+
+### Restore
+1. In Neon, create a new empty database (for example `restored`) on the branch the app uses, and copy its owner URL.
+2. Create the tables: `DATABASE_URL='<owner URL>' npm run db:migrate`. Check that the URL is the new database first.
+3. `RESTORE_DATABASE_URL='<owner URL>' npm run db:restore -- ~/TaxSense-backups/<file>`. It is all or nothing, and refuses a database that already has users.
+4. **Delete again every account that was deleted after the backup was made.** The backup still contains them. If the old database can be read, they are the ids in `restored` that are no longer in the old `users` table.
+5. Point `APP_DATABASE_URL` at the new database (same `taxsense_app` login), redeploy, and check `/api/health` and one sign-in.
+
+Rehearsal: `npx vitest run --config vitest.integration.config.ts tests/integration/backup.test.ts` backs up made-up data, restores it into an empty database and compares every row. Last passed 2026-12-23.

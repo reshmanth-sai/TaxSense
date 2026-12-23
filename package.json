@@ -16,6 +16,8 @@
     "test": "vitest run",
     "verify": "tsc --noEmit && npm run build && npm run check:classes",
     "db:migrate": "tsx db/migrate.ts",
+    "db:backup": "tsx scripts/db-backup.ts",
+    "db:restore": "tsx scripts/db-backup.ts restore",
     "eval:form16": "tsx scripts/eval-form16.ts"
   },
   "dependencies": {
