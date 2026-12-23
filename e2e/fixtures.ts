@@ -33,6 +33,9 @@ export async function stubApi(
 
   if (LIVE) return;
 
+  // Vercel serves these scripts; the local server would answer with the page's HTML, a script error.
+  await page.route('**/_vercel/**', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+
   await page.route('**/api/**', async (route) => {
     const request = route.request();
     const { pathname } = new URL(request.url());

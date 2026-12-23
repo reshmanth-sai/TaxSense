@@ -552,7 +552,7 @@ export default function LandingPage({ onStart }: LandingPageProps) {
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-400 max-w-sm leading-relaxed font-sans font-medium">
-                  Old vs New regime comparison and Form 16 parsing for Indian salaried taxpayers. No account, no database.
+                  Old vs New regime comparison and Form 16 parsing for Indian salaried taxpayers. No account needed.
                 </p>
                 <div className="flex items-center gap-2 pt-1 text-2xs font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
                   <span className="relative flex h-2 w-2">

@@ -19,7 +19,7 @@ export const SecuritySection: React.FC = React.memo(() => {
           <span>How your data is handled</span>
         </div>
         <h2 className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
-          No account. No database.
+          No account needed.
         </h2>
         <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
           Here is exactly what happens to your Form 16 — including the part most tax tools leave out.

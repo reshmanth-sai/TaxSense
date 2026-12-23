@@ -1,4 +1,5 @@
 import { redactPan } from './ai/promptBuilder.js';
+import { sendErrorAlert } from './errorAlert.js';
 
 export type LogLevel = 'info' | 'warn' | 'error';
 
@@ -64,6 +65,7 @@ export function logEvent(
 
   if (level === 'error') {
     console.error(line);
+    sendErrorAlert(redactPlainText(message), redactJsonValue(rest) as Record<string, unknown>);
   } else if (level === 'warn') {
     console.warn(line);
   } else {

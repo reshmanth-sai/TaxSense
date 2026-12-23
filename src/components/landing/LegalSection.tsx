@@ -59,7 +59,7 @@ const LegalCard: React.FC<LegalCardProps> = ({ icon, title, tone, delay = 0, chi
 const linkClass = 'text-blue-600 dark:text-blue-400 hover:underline';
 
 // Change this only when the policy text below changes.
-const LAST_UPDATED = '22 December 2026';
+const LAST_UPDATED = '23 December 2026';
 
 interface LegalSectionProps {
   /** Show one document as its own page (/privacy, /terms) instead of both. */
@@ -105,13 +105,13 @@ export const LegalSection: React.FC<LegalSectionProps> = React.memo(({ only }) =
             Guest sessions stay in sessionStorage only and clear after 30 min idle or tab close. Signed-in workspaces save in Postgres (Neon) for other devices, without raw files or Form 16 text.
           </LegalCard>
           <LegalCard icon={<UserCheck className="w-5 h-5" />} title="If you sign in with Google" tone="blue" delay={0.2}>
-            Optional. Saves your income profile (name, employer, masked PAN), deductions, newest 100 chat messages (30 for each other family member), saved returns, file names/sizes, and parsed broker trades on our servers (never raw files or Form 16 text). You are signed out after 30 min idle, or after 7 days at most. No Drive/Gmail access. Settings → Delete my saved data removes your tax data and signs you out. Delete my account also removes your name, email and all sign-ins. Database backups expire later.
+            Optional. Saves your income profile (name, employer, masked PAN), deductions, newest 100 chat messages (30 for each other family member), saved returns, file names/sizes, and parsed broker trades on our servers (never raw files or Form 16 text). You are signed out after 30 min idle, or after 7 days at most. No Drive/Gmail access. Settings → Delete my saved data removes your tax data and signs you out. Delete my account also removes your name, email and all sign-ins. We keep encrypted database backups for about 30 days, so deleted data leaves them later.
           </LegalCard>
           <LegalCard icon={<EyeOff className="w-5 h-5" />} title="What we don't do" tone="emerald" delay={0.25}>
-            We set only the cookies that sign-in and security need (a session cookie and an anti-forgery cookie), and no advertising trackers. Deployed sites count page views with Vercel's cookieless analytics. We never sell your data or ask for your e-filing login or OTP. Your data leaves your browser only for Google's Gemini API (Form 16s you choose to send, and the copilot), our database when you sign in, and that page-view count.
+            We set only the cookies that sign-in and security need (a session cookie and an anti-forgery cookie), and no advertising trackers. Vercel's cookieless tools count page views and measure how fast pages load. If the app breaks, a short technical report (type of error, place in our code, time) goes to Sentry, without your name, PAN, figures or chat. We never sell your data or ask for your e-filing login or OTP. Your data leaves your browser only for Google's Gemini API (Form 16s you choose to send, and the copilot), our database when you sign in, and those page counts, loading times and error reports.
           </LegalCard>
           <LegalCard icon={<Github className="w-5 h-5" />} title="Questions" tone="purple" delay={0.3}>
-            TaxSense is open source. Read the code or open an issue at <a href="https://github.com/reshmanth-sai/TaxSense" target="_blank" rel="noopener noreferrer" className={linkClass}>github.com/reshmanth-sai/TaxSense</a>.
+            TaxSense's code is public. Read it or open an issue at <a href="https://github.com/reshmanth-sai/TaxSense" target="_blank" rel="noopener noreferrer" className={linkClass}>github.com/reshmanth-sai/TaxSense</a>.
           </LegalCard>
         </div>
       </div>}

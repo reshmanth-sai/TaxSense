@@ -26,5 +26,7 @@ export default defineConfig({
         url: 'http://127.0.0.1:4173',
         reuseExistingServer: !process.env.CI,
         timeout: 180_000,
+        // Turns error reporting on; .invalid never resolves, so no report leaves the machine.
+        env: { VITE_SENTRY_DSN: 'https://test@o0.ingest.sentry.invalid/1' },
       },
 });
