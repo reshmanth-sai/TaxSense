@@ -7,6 +7,8 @@ import { runApiSecurityGate, sendJson } from '../services/security/http.js';
 // own history, so hitting these means a caller is bypassing the UI.
 const MAX_MESSAGES = 30;
 const MAX_MESSAGE_CHARS = 4_000;
+// The model's hidden thinking counts towards this too, so a small cap would cut or empty normal answers.
+const MAX_REPLY_TOKENS = 8_192;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   let controller: AbortController | null = null;
@@ -74,16 +76,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         config: {
           systemInstruction: systemPrompt,
           temperature: 0.7,
+          maxOutputTokens: MAX_REPLY_TOKENS,
         },
         requestId,
         correlationId,
         signal: controller.signal,
       });
 
+      let cutShort = false;
       for await (const chunk of responseStream) {
         if (controller.signal.aborted) {
           break;
         }
+        cutShort ||= chunk.candidates?.[0]?.finishReason === 'MAX_TOKENS';
         const text = chunk.text;
         if (text) {
           res.write(`data: ${JSON.stringify({ text })}\n\n`);
@@ -97,6 +102,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return;
       }
 
+      if (cutShort) {
+        const text = '\n\n_This answer was cut short because it was too long. Please ask a narrower question._';
+        res.write(`data: ${JSON.stringify({ text })}\n\n`);
+      }
       res.write(`data: [DONE]\n\n`);
       res.end();
     } catch (modelError: any) {

@@ -90,7 +90,8 @@ export const AUTH_IP_RATE_LIMIT: RateLimitPolicy = {
 export const GUEST_BOOTSTRAP_RATE_LIMIT: RateLimitPolicy = {
   name: 'guest_bootstrap',
   prefix: 'taxsense:rl:guest_boot',
-  limit: 15,
+  // 60: people on one mobile network share an IP (see AUTH_IP_RATE_LIMIT), and each new visitor needs one.
+  limit: 60,
   windowSeconds: 900,
   windowSpec: '900 s',
   message: 'Too many guest session requests from this IP. Please try again shortly.',

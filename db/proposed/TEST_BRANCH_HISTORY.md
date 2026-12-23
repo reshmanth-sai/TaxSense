@@ -15,6 +15,8 @@ The branch is `hardening-test` (`br-crimson-shadow-bie9ckml`, endpoint `ep-holy-
 
 Only comments differ from the drafts. Applied to `hardening-test` on 2026-12-22 with `npm run db:migrate`, after the endpoint and branch marker checks. `tests/integration/migrations.test.ts` runs them from a production-like start (001 only, with data) and compares the result with this branch.
 
+`009_cleanup_index.sql` had no draft. Applied to `hardening-test` on 2026-12-23 with `runMigrations`, after the endpoint and branch marker checks; sha256 `f0683986e468caf8a8cbec5746959c261390969efe6e7f5040f696bd6c88e816`.
+
 Rules for the drafts:
 - **Forward-only.** A file listed here is never edited again; any further change is a new numbered draft.
 - `apply-forward-to-test-branch.mts` refuses to apply any file that is already listed.

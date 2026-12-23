@@ -105,6 +105,18 @@ describe('db/migrations from a production-like start', () => {
     expect(got).toEqual(await snapshot(main));
   });
 
+  it('has an index the account clean-up can use instead of reading every user', async () => {
+    const [, plan] = await scratch.transaction([
+      // The test table is tiny, so the planner would otherwise read it whole.
+      scratch.query('SET LOCAL enable_seqscan = off'),
+      scratch.query(`EXPLAIN SELECT 1 FROM public.users
+        WHERE last_login_at < now() - interval '24 months'
+          AND deletion_warned_at > last_login_at
+          AND deletion_warned_at < now() - interval '30 days'`),
+    ]);
+    expect(JSON.stringify(plan)).toContain('idx_users_cleanup');
+  });
+
   it('lets the app role sign in, save and delete, and nothing outside its own rows', async () => {
     const token = hex();
     const [login] = (await app.query('SELECT * FROM public.taxsense_login($1, $2, NULL, NULL, $3, NULL)', [
