@@ -26,6 +26,7 @@ import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { pathForStep, stepForPath, HOME_PATH } from './routes/stepRoutes';
 import { NotFoundPage } from './components/NotFoundPage';
+const LegalPage = lazy(() => import('./components/LegalPage'));
 import {
   DashboardCard,
   SectionHeader,
@@ -1013,6 +1014,15 @@ export default function App() {
   // Replaces the whole app, so nothing behind it can be read or used.
   if (logoutStatus === 'failed') {
     return <SignOutPendingDialog isRetrying={isSigningOut} onRetry={signOut} />;
+  }
+
+  // Before the HOME check: the back button can return here while currentStep is still 'HOME'.
+  if (location.pathname === '/privacy' || location.pathname === '/terms') {
+    return (
+      <Suspense fallback={null}>
+        <LegalPage document={location.pathname === '/privacy' ? 'privacy' : 'terms'} />
+      </Suspense>
+    );
   }
 
   // Prevent any unhydrated flash or flicker by deferring until state is resolved

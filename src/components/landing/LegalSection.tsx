@@ -58,14 +58,22 @@ const LegalCard: React.FC<LegalCardProps> = ({ icon, title, tone, delay = 0, chi
 
 const linkClass = 'text-blue-600 dark:text-blue-400 hover:underline';
 
-export const LegalSection: React.FC = React.memo(() => {
-  const lastUpdated = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+// Change this only when the policy text below changes.
+const LAST_UPDATED = '22 December 2026';
+
+interface LegalSectionProps {
+  /** Show one document as its own page (/privacy, /terms) instead of both. */
+  only?: 'privacy' | 'terms';
+}
+
+export const LegalSection: React.FC<LegalSectionProps> = React.memo(({ only }) => {
+  const Heading = only ? 'h1' : 'h2';
 
   return (
     <section className="py-24 md:py-28 px-6 max-w-5xl mx-auto space-y-24">
 
       {/* ---------------- Privacy Policy ---------------- */}
-      <div id="privacy-policy" className="scroll-mt-28 space-y-12">
+      {only !== 'terms' && <div id="privacy-policy" className="scroll-mt-28 space-y-12">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -77,13 +85,13 @@ export const LegalSection: React.FC = React.memo(() => {
             <Lock className="w-3.5 h-3.5" />
             <span>Privacy Policy</span>
           </div>
-          <h2 className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
+          <Heading className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
             What we do with your data
-          </h2>
+          </Heading>
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
             Six things, in plain English. Nothing here is a summary of a longer document — this is the whole policy.
           </p>
-          <p className="text-2xs font-mono uppercase tracking-widest text-slate-500 dark:text-slate-500">Last updated {lastUpdated}</p>
+          <p className="text-2xs font-mono uppercase tracking-widest text-slate-500 dark:text-slate-500">Last updated {LAST_UPDATED}</p>
         </motion.div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -106,10 +114,10 @@ export const LegalSection: React.FC = React.memo(() => {
             TaxSense is open source. Read the code or open an issue at <a href="https://github.com/reshmanth-sai/TaxSense" target="_blank" rel="noopener noreferrer" className={linkClass}>github.com/reshmanth-sai/TaxSense</a>.
           </LegalCard>
         </div>
-      </div>
+      </div>}
 
       {/* ---------------- Terms of Service ---------------- */}
-      <div id="terms-of-service" className="scroll-mt-28 space-y-12">
+      {only !== 'privacy' && <div id="terms-of-service" className="scroll-mt-28 space-y-12">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -121,9 +129,9 @@ export const LegalSection: React.FC = React.memo(() => {
             <FileCheck className="w-3.5 h-3.5" />
             <span>Terms of Service</span>
           </div>
-          <h2 className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
+          <Heading className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
             What TaxSense is, and isn't
-          </h2>
+          </Heading>
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
             Four commitments, and the one thing we need you to do before you file.
           </p>
@@ -143,7 +151,7 @@ export const LegalSection: React.FC = React.memo(() => {
             These terms are governed by the laws of India.
           </LegalCard>
         </div>
-      </div>
+      </div>}
 
     </section>
   );

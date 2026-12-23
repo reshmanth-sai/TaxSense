@@ -40,3 +40,21 @@ for (const { label, id } of [
       .toBeLessThan(5);
   });
 }
+
+// Google's sign-in setup needs a web address for each document.
+for (const { path, shown, hidden } of [
+  { path: '/privacy', shown: 'What we do with your data', hidden: "What TaxSense is, and isn't" },
+  { path: '/terms', shown: "What TaxSense is, and isn't", hidden: 'What we do with your data' },
+]) {
+  test(`${path} opens its own document and links home`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: shown })).toBeVisible();
+    await expect(page.getByRole('heading', { name: hidden })).toHaveCount(0);
+
+    await page.getByRole('link', { name: 'Back to TaxSense' }).click();
+    await expect(page.getByRole('heading', { name: 'The 4-Step Journey' })).toBeAttached();
+
+    await page.goBack();
+    await expect(page.getByRole('heading', { level: 1, name: shown })).toBeVisible();
+  });
+}
