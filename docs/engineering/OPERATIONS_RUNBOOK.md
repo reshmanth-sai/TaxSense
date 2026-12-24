@@ -1,6 +1,6 @@
 # TaxSense operations runbook
 
-For whoever deploys TaxSense or is on call for it. As of 2026-12-18 (wave 11). Nothing here has been rehearsed on staging yet; wave 12 does that.
+For whoever deploys TaxSense or is on call for it. As of 2026-12-24. Backup and restore, and the rollback checks in §4, have been rehearsed; pressing Instant Rollback on the live site has not.
 
 ## 1. Environment variables
 
@@ -51,13 +51,16 @@ After each release: `npm run smoke -- https://taxsenseindia.vercel.app`. It open
 1. Vercel → Project → Deployments → pick the last good production deployment → **Instant Rollback** (or **Promote to Production**). This changes no environment variables and no data.
 2. Check `GET /api/health` returns 200, then sign in once and load a workspace.
 
+- **Back to the site from before this release (`9e4f440`):** it has no sign-in and never touches the database, so it needs no database step and no extra settings. Saved work stays in the database and is there again after the next release. Someone with the app open keeps their figures but starts again from the first screen.
+- Rehearsed 2026-12-24, read-only: an earlier preview build (`1e3eeb3`) and that old live build both answered correctly at their own addresses, and guest figures survived a swap from old to new and from new to old without a crash.
+
 ### Database
 - Migrations only go forward; there are no down scripts. Every migration runs in one transaction, so a failed migration leaves nothing half-applied.
 - Before applying a migration to production, create a Neon branch (or note the time) so production can be restored to that point with Neon's branch restore.
 - **`npm run db:migrate` runs against whatever `DATABASE_URL` is, including the one in a local `.env`, and asks nothing.** Check the endpoint first. To rehearse, run `npx vitest run --config vitest.integration.config.ts tests/integration/migrations.test.ts`.
 - `003_least_privilege.sql` creates `taxsense_app` without a login. After the first production run, give it a password as the owner (`ALTER ROLE taxsense_app LOGIN PASSWORD …`; create it with SQL only, never in the Neon console, which would let it bypass RLS) and put its URL in `APP_DATABASE_URL`.
 - **The 002–008 release (workspace version, least-privilege role, RLS, login function, version grant, account deletion, idle sign-out)** ships together with the wave 10 app code:
-  - Rolling the app back to a build from before wave 10 needs `DATABASE_URL` (owner) in the runtime environment again, because older builds connect as the owner. Re-add it, redeploy the old build, and remove it again once the new build is back.
+  - Rolling the app back to a build of this branch from before wave 10 (none was ever released) needs `DATABASE_URL` (owner) in the runtime environment again, because older builds connect as the owner. Re-add it, redeploy the old build, and remove it again once the new build is back.
   - Rolling the database back instead (restoring the pre-release branch) drops every sign-in and workspace saved since the release. Prefer fixing forward.
 - `009_cleanup_index.sql` only adds an index. Builds from before it work with it, so an app rollback needs no database step.
 
