@@ -38,12 +38,14 @@ Local development reads `.env` (template: `.env.example`). Integration tests rea
 
 `GET /api/health` (rate-limited per IP):
 - **200**, `status: "ok"`: the database answered `SELECT 1` as the app login (which also passes the RLS role check), Redis answered, and Gemini, Google sign-in and session signing are configured.
-- **503**, `status: "degraded"`: at least one `dependencies` key is `false`. Each live check times out after 2 s.
+- **503**, `status: "degraded"`: at least one `dependencies` key is `false`. Each live check times out after 5 s (an idle Neon database can need more than 2 s to wake).
 - It does not call Gemini (a model call costs money and the endpoint is public). A Gemini outage shows up as AI errors in the logs, not here.
 
 Point an uptime monitor at it and alert on two consecutive non-200 answers.
 
-## 4. Rollback
+## 4. Release check and rollback
+
+After each release: `npm run smoke -- https://taxsenseindia.vercel.app`. It opens the public pages, the app code, the health check and the sign-in addresses. It makes no AI call and saves nothing. If it fails, roll back.
 
 ### App
 1. Vercel → Project → Deployments → pick the last good production deployment → **Instant Rollback** (or **Promote to Production**). This changes no environment variables and no data.
@@ -80,7 +82,7 @@ Point an uptime monitor at it and alert on two consecutive non-200 answers.
 
 ## 7. CI
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests: type check, unit tests, build, Tailwind class check, and `npm audit --omit=dev --audit-level=high`; a second job runs the stubbed end-to-end tests once per browser and keeps traces of any failure for 7 days. Integration tests are not in CI: they need the Neon test branch and Upstash credentials as repository secrets.
+`.github/workflows/ci.yml` runs on pushes to `main` and on pull requests (a branch without a pull request is not checked): type check, unit tests, build, Tailwind class check, and `npm audit --omit=dev --audit-level=high`; a second job runs the stubbed end-to-end tests once per browser (Safari and iPhone on macOS, because WebKit is too slow on GitHub's Linux machines) and keeps traces of any failure for 7 days. Integration tests are not in CI: they need the Neon test branch and Upstash credentials as repository secrets.
 
 ## 8. Form 16 accuracy test
 

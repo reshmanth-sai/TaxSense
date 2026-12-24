@@ -61,3 +61,22 @@ for (const { path, shown, hidden } of [
     await expect(page.getByRole('heading', { level: 1, name: shown })).toBeVisible();
   });
 }
+
+// Google would treat pages that all name the home page as their main address as copies of it.
+test('each public page has its own title and main address', async ({ page }) => {
+  const canonical = page.locator('link[rel="canonical"]');
+  for (const [path, title] of [
+    ['/', /^TaxSense — Old vs New/],
+    ['/privacy', 'Privacy Policy — TaxSense'],
+    ['/terms', 'Terms of Service — TaxSense'],
+    ['/start', 'Get Started — TaxSense'],
+  ] as const) {
+    await page.goto(path);
+    await expect(page).toHaveTitle(title);
+    await expect(canonical).toHaveCount(1);
+    await expect(canonical).toHaveAttribute('href', `https://taxsenseindia.vercel.app${path}`);
+  }
+  await page.goto('/no-such-page');
+  await expect(page.getByRole('heading').first()).toBeVisible();
+  await expect(canonical).toHaveCount(0);
+});

@@ -26,6 +26,7 @@ import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { pathForStep, stepForPath, HOME_PATH } from './routes/stepRoutes';
 import { NotFoundPage } from './components/NotFoundPage';
+import { usePageMeta } from './hooks/usePageMeta';
 const LegalPage = lazy(() => import('./components/LegalPage'));
 import {
   DashboardCard,
@@ -167,6 +168,7 @@ export default function App() {
 
   const navigate = useNavigate();
   const location = useLocation();
+  usePageMeta(location.pathname);
   const isNotFound = location.pathname !== HOME_PATH && stepForPath(location.pathname) === null;
 
   // Single choke point for every "go to step N" call in the app. Most real

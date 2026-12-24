@@ -179,7 +179,7 @@ describe('GET /api/health deep dependency checks', () => {
     expect(res.body.failedChecks).toEqual(['redis']);
   });
 
-  it('returns 503 within 2000 ms and clears timers when a database query never resolves', async () => {
+  it('returns 503 within 5000 ms and clears timers when a database query never resolves', async () => {
     vi.useFakeTimers();
 
     setDbExecutorForTests(createMockDbExecutor(() => new Promise(() => {})));
@@ -189,7 +189,7 @@ describe('GET /api/health deep dependency checks', () => {
     const res = createMockResponse();
 
     const pending = healthHandler(req, res);
-    await vi.advanceTimersByTimeAsync(2050);
+    await vi.advanceTimersByTimeAsync(5050);
     await pending;
 
     expect(res.statusCode).toBe(503);
@@ -204,7 +204,7 @@ describe('GET /api/health deep dependency checks', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('runs database and redis pings in parallel within a single 2000 ms window', async () => {
+  it('runs database and redis pings in parallel, not one after the other', async () => {
     vi.useFakeTimers();
 
     setDbExecutorForTests(

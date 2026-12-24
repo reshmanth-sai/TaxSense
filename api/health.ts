@@ -12,7 +12,8 @@ import { isSessionSecretConfigured } from '../services/security/session.js';
 import { logEvent } from '../services/log.js';
 import { applyRequestId, sendJson } from '../services/security/http.js';
 
-const DEPENDENCY_PING_TIMEOUT_MS = 2000;
+// The free Neon database sleeps when idle; waking it has taken over 2 s, which is not an outage.
+const DEPENDENCY_PING_TIMEOUT_MS = 5000;
 
 function isAiConfigured(): boolean {
   try {

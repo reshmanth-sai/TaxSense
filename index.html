@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TaxSense — Old vs New Tax Regime Calculator (AY 2026-27)</title>
     <meta name="description" content="Compare Old vs New tax regimes for AY 2026-27 in seconds. Upload your Form 16 or type your salary, find missed 80C and 80D deductions, and see your refund — no account required." />
-    <link rel="canonical" href="https://taxsenseindia.vercel.app/" />
+    <!-- The main address (canonical link) is set per page in src/hooks/usePageMeta.ts. -->
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -26,6 +26,20 @@
     <meta name="twitter:image" content="https://taxsenseindia.vercel.app/og.png" />
     <meta name="twitter:title" content="TaxSense — Old vs New Tax Regime Calculator (AY 2026-27)" />
     <meta name="twitter:description" content="Compare Old vs New tax regimes for AY 2026-27 in seconds. Upload your Form 16 or type your salary, find missed 80C and 80D deductions, and see your refund — no account required." />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "TaxSense",
+        "url": "https://taxsenseindia.vercel.app/",
+        "description": "Compares the old and new Indian income tax regimes for AY 2026-27 from a Form 16 or typed figures.",
+        "applicationCategory": "FinanceApplication",
+        "operatingSystem": "Any",
+        "inLanguage": "en-IN",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "INR" }
+      }
+    </script>
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
