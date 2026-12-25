@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" role="img" aria-label="On a salary of ₹15,00,000, old regime tax falls as deductions grow and drops below the new regime's ₹97,500 at about ₹5,44,000 of deductions.">
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<path d="M40 9L47 0L54 9L61 0L68 9L75 0L82 9L89 0L96 9L103 0L110 9L117 0L124 9L131 0L138 9L145 0L152 9L159 0L166 9L173 0L180 9L187 0L194 9L201 0L208 9L215 0L222 9L229 0L236 9L243 0L250 9L257 0L264 9L271 0L278 9L285 0L292 9L299 0L306 9L313 0L320 9L327 0L334 9L341 0L348 9L355 0L362 9L369 0L376 9L383 0L390 9L397 0L404 9L411 0L418 9L425 0L432 9L439 0L446 9L453 0L460 9L467 0L474 9L481 0L488 9L495 0L502 9L509 0L516 9L523 0L530 9L537 0L544 9L551 0L558 9L565 0L572 9L579 0L586 9L593 0L600 9V480H40Z" fill="#F6F3EA"/>
+<text x="72" y="54" font-size="22" font-weight="700" fill="#1D2421">What would it take for OLD to win?</text>
+<text x="72" y="82" font-size="16" fill="#5F6763">Tax on ₹15,00,000 as deductions grow</text>
+<path d="M72 400H568" stroke="#1D2421" stroke-width="1.5"/>
+<path d="M409.3 400V306.0" stroke="#0B7343" stroke-width="1.5" stroke-dasharray="5 4"/>
+<path d="M72 306.0H568" stroke="#0B7343" stroke-width="4"/>
+<path d="M72.0 151.8L78.2 154.8L84.4 157.8L90.6 160.8L96.8 163.8L103.0 166.8L109.2 169.8L115.4 172.9L121.6 175.9L127.8 178.9L134.0 181.9L140.2 184.9L146.4 187.9L152.6 190.9L158.8 193.9L165.0 196.9L171.2 199.9L177.4 202.9L183.6 205.9L189.8 209.0L196.0 212.0L202.2 215.0L208.4 218.0L214.6 221.0L220.8 224.0L227.0 227.0L233.2 230.0L239.4 233.0L245.6 236.0L251.8 239.0L258.0 242.1L264.2 245.1L270.4 248.1L276.6 251.1L282.8 254.1L289.0 257.1L295.2 260.1L301.4 263.1L307.6 266.1L313.8 269.1L320.0 272.1L326.2 275.1L332.4 278.2L338.6 281.2L344.8 284.2L351.0 287.2L357.2 289.2L363.4 291.2L369.6 293.2L375.8 295.2L382.0 297.2L388.2 299.2L394.4 301.2L400.6 303.2L406.8 305.2L413.0 307.2L419.2 309.2L425.4 311.2L431.6 313.3L437.8 315.3L444.0 317.3L450.2 319.3L456.4 321.3L462.6 323.3L468.8 325.3L475.0 327.3L481.2 329.3L487.4 331.3L493.6 333.3L499.8 335.3L506.0 337.3L512.2 339.3L518.4 341.3L524.6 343.3L530.8 345.3L537.0 347.4L543.2 349.4L549.4 351.4L555.6 353.4L561.8 355.4L568.0 357.4" fill="none" stroke="#1D2421" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="180.5" cy="204.4" r="7" fill="#1D2421" stroke="#F6F3EA" stroke-width="2"/>
+<circle cx="409.3" cy="306.0" r="7" fill="#0B7343" stroke="#F6F3EA" stroke-width="2"/>
+<text x="194.5" y="194.44285714285715" font-size="17" font-weight="700" fill="#1D2421">OLD ₹2,02,800, this receipt</text>
+<text x="72" y="331.9821428571429" font-size="17" font-weight="700" fill="#0B7343">NEW ₹97,500, flat</text>
+<text x="409.28000000000003" y="424" font-size="17" text-anchor="middle" font-weight="700" fill="#0B7343">₹5,44,000</text>
+<text x="72" y="424" font-size="16" fill="#5F6763">₹0</text>
+<text x="568" y="424" font-size="16" text-anchor="end" fill="#5F6763">₹8,00,000</text>
+<text x="320" y="454" font-size="16" text-anchor="middle" fill="#5F6763">deductions claimed, besides the standard one</text>
+</g>
+</svg>

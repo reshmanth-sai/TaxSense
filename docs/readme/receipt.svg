@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 650" role="img" aria-label="Receipt for an example salary of ₹15,00,000 with ₹1,50,000 under 80C and ₹25,000 under 80D. Old regime tax ₹2,02,800. New regime tax ₹97,500.">
+<style>
+@keyframes feed{0%{transform:translateY(470px)}2.86%{transform:translateY(436px)}7.14%{transform:translateY(436px)}10.00%{transform:translateY(402px)}14.29%{transform:translateY(402px)}17.14%{transform:translateY(368px)}21.43%{transform:translateY(368px)}24.29%{transform:translateY(334px)}28.57%{transform:translateY(334px)}31.43%{transform:translateY(300px)}35.71%{transform:translateY(300px)}38.57%{transform:translateY(266px)}42.86%{transform:translateY(266px)}45.71%{transform:translateY(244px)}50.00%{transform:translateY(244px)}52.86%{transform:translateY(210px)}57.14%{transform:translateY(210px)}60.00%{transform:translateY(176px)}64.29%{transform:translateY(176px)}67.14%{transform:translateY(154px)}71.43%{transform:translateY(154px)}74.29%{transform:translateY(112px)}78.57%{transform:translateY(112px)}81.43%{transform:translateY(90px)}85.71%{transform:translateY(90px)}88.57%{transform:translateY(52px)}92.86%{transform:translateY(52px)}95.71%{transform:translateY(0px)}100%{transform:translateY(0)}}
+@keyframes ring{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+.paper{animation:feed 6s linear .6s backwards}
+.ring{stroke-dasharray:1;animation:ring .6s ease-out 6.9s backwards}
+@media (prefers-reduced-motion:reduce){.paper,.ring{animation:none}}
+</style>
+<clipPath id="out"><rect width="640" height="620"/></clipPath>
+<g clip-path="url(#out)"><g class="paper" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">
+<path d="M40 9L47 0L54 9L61 0L68 9L75 0L82 9L89 0L96 9L103 0L110 9L117 0L124 9L131 0L138 9L145 0L152 9L159 0L166 9L173 0L180 9L187 0L194 9L201 0L208 9L215 0L222 9L229 0L236 9L243 0L250 9L257 0L264 9L271 0L278 9L285 0L292 9L299 0L306 9L313 0L320 9L327 0L334 9L341 0L348 9L355 0L362 9L369 0L376 9L383 0L390 9L397 0L404 9L411 0L418 9L425 0L432 9L439 0L446 9L453 0L460 9L467 0L474 9L481 0L488 9L495 0L502 9L509 0L516 9L523 0L530 9L537 0L544 9L551 0L558 9L565 0L572 9L579 0L586 9L593 0L600 9V620H40Z" fill="#F6F3EA"/>
+<text x="320" y="60" font-size="32" text-anchor="middle" font-weight="700" fill="#1D2421">TAXSENSE</text>
+<text x="320" y="90" font-size="19" text-anchor="middle" fill="#1D2421">One salary, worked out twice</text>
+<text x="320" y="116" font-size="16" text-anchor="middle" fill="#5F6763">AY 2026-27 · example, age under 60</text>
+<path d="M72 138H568" stroke="#1D2421" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="72" y="172" font-size="19" font-weight="700" fill="#1D2421"></text><text x="420" y="172" font-size="19" text-anchor="end" font-weight="700" fill="#1D2421">OLD</text><text x="568" y="172" font-size="19" text-anchor="end" font-weight="700" fill="#1D2421">NEW</text>
+<text x="72" y="206" font-size="19" fill="#1D2421">Salary</text><text x="420" y="206" font-size="19" text-anchor="end" fill="#1D2421">15,00,000</text><text x="568" y="206" font-size="19" text-anchor="end" fill="#1D2421">15,00,000</text>
+<text x="72" y="240" font-size="19" fill="#1D2421">Standard deduction</text><text x="420" y="240" font-size="19" text-anchor="end" fill="#1D2421">-50,000</text><text x="568" y="240" font-size="19" text-anchor="end" fill="#1D2421">-75,000</text>
+<text x="72" y="274" font-size="19" fill="#1D2421">80C investments</text><text x="420" y="274" font-size="19" text-anchor="end" fill="#1D2421">-1,50,000</text><text x="568" y="274" font-size="19" text-anchor="end" fill="#1D2421">not allowed</text>
+<text x="72" y="308" font-size="19" fill="#1D2421">80D health cover</text><text x="420" y="308" font-size="19" text-anchor="end" fill="#1D2421">-25,000</text><text x="568" y="308" font-size="19" text-anchor="end" fill="#1D2421">not allowed</text>
+<text x="72" y="342" font-size="19" font-weight="700" fill="#1D2421">Taxable income</text><text x="420" y="342" font-size="19" text-anchor="end" font-weight="700" fill="#1D2421">12,75,000</text><text x="568" y="342" font-size="19" text-anchor="end" font-weight="700" fill="#1D2421">14,25,000</text>
+<path d="M72 364H568" stroke="#1D2421" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="72" y="398" font-size="19" fill="#1D2421">Tax from slabs</text><text x="420" y="398" font-size="19" text-anchor="end" fill="#1D2421">1,95,000</text><text x="568" y="398" font-size="19" text-anchor="end" fill="#1D2421">93,750</text>
+<text x="72" y="432" font-size="19" fill="#1D2421">Cess, 4%</text><text x="420" y="432" font-size="19" text-anchor="end" fill="#1D2421">7,800</text><text x="568" y="432" font-size="19" text-anchor="end" fill="#1D2421">3,750</text>
+<path d="M72 454H568" stroke="#1D2421" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="72" y="496" font-size="24" font-weight="700" fill="#1D2421">TAX</text><text x="420" y="496" font-size="24" text-anchor="end" font-weight="700" fill="#1D2421">₹2,02,800</text><text x="568" y="496" font-size="24" text-anchor="end" font-weight="700" fill="#1D2421">₹97,500</text>
+<path d="M72 518H568" stroke="#1D2421" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="320" y="556" font-size="19" text-anchor="middle" font-weight="700" fill="#1D2421">Same person. ₹1,05,300 apart.</text>
+<text x="320" y="586" font-size="16" text-anchor="middle" fill="#5F6763">Estimate. Printed by the app’s own tax engine.</text>
+<path class="ring" pathLength="1" d="M562 465C500 456 440 466 442 488C444 511 580 513 586 488C588 470 540 460 490 463" fill="none" stroke="#0B7343" stroke-width="3.5" stroke-linecap="round"/>
+</g></g>
+<rect x="14" y="616" width="612" height="30" rx="8" fill="#38423E"/>
+<rect x="34" y="616" width="572" height="5" fill="#121715"/>
+<circle cx="600" cy="633" r="4" fill="#16E27A"/>
+</svg>
