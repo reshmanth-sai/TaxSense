@@ -19,6 +19,7 @@
     "db:backup": "tsx scripts/db-backup.ts",
     "db:restore": "tsx scripts/db-backup.ts restore",
     "smoke": "node scripts/smoke.mjs",
+    "tax": "tsx scripts/tax.ts",
     "eval:chat": "tsx scripts/eval-chat.ts",
     "eval:form16": "tsx scripts/eval-form16.ts"
   },
