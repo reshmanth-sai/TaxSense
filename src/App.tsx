@@ -280,7 +280,6 @@ export default function App() {
   const [sessionTimeLeft, setSessionTimeLeft] = useState(900);
 
   // Form 16 extraction UI state
-  const [extractedData, setExtractedData] = useState<Partial<TaxData> | null>(null);
   const [isExtracting, setIsExtracting] = useState(false);
   const [showConfirmScreen, setShowConfirmScreen] = useState(false);
 
@@ -294,7 +293,6 @@ export default function App() {
 
   const closeConfirmScreen = useCallback(() => {
     setShowConfirmScreen(false);
-    setExtractedData(null);
   }, []);
   // Escape must not discard an AI extraction the user has not reviewed; Cancel still does.
   const confirmDialogRef = useDialog(showConfirmScreen, () => {});
@@ -1434,7 +1432,6 @@ export default function App() {
                             </h2>
                             <Suspense fallback={<div className="h-96 bg-slate-900/10 animate-pulse rounded-2xl" />}>
                               <ExtractionConfirm
-                                extractedData={extractedData}
                                 onConfirm={acceptExtractedData}
                                 onCancel={closeConfirmScreen}
                                 isProcessing={isExtracting}

@@ -44,6 +44,22 @@ test('digital Form 16 PDF is read on the device with zero extract API calls', as
     )
     .toEqual(expect.arrayContaining(['2400000']));
 
+  // Each figure that was read is shown beside its box. This PDF has no provident fund figure.
+  const readings = confirmDialog.getByTestId('form16-reading');
+  await expect(readings).toHaveCount(5);
+  await expect(readings.nth(1)).toHaveText('₹24,00,000');
+  await expect(readings.filter({ hasText: 'Not detected' })).toHaveCount(1);
+  await expect(readings.nth(3)).toHaveText('Not detected');
+  await expect(confirmDialog.getByText(/action required/i)).toHaveCount(0);
+
+  // Reopening keeps the user's correction and still shows what the document said.
+  await confirmDialog.getByLabel('Gross salary', { exact: true }).fill('2500000');
+  await confirmDialog.getByRole('button', { name: 'Confirm & Start Chat Copilot', exact: true }).click();
+  await openSidebarItem(page, 'Document Vault');
+  await viewExtractedBtn.click();
+  await expect(confirmDialog.getByLabel('Gross salary', { exact: true })).toHaveValue('2500000');
+  await expect(readings.nth(1)).toHaveText('₹24,00,000');
+
   expect(extractRequests).toEqual([]);
 });
 

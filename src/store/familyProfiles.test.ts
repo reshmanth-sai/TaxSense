@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { sanitizeWorkspacePayload } from '../../services/db/authRepository';
 import { workspaceSnapshot } from '../services/CloudWorkspaceSync';
 import { defaultChatHistory, emptyProfileData, useTaxStore } from './useTaxStore';
+import { mapExtractionToStore } from '../components/vault/extractionMapping';
 
 it('adding a family member keeps the current person\'s figures', () => {
   const store = useTaxStore.getState;
@@ -38,14 +39,16 @@ it('each person keeps their own chat, and Form 16 text never follows a switch', 
   const [first] = store().taxProfiles;
   store().switchProfile(first.id);
   const mine = { role: 'user' as const, content: 'my salary is 15 lakh' };
-  useTaxStore.setState({ chatHistory: [mine], rawForm16Text: 'FIRST PERSON FORM 16' });
+  useTaxStore.setState({ chatHistory: [mine], rawForm16Text: 'FIRST PERSON FORM 16', form16Reading: mapExtractionToStore({ grossSalary: 1_500_000 }) });
 
   store().switchProfile(first.id);
   expect(store().rawForm16Text).toBe('FIRST PERSON FORM 16');
+  expect(store().form16Reading?.income.grossSalary).toBe(1_500_000);
 
   store().addTaxProfile({ ...first, id: 'aunt', name: 'Aunt', relation: 'Dependent', chatHistory: undefined });
   expect(store().chatHistory).toEqual(defaultChatHistory);
   expect(store().rawForm16Text).toBe('');
+  expect(store().form16Reading).toBeNull();
 
   // A reply that arrives after the switch belongs to the person who asked.
   store().addChatMessage({ role: 'assistant', content: 'late reply' }, first.id);
@@ -53,8 +56,10 @@ it('each person keeps their own chat, and Form 16 text never follows a switch', 
   store().addChatMessage({ role: 'user', content: 'aunt question' }, 'aunt');
 
   store().setRawForm16Text('AUNT FORM 16');
+  store().setForm16Reading(mapExtractionToStore({ grossSalary: 900_000 }));
   store().switchProfile(first.id);
   expect(store().rawForm16Text).toBe('');
+  expect(store().form16Reading).toBeNull();
   expect(store().chatHistory).toEqual([mine, { role: 'assistant', content: 'late reply' }]);
 
   store().switchProfile('aunt');

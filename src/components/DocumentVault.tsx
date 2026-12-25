@@ -158,6 +158,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   const updateUploadedFile = useTaxStore((state) => state.updateUploadedFile);
   const clearUploadedFiles = useTaxStore((state) => state.clearUploadedFiles);
   const setRawForm16Text = useTaxStore((state) => state.setRawForm16Text);
+  const setForm16Reading = useTaxStore((state) => state.setForm16Reading);
 
   const [dragActive, setDragActive] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -287,7 +288,8 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
   };
 
   const validateAndStoreTaxData = (data: any, fileName: string, fileSize: string, rawText: string, pages: number = 1) => {
-    const { income, deductions } = mapExtractionToStore(data);
+    const reading = mapExtractionToStore(data);
+    const { income, deductions } = reading;
 
     // Update Zustand store (single source of truth)
     setIncomeProfile(income);
@@ -317,6 +319,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     });
 
     setRawForm16Text(rawText);
+    setForm16Reading(reading);
     onFileUpload(rawText);
   };
 
@@ -802,6 +805,7 @@ export default function DocumentVault({ onFileUpload, setActiveStep, onViewExtra
     removeUploadedFile(id);
     // Clear calculations to empty if no files remain
     if (uploadedFiles.length <= 1) {
+      setForm16Reading(null);
       setIngestionState('IDLE');
       setBackgroundProgress(0);
       setBackgroundProcessing(false);

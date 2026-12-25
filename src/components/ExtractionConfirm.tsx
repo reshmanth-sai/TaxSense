@@ -22,14 +22,32 @@ import {
 } from 'lucide-react';
 
 interface ExtractionConfirmProps {
-  extractedData: Partial<TaxData> | null;
   onConfirm: (confirmedData: TaxData) => void;
   onCancel: () => void;
   isProcessing: boolean;
 }
 
+/** What the document said, beside the box the user can correct. Hidden when no reading is held, e.g. after a refresh. */
+function Form16Reading({ value }: { value: string | number | undefined }) {
+  if (value === undefined) return null;
+  return (
+    <div className="flex items-center gap-1.5 mt-1">
+      <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">In Form 16:</span>
+      <span
+        data-testid="form16-reading"
+        className={`text-[9px] px-2 py-0.5 rounded border ${
+          value
+            ? 'font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/5 border-emerald-500/10'
+            : 'font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] border-slate-200 dark:border-white/[0.04]'
+        }`}
+      >
+        {!value ? 'Not detected' : typeof value === 'number' ? formatINR(value) : `"${value}"`}
+      </span>
+    </div>
+  );
+}
+
 export default function ExtractionConfirm({
-  extractedData,
   onConfirm,
   onCancel,
   isProcessing,
@@ -39,9 +57,11 @@ export default function ExtractionConfirm({
   const storeConfirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const setStep = useTaxStore((state) => state.setStep);
 
-  // Initialize interactive local state with parsed data falling back to store values
+  const reading = useTaxStore((state) => state.form16Reading);
+
+  // The profile already holds the reading plus any later correction, so the boxes start from it alone.
   const initialValues = initialConfirmValues(
-    extractedData,
+    null,
     storeIncomeProfile,
     storeConfirmedDeductions
   );
@@ -107,10 +127,10 @@ export default function ExtractionConfirm({
 
     // Build the confirmed complete TaxData structure
     const confirmedData: TaxData = {
-      assessmentYear: extractedData?.assessmentYear || '2026-27',
+      assessmentYear: '2026-27',
       grossSalary,
       hraExemption,
-      ltaExemption: extractedData?.ltaExemption || 0,
+      ltaExemption: 0,
       standardDeductionOld: 50000,
       standardDeductionNew: 75000,
       otherIncome,
@@ -170,7 +190,7 @@ export default function ExtractionConfirm({
           </div>
         </div>
         <span className="text-xs font-mono px-3.5 py-1 bg-slate-100 dark:bg-white/[0.03] border border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 font-bold rounded-full">
-          AY {extractedData?.assessmentYear || '2026-27'}
+          AY 2026-27
         </span>
       </div>
 
@@ -181,7 +201,7 @@ export default function ExtractionConfirm({
           <div className="space-y-1">
             <h5 className="text-xs font-bold text-amber-900 dark:text-amber-200">Manual verification required</h5>
             <p className="text-[11px] leading-relaxed font-semibold">
-              Our Form 16 AI extractor identified some missing, unreadable, or zero fields in your document. Please verify and manually input your correct <strong>Gross Salary</strong> and <strong>TDS</strong> values in the highlighted fields below.
+              <strong>Gross Salary</strong> or <strong>TDS</strong> is missing or zero. Please check your Form 16 and fill in the highlighted fields below.
             </p>
           </div>
         </div>
@@ -190,7 +210,7 @@ export default function ExtractionConfirm({
       {/* Main Form Rows */}
       <div className="space-y-5">
         <h4 className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b border-slate-200 dark:border-white/[0.04] pb-1.5 mb-2 text-left">
-          AI Extracted Parameters vs Manual Corrections
+          Form 16 figures and your corrections
         </h4>
 
         {/* 1. Employer Name Row */}
@@ -201,18 +221,7 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Employer Name</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Company name listed on your Form 16 Annexure</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.employerName ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10">
-                  "{extractedData.employerName}"
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.income.employerName} />
           </div>
           <div className="md:col-span-7">
             <input
@@ -241,18 +250,7 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Gross Salary (Section 17)</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Annual base pay inclusive of allowances and taxable perks</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.grossSalary ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-450 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-mono">
-                  {formatINR(extractedData.grossSalary)}
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.income.grossSalary} />
           </div>
           <div className="md:col-span-7">
             <div className="relative">
@@ -285,18 +283,7 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">TDS Deducted (Sec 192)</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Total income tax deposited on your behalf by your employer</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.tdsDeducted ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-500 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-mono">
-                  {formatINR(extractedData.tdsDeducted)}
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.income.tdsDeducted} />
           </div>
           <div className="md:col-span-7">
             <div className="relative">
@@ -329,18 +316,7 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">PF Contribution (80C Eligible)</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Employee Provident Fund deducted from your base pay (annualized)</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.deduction80C ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-500 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-mono">
-                  {formatINR(extractedData.deduction80C)}
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.income.pfContribution} />
           </div>
           <div className="md:col-span-7">
             <div className="relative">
@@ -357,7 +333,7 @@ export default function ExtractionConfirm({
             </div>
             {isPfContributionEmpty && (
               <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-slate-600 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02] border border-slate-200 dark:border-white/[0.04] px-2 py-0.5 rounded mt-1.5">
-                ⚠️ Action Required: Please fill manually
+                Leave blank if it does not apply
               </span>
             )}
           </div>
@@ -371,18 +347,7 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">HRA Exemption (Section 10(13A))</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Exempt part of House Rent Allowance under Section 10(13A), as used in the tax calculation</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.hraExemption ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-500 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-mono">
-                  {formatINR(extractedData.hraExemption)}
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.deductions['HRA exemption']} />
           </div>
           <div className="md:col-span-7">
             <div className="relative">
@@ -399,7 +364,7 @@ export default function ExtractionConfirm({
             </div>
             {isHraExemptionEmpty && (
               <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-slate-600 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02] border border-slate-200 dark:border-white/[0.04] px-2 py-0.5 rounded mt-1.5">
-                ⚠️ Action Required: Please fill manually
+                Leave blank if it does not apply
               </span>
             )}
           </div>

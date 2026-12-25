@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { TaxData, CapitalGainsSummary, TaxpayerDetails } from '../types';
 import { buildTaxData, calculateTax, limit80D } from '../utils/taxCalculator';
 import { lotsFromTransactions } from '../utils/capitalGains/fifoEngine';
+import type { MappedExtractionResult } from '../components/vault/extractionMapping';
 
 // K11-FU1: the cloud copy leaves out lots; rebuild them from the trades exactly as the upload does.
 function withLots<T>(profile: T): T {
@@ -255,6 +256,9 @@ export interface TaxStoreState {
   setBackgroundProgress: (pct: number) => void;
   rawForm16Text?: string;
   setRawForm16Text: (text: string) => void;
+  /** What the last Form 16 said, before any correction. In memory only, like the raw text. */
+  form16Reading: MappedExtractionResult | null;
+  setForm16Reading: (reading: MappedExtractionResult | null) => void;
   activeStep: number;
   setActiveStep: (step: number) => void;
   user: UserProfile | null;
@@ -488,6 +492,7 @@ export const useTaxStore = create<TaxStoreState>()(
             ...openProfile(target),
             // Kept in memory only, so it is dropped rather than stored per person.
             rawForm16Text: profileId === state.activeProfileId ? state.rawForm16Text : '',
+            form16Reading: profileId === state.activeProfileId ? state.form16Reading : null,
           };
         }),
 
@@ -496,6 +501,7 @@ export const useTaxStore = create<TaxStoreState>()(
           taxProfiles: [...withActiveProfileSaved(state), newProfile],
           ...openProfile(newProfile),
           rawForm16Text: '',
+          form16Reading: null,
         })),
 
       isPrivacyBlurred: false,
@@ -520,7 +526,9 @@ export const useTaxStore = create<TaxStoreState>()(
       incognito: typeof window !== 'undefined' ? sessionStorage.getItem('taxsense_incognito') === 'true' : false,
       isFloatingAIChatOpen: false,
       rawForm16Text: '',
+      form16Reading: null,
       setRawForm16Text: (text) => set({ rawForm16Text: text }),
+      setForm16Reading: (reading) => set({ form16Reading: reading }),
       activeStep: 2,
       setActiveStep: (step) => {
         const stepMap: Record<number, CurrentStep> = {
@@ -559,6 +567,7 @@ export const useTaxStore = create<TaxStoreState>()(
           taxProfiles: state.authMode === 'GOOGLE' ? defaultTaxProfiles : state.taxProfiles,
           activeProfileId: state.authMode === 'GOOGLE' ? 'self' : state.activeProfileId,
           rawForm16Text: '',
+          form16Reading: null,
         }));
       },
       hydrateCloudWorkspace: (workspace, user) => {
@@ -584,6 +593,7 @@ export const useTaxStore = create<TaxStoreState>()(
             : emptyTaxProfiles,
           activeProfileId: typeof data.activeProfileId === 'string' ? data.activeProfileId : 'self',
           rawForm16Text: '',
+          form16Reading: null,
           ingestionState: 'IDLE',
           isBackgroundProcessing: false,
           backgroundProgress: 0,
@@ -784,6 +794,7 @@ export const useTaxStore = create<TaxStoreState>()(
           incognito: false,
           isFloatingAIChatOpen: false,
           rawForm16Text: '',
+          form16Reading: null,
           user: null,
           authMode: null,
           taxProfiles: defaultTaxProfiles,
@@ -822,6 +833,7 @@ export const useTaxStore = create<TaxStoreState>()(
           isPrivacyBlurred: false,
           isFloatingAIChatOpen: false,
           rawForm16Text: '',
+          form16Reading: null,
           user: null,
           authMode: null,
           taxProfiles: defaultTaxProfiles,
