@@ -114,11 +114,11 @@ export const AIFilingReadinessEngine: React.FC<AIFilingReadinessEngineProps> = (
                   : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
               }`}>
                 <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${readinessPct === 100 ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                {readinessPct === 100 ? 'Ready to File' : 'Almost Ready'}
+                {readinessPct === 100 ? 'All Filled In' : 'Incomplete'}
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Tracks which parts of your return are filled in and verified before submission.
+              Tracks which parts of your return are filled in. It does not check the figures themselves.
             </p>
           </div>
         </div>
@@ -230,7 +230,7 @@ export const AIFilingReadinessEngine: React.FC<AIFilingReadinessEngineProps> = (
                       ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
                       : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
                   }`}>
-                    {item.verified ? 'Verified' : 'Needs Review'}
+                    {item.verified ? 'Entered' : 'Missing'}
                   </span>
                 </div>
               ))}

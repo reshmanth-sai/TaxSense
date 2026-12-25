@@ -1,199 +1,590 @@
-// This lives outside api/ (Vercel's own recommendation) so it's never at risk
-// of being picked up as its own Serverless Function.
-//
-// Request routing on Vercel is filesystem-first: a rewrite in vercel.json can
-// never override a request path that already matches a real file, so a
-// request to /api/chat is served directly by api/chat.ts, not by the
-// vercel.json rewrite to api/index.ts (and therefore not by server.ts). That
-// means this is the layer that actually has to carry request throttling for
-// it to do anything in production -- express-rate-limit in server.ts only
-// ever runs for local dev / local Node hosting.
-//
-// This is a plain in-memory counter, not a distributed store: a cold
-// serverless instance starts back at zero, and warm instances only share
-// state with requests that happen to land on the same one. That's a real gap
-// under multi-instance scaling, but it's strictly better than the previous
-// state, which was no throttling at all on the endpoints Vercel actually
-// serves.
+import { redactLogText } from './log.js';
+import { Ratelimit } from '@upstash/ratelimit';
+import { Redis } from '@upstash/redis';
+import crypto from 'node:crypto';
+import net from 'node:net';
+import {
+  enforceSameOrigin,
+  MinimalHeaderRequest,
+  MinimalHeaderResponse,
+} from './security/origin.js';
 
-interface Bucket {
-  count: number;
-  resetAt: number;
+export { enforceSameOrigin };
+
+export interface RateLimitPolicy {
+  name: string;
+  prefix: string;
+  limit: number;
+  windowSeconds: number;
+  windowSpec: `${number} s` | `${number} m` | `${number} h` | `${number} d`;
+  message: string;
+  failMode: 'closed' | 'open';
 }
 
-const buckets = new Map<string, Bucket>();
+export interface RateLimitDecision {
+  allowed: boolean;
+  limit: number;
+  remaining: number;
+  resetMs: number;
+}
 
-// Memory safeguard: bound in-memory rate-limit buckets to prevent memory exhaustion DoS
-const MAX_BUCKETS = 10_000;
-let lastPrune = Date.now();
-const PRUNE_INTERVAL_MS = 60_000; // prune at most once every 60 seconds
+export interface DistributedRateLimitBackend {
+  limit(policy: RateLimitPolicy, identifier: string): Promise<RateLimitDecision>;
+  setKey(key: string, value: string, ttlSeconds: number): Promise<void>;
+  getKey(key: string): Promise<string | null>;
+  consumeKey?(key: string): Promise<string | null>;
+}
 
-export function pruneExpiredBuckets(now = Date.now()): void {
-  if (now - lastPrune < PRUNE_INTERVAL_MS && buckets.size < MAX_BUCKETS) {
-    return;
-  }
-  lastPrune = now;
+export const SESSION_READ_RATE_LIMIT: RateLimitPolicy = {
+  name: 'session_read',
+  prefix: 'taxsense:rl:session_read',
+  limit: 60,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many session verification requests. Please slow down.',
+  failMode: 'closed',
+};
 
-  for (const [key, bucket] of buckets.entries()) {
-    if (now >= bucket.resetAt) {
-      buckets.delete(key);
-    }
-  }
+export const LOGOUT_RATE_LIMIT: RateLimitPolicy = {
+  name: 'logout',
+  prefix: 'taxsense:rl:logout',
+  limit: 30,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many logout requests. Please wait a minute.',
+  // Open: a Redis outage must not stop a Google session being revoked in the database.
+  failMode: 'open',
+};
 
-  // Hard eviction safeguard if still over cap
-  if (buckets.size > MAX_BUCKETS) {
-    let toDelete = buckets.size - MAX_BUCKETS;
-    for (const key of buckets.keys()) {
-      buckets.delete(key);
-      if (--toDelete <= 0) break;
-    }
+export const OIDC_NONCE_RATE_LIMIT: RateLimitPolicy = {
+  name: 'oidc_nonce',
+  prefix: 'taxsense:rl:oidc_nonce',
+  limit: 30,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many sign-in initialization requests. Please wait a minute.',
+  failMode: 'closed',
+};
+
+export const HEALTH_RATE_LIMIT: RateLimitPolicy = {
+  name: 'health',
+  prefix: 'taxsense:rl:health',
+  limit: 60,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many health check requests. Please slow down.',
+  failMode: 'open',
+};
+
+export const AUTH_IP_RATE_LIMIT: RateLimitPolicy = {
+  name: 'auth_ip',
+  prefix: 'taxsense:rl:auth',
+  // 30, not 10: many Indian mobile users share one carrier IP (CGNAT), so 10 locked out real people.
+  limit: 30,
+  windowSeconds: 900,
+  windowSpec: '900 s',
+  message: 'Too many authentication attempts. Please try again in 15 minutes.',
+  failMode: 'closed',
+};
+
+export const GUEST_BOOTSTRAP_RATE_LIMIT: RateLimitPolicy = {
+  name: 'guest_bootstrap',
+  prefix: 'taxsense:rl:guest_boot',
+  // 60: people on one mobile network share an IP (see AUTH_IP_RATE_LIMIT), and each new visitor needs one.
+  limit: 60,
+  windowSeconds: 900,
+  windowSpec: '900 s',
+  message: 'Too many guest session requests from this IP. Please try again shortly.',
+  failMode: 'closed',
+};
+
+export const WORKSPACE_USER_RATE_LIMIT: RateLimitPolicy = {
+  name: 'workspace_user',
+  prefix: 'taxsense:rl:workspace_user',
+  limit: 60,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many workspace updates. Please wait a minute.',
+  failMode: 'closed',
+};
+
+export const AI_SESSION_MINUTE_LIMIT: RateLimitPolicy = {
+  name: 'ai_session_minute',
+  prefix: 'taxsense:rl:ai_min',
+  limit: 15,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many AI requests. Please wait a minute before sending more requests.',
+  failMode: 'closed',
+};
+
+export const AI_GUEST_DAILY_LIMIT: RateLimitPolicy = {
+  name: 'ai_guest_daily',
+  prefix: 'taxsense:rl:ai_guest_day',
+  limit: 25,
+  windowSeconds: 86_400,
+  windowSpec: '86400 s',
+  message: 'Guest daily AI quota reached. Sign in with Google or try again tomorrow.',
+  failMode: 'closed',
+};
+
+export const AI_USER_DAILY_LIMIT: RateLimitPolicy = {
+  name: 'ai_user_daily',
+  prefix: 'taxsense:rl:ai_user_day',
+  limit: 120,
+  windowSeconds: 86_400,
+  windowSpec: '86400 s',
+  message: 'Daily AI usage quota reached for today. Please try again tomorrow.',
+  failMode: 'closed',
+};
+
+export const AI_IP_BURST_LIMIT: RateLimitPolicy = {
+  name: 'ai_ip_burst',
+  prefix: 'taxsense:rl:ai_ip',
+  limit: 40,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many AI requests from this network. Please wait a minute.',
+  failMode: 'closed',
+};
+
+// Finding 18: checked per IP before the session database read, so a flood never reaches Neon.
+export const API_IP_PRE_SESSION_LIMIT: RateLimitPolicy = {
+  name: 'api_ip_pre_session',
+  prefix: 'taxsense:rl:api_ip',
+  limit: 300,
+  windowSeconds: 60,
+  windowSpec: '60 s',
+  message: 'Too many requests from this network. Please wait a minute.',
+  failMode: 'closed',
+};
+
+// S-01: one shared ceiling on AI requests per day, whatever identities a caller rotates through.
+export const AI_GLOBAL_DAILY_LIMIT: RateLimitPolicy = {
+  name: 'ai_global_daily',
+  prefix: 'taxsense:rl:ai_global_day',
+  limit: Number(process.env.AI_GLOBAL_DAILY_REQUESTS) > 0 ? Number(process.env.AI_GLOBAL_DAILY_REQUESTS) : 5000,
+  windowSeconds: 86_400,
+  windowSpec: '86400 s',
+  message: 'TaxSense has reached its AI usage limit for today. Calculations still work; please try the AI features tomorrow.',
+  failMode: 'closed',
+};
+
+export class RateLimitUnavailableError extends Error {
+  readonly status = 503;
+
+  constructor(message = 'Distributed rate limit backend is unavailable.') {
+    super(message);
+    this.name = 'RateLimitUnavailableError';
   }
 }
 
-interface MinimalRequest {
-  headers: Record<string, string | string[] | undefined>;
+/**
+ * Upper bound on any single Redis call. A stalled Redis must never decide a
+ * request: the Upstash SDK's own timeout resolves limit() as
+ * { success: true, reason: 'timeout' } ("allowed"), so it is switched off
+ * (timeout: 0) and every call is bounded here instead, failing with
+ * RateLimitUnavailableError. Fail-closed policies then answer 503.
+ * Override with RATE_LIMIT_TIMEOUT_MS: whole milliseconds, clamped to
+ * 100-10000. Anything malformed falls back to the default rather than being
+ * half-parsed ('1.5e3' must not become a 1 ms timeout).
+ */
+const DEFAULT_REDIS_TIMEOUT_MS = 1500;
+
+export function resolveRedisTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.RATE_LIMIT_TIMEOUT_MS ?? '').trim();
+  if (!/^\d+$/.test(raw)) return DEFAULT_REDIS_TIMEOUT_MS;
+  return Math.min(10_000, Math.max(100, Number(raw)));
 }
 
-interface MinimalResponse {
-  setHeader(name: string, value: string): void;
-  status(code: number): { json(body: unknown): void };
+async function withRedisTimeout<T>(operation: string, work: Promise<T>, env: NodeJS.ProcessEnv): Promise<T> {
+  const ms = resolveRedisTimeoutMs(env);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new RateLimitUnavailableError(`Redis did not answer ${operation} within ${ms} ms.`)),
+      ms
+    );
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-function clientKey(req: MinimalRequest): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  if (value) {
-    const clientIp = value.split(',')[0]?.trim();
-    if (clientIp) return clientIp;
-  }
+let cachedRedis: Redis | null = null;
+let cachedRedisSignature = '';
+const cachedLimiters = new Map<string, Ratelimit>();
+let testBackendOverride: DistributedRateLimitBackend | null = null;
 
-  const realIp = req.headers['x-real-ip'];
-  const realValue = Array.isArray(realIp) ? realIp[0] : realIp;
-  if (realValue && typeof realValue === 'string' && realValue.trim()) {
-    return realValue.trim();
-  }
-
-  const cfIp = req.headers['cf-connecting-ip'];
-  const cfValue = Array.isArray(cfIp) ? cfIp[0] : cfIp;
-  if (cfValue && typeof cfValue === 'string' && cfValue.trim()) {
-    return cfValue.trim();
-  }
-
-  return 'fallback-ip';
+export function isRedisConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (testBackendOverride) return true;
+  return Boolean(
+    env.UPSTASH_REDIS_REST_URL?.trim() && env.UPSTASH_REDIS_REST_TOKEN?.trim()
+  );
 }
 
-function check(bucketKey: string, windowMs: number, max: number) {
-  const now = Date.now();
-  pruneExpiredBuckets(now);
-
-  const bucket = buckets.get(bucketKey);
-  if (!bucket || now >= bucket.resetAt) {
-    buckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
-    return { limited: false, remaining: max - 1, resetAt: now + windowMs };
+function getUpstashBackend(env: NodeJS.ProcessEnv = process.env): DistributedRateLimitBackend {
+  if (testBackendOverride) {
+    return testBackendOverride;
   }
-  bucket.count += 1;
+
+  const url = env.UPSTASH_REDIS_REST_URL?.trim();
+  const token = env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  if (!url || !token) {
+    throw new RateLimitUnavailableError('UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN are missing.');
+  }
+
+  const sig = crypto.createHash('sha256').update(`${url}\0${token}`).digest('hex');
+  if (!cachedRedis || cachedRedisSignature !== sig) {
+    cachedRedis = new Redis({ url, token });
+    cachedRedisSignature = sig;
+    cachedLimiters.clear();
+  }
+
+  const redis = cachedRedis;
+
   return {
-    limited: bucket.count > max,
-    remaining: Math.max(0, max - bucket.count),
-    resetAt: bucket.resetAt,
+    async limit(policy: RateLimitPolicy, identifier: string): Promise<RateLimitDecision> {
+      let limiter = cachedLimiters.get(policy.prefix);
+      if (!limiter) {
+        limiter = new Ratelimit({
+          redis,
+          limiter: Ratelimit.slidingWindow(policy.limit, policy.windowSpec),
+          prefix: policy.prefix,
+          // The SDK's timeout fails OPEN; bounded by withRedisTimeout instead.
+          timeout: 0,
+        });
+        cachedLimiters.set(policy.prefix, limiter);
+      }
+
+      const result = await withRedisTimeout(`rate limit ${policy.name}`, limiter.limit(identifier), env);
+      // Defence in depth: an SDK-level timeout is never an "allowed".
+      if (result.reason === 'timeout') {
+        throw new RateLimitUnavailableError(`Rate limit ${policy.name} timed out in the SDK.`);
+      }
+      return {
+        allowed: result.success,
+        limit: result.limit,
+        remaining: result.remaining,
+        resetMs: result.reset,
+      };
+    },
+    async setKey(key: string, value: string, ttlSeconds: number): Promise<void> {
+      await withRedisTimeout('SET', redis.set(key, value, { ex: Math.max(1, Math.ceil(ttlSeconds)) }), env);
+    },
+    async getKey(key: string): Promise<string | null> {
+      const value = await withRedisTimeout('GET', redis.get<string>(key), env);
+      return value ?? null;
+    },
+    async consumeKey(key: string): Promise<string | null> {
+      const value = await withRedisTimeout('GETDEL', redis.getdel<string>(key), env);
+      return value ?? null;
+    },
   };
 }
 
+function normalizeIpCandidate(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const bracketed = trimmed.replace(/^\[([^\]]+)\](:\d+)?$/, '$1');
+  if (net.isIP(bracketed) !== 0) {
+    return bracketed;
+  }
+  const ipv4PortMatch = trimmed.match(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/);
+  if (ipv4PortMatch && net.isIP(ipv4PortMatch[1]) === 4) {
+    return ipv4PortMatch[1];
+  }
+  return null;
+}
+
 /**
- * Verifies that the request originates from the same site / host, protecting
- * API endpoints against unauthorized cross-site requests (CSRF / cross-site quota draining).
- * Returns true if the request was blocked (403 sent), false if allowed.
+ * Rate-limit key for an IP: IPv4 as is (also when IPv4-mapped), IPv6 reduced to
+ * its /64 prefix, since one subscriber usually holds a whole /64 and could rotate.
  */
-export function enforceSameOrigin(
-  req: MinimalRequest,
-  res: MinimalResponse
-): boolean {
-  // 1. Check Sec-Fetch-Site (supported by modern Chromium, Firefox, and Safari browsers)
-  const secFetchSite = req.headers['sec-fetch-site'];
-  const fetchSiteValue = Array.isArray(secFetchSite) ? secFetchSite[0] : secFetchSite;
-  if (fetchSiteValue === 'cross-site') {
-    res.status(403).json({
-      error: 'Cross-site requests to AI endpoints are forbidden.',
-      status: 403,
-    });
-    return true;
+export function ipRateLimitKey(ip: string): string {
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (mapped) return mapped[1];
+  if (net.isIP(ip) !== 6) return ip;
+  const [head, tail] = ip.includes('::') ? ip.split('::') : [ip, undefined];
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const width = (parts: string[]) => parts.reduce((n, g) => n + (g.includes('.') ? 2 : 1), 0);
+  const groups = tail === undefined ? h : [...h, ...Array(8 - width(h) - width(t)).fill('0'), ...t];
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(':')}::/64`;
+}
+
+function extractValidIpCandidate(raw: string | string[] | undefined): string | null {
+  const val = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof val !== 'string') return null;
+  const first = val.split(',')[0];
+  return normalizeIpCandidate(first);
+}
+
+/**
+ * Resolves the rightmost valid IP from an `x-forwarded-for` chain.
+ * Attackers can prepend fake leftmost entries; trusted edge proxies append
+ * the connecting peer address at the right edge of the header.
+ */
+function extractRightmostIpCandidate(raw: string | string[] | undefined): string | null {
+  const val = Array.isArray(raw) ? raw[raw.length - 1] : raw;
+  if (typeof val !== 'string') return null;
+  const parts = val.split(',');
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const candidate = normalizeIpCandidate(parts[i]);
+    if (candidate) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolves client IP while defending against spoofed client-supplied headers:
+ * - On Vercel, prefers Vercel's platform-injected `x-vercel-forwarded-for`,
+ *   then `x-real-ip` / rightmost `x-forwarded-for` / socket IP, never client-spoofable `cf-connecting-ip`.
+ * - Outside Vercel, prefers Express `req.ip` / `req.socket.remoteAddress`,
+ *   falling back to `x-real-ip` and rightmost `x-forwarded-for`.
+ */
+export function resolveClientIp(
+  req: MinimalHeaderRequest,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  // Only ever used as a rate-limit key, so IPv6 comes back as its /64 prefix.
+  return ipRateLimitKey(resolveRawClientIp(req, env));
+}
+
+function resolveRawClientIp(req: MinimalHeaderRequest, env: NodeJS.ProcessEnv): string {
+  const onVercel = env.VERCEL === '1' || Boolean(env.VERCEL);
+
+  if (onVercel) {
+    return (
+      extractValidIpCandidate(req.headers['x-vercel-forwarded-for']) ||
+      extractValidIpCandidate(req.headers['x-real-ip']) ||
+      extractRightmostIpCandidate(req.headers['x-forwarded-for']) ||
+      extractValidIpCandidate(req.ip) ||
+      extractValidIpCandidate(req.socket?.remoteAddress ?? undefined) ||
+      'unknown-ip'
+    );
   }
 
-  // 2. If Origin header is present (POST/PUT/DELETE requests in browsers), validate domain
-  const origin = req.headers['origin'];
-  const originValue = Array.isArray(origin) ? origin[0] : origin;
-  if (originValue && typeof originValue === 'string') {
-    try {
-      const url = new URL(originValue);
-      const hostHeader = req.headers['host'];
-      const hostValue = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader;
+  return (
+    extractValidIpCandidate(req.ip) ||
+    extractValidIpCandidate(req.socket?.remoteAddress ?? undefined) ||
+    extractValidIpCandidate(req.headers['x-real-ip']) ||
+    extractRightmostIpCandidate(req.headers['x-forwarded-for']) ||
+    'unknown-ip'
+  );
+}
 
-      const isLocalhost = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
-      const isHostMatch = hostValue && (url.host === hostValue || hostValue.startsWith(`${url.host}:`));
-      const isVercelDeploy = url.hostname.endsWith('.vercel.app');
+/**
+ * Checks distributed rate limits via Upstash Redis.
+ * Returns `true` if a response (`429` or `503`) was written and handler must exit.
+ */
+// K1-FU2: record why and how long each fail-closed 503 took. Never log the identifier (IP or session id).
+function logFailClosed(policies: RateLimitPolicy[], err: any, startedAt: number): void {
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      message: 'Rate limiter unavailable (fail-closed 503)',
+      policies: policies.map((p) => p.name),
+      error: redactLogText(err?.message || 'Redis unavailable'),
+      durationMs: Date.now() - startedAt,
+    })
+  );
+}
 
-      if (!isLocalhost && !isHostMatch && !isVercelDeploy) {
-        res.status(403).json({
-          error: 'Unauthorized origin for API requests.',
-          status: 403,
-        });
-        return true;
-      }
-    } catch {
-      res.status(403).json({
-        error: 'Invalid request origin header.',
-        status: 403,
+export async function enforceDistributedRateLimit(
+  req: MinimalHeaderRequest,
+  res: MinimalHeaderResponse,
+  policy: RateLimitPolicy,
+  identifier: string
+): Promise<boolean> {
+  const startedAt = Date.now();
+  try {
+    const backend = getUpstashBackend();
+    const decision = await backend.limit(policy, identifier);
+    const nowMs = Date.now();
+    const retryAfterSec = Math.max(1, Math.ceil((decision.resetMs - nowMs) / 1000));
+
+    res.setHeader('RateLimit-Limit', String(decision.limit));
+    res.setHeader('RateLimit-Remaining', String(Math.max(0, decision.remaining)));
+    res.setHeader('RateLimit-Reset', String(Math.ceil(decision.resetMs / 1000)));
+
+    if (!decision.allowed) {
+      res.setHeader('Retry-After', String(retryAfterSec));
+      res.status(429).json({
+        error: policy.message,
+        code: 'RATE_LIMITED',
+        retryAfter: retryAfterSec,
+        status: 429,
       });
       return true;
     }
-  }
 
-  return false;
-}
+    return false;
+  } catch (err: any) {
+    if (policy.failMode === 'open') {
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          message: `Rate limiter degraded (fail-open) on ${policy.name}`,
+          error: redactLogText(err?.message || 'Redis unavailable'),
+        })
+      );
+      return false;
+    }
 
-export interface RateLimitOptions {
-  windowMs: number;
-  max: number;
-  message: string;
-}
-
-// Mirrors the two-tier policy server.ts already applies for local/Node hosting:
-// a general per-IP cap on all API traffic, and a stricter cap on the
-// Gemini-backed endpoints specifically.
-export const API_RATE_LIMIT: RateLimitOptions = {
-  windowMs: 15 * 60 * 1000,
-  max: 100,
-  message: 'Too many requests from this IP, please try again after 15 minutes.',
-};
-
-export const AI_RATE_LIMIT: RateLimitOptions = {
-  windowMs: 60 * 1000,
-  max: 20,
-  message: 'Too many AI requests from this IP. Please wait a minute before sending more requests.',
-};
-
-/**
- * Enforces a rate limit for this request. Returns true if the request was
- * blocked (a 429 response has already been sent, and the caller should
- * return immediately without doing any further work); false if it may
- * proceed.
- */
-export function enforceRateLimit(
-  req: MinimalRequest,
-  res: MinimalResponse,
-  name: string,
-  options: RateLimitOptions
-): boolean {
-  const key = `${name}:${clientKey(req)}`;
-  const result = check(key, options.windowMs, options.max);
-
-  res.setHeader('RateLimit-Limit', String(options.max));
-  res.setHeader('RateLimit-Remaining', String(result.remaining));
-  res.setHeader('RateLimit-Reset', String(Math.ceil(result.resetAt / 1000)));
-
-  if (result.limited) {
-    res.status(429).json({ error: options.message, status: 429 });
+    logFailClosed([policy], err, startedAt);
+    res.status(503).json({
+      error: 'Security rate-limiting service is currently unavailable. Please try again shortly.',
+      code: 'RATE_LIMIT_UNAVAILABLE',
+      status: 503,
+    });
     return true;
   }
-  return false;
+}
+
+export interface ParallelRateLimitCheck {
+  policy: RateLimitPolicy;
+  identifier: string;
+}
+
+/**
+ * Executes multiple independent distributed rate-limit checks concurrently via
+ * `Promise.all` to avoid multiplying Redis RTTs while preserving strict 429 / 503 enforcement.
+ */
+export async function enforceDistributedRateLimitsParallel(
+  _req: MinimalHeaderRequest,
+  res: MinimalHeaderResponse,
+  checks: ParallelRateLimitCheck[]
+): Promise<boolean> {
+  if (checks.length === 0) return false;
+  const startedAt = Date.now();
+  try {
+    const backend = getUpstashBackend();
+    const evaluated = await Promise.all(
+      checks.map(async ({ policy, identifier }) => ({
+        policy,
+        decision: await backend.limit(policy, identifier),
+      }))
+    );
+
+    const nowMs = Date.now();
+    const blocked = evaluated.filter((item) => !item.decision.allowed);
+    if (blocked.length > 0) {
+      const primary = blocked[0];
+      const maxRetrySec = blocked.reduce((max, item) => {
+        const sec = Math.max(1, Math.ceil((item.decision.resetMs - nowMs) / 1000));
+        return Math.max(max, sec);
+      }, 1);
+
+      res.setHeader('RateLimit-Limit', String(primary.decision.limit));
+      res.setHeader('RateLimit-Remaining', '0');
+      res.setHeader('RateLimit-Reset', String(Math.ceil(primary.decision.resetMs / 1000)));
+      res.setHeader('Retry-After', String(maxRetrySec));
+      res.status(429).json({
+        error: primary.policy.message,
+        code: 'RATE_LIMITED',
+        retryAfter: maxRetrySec,
+        status: 429,
+      });
+      return true;
+    }
+
+    const tightest = evaluated.reduce((min, item) =>
+      item.decision.remaining < min.decision.remaining ? item : min
+    );
+    res.setHeader('RateLimit-Limit', String(tightest.decision.limit));
+    res.setHeader('RateLimit-Remaining', String(Math.max(0, tightest.decision.remaining)));
+    res.setHeader('RateLimit-Reset', String(Math.ceil(tightest.decision.resetMs / 1000)));
+    return false;
+  } catch (err: any) {
+    const allOpen = checks.every((c) => c.policy.failMode === 'open');
+    if (allOpen) {
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          message: 'Rate limiter degraded (fail-open) on parallel check',
+          error: redactLogText(err?.message || 'Redis unavailable'),
+        })
+      );
+      return false;
+    }
+
+    logFailClosed(checks.map((c) => c.policy), err, startedAt);
+    res.status(503).json({
+      error: 'Security rate-limiting service is currently unavailable. Please try again shortly.',
+      code: 'RATE_LIMIT_UNAVAILABLE',
+      status: 503,
+    });
+    return true;
+  }
+}
+
+export async function storeOneTimeKey(key: string, value: string, ttlSeconds: number): Promise<void> {
+  try {
+    const backend = getUpstashBackend();
+    await backend.setKey(key, value, ttlSeconds);
+  } catch (err: any) {
+    if (err instanceof RateLimitUnavailableError) throw err;
+    throw new RateLimitUnavailableError(err?.message || 'Redis unavailable while storing single-use token.');
+  }
+}
+
+export async function consumeOneTimeKey(key: string): Promise<string | null> {
+  try {
+    const backend = getUpstashBackend();
+    if (typeof backend.consumeKey === 'function') {
+      return await backend.consumeKey(key);
+    }
+    throw new RateLimitUnavailableError('Atomic single-use key consumption is not supported by rate-limit backend.');
+  } catch (err: any) {
+    if (err instanceof RateLimitUnavailableError) throw err;
+    throw new RateLimitUnavailableError(err?.message || 'Redis unavailable while consuming single-use token.');
+  }
+}
+
+export async function revokeGuestSessionInStore(sid: string, ttlSeconds: number): Promise<void> {
+  try {
+    const backend = getUpstashBackend();
+    await backend.setKey(`taxsense:revoked:guest:${sid}`, '1', ttlSeconds);
+  } catch (err: any) {
+    if (err instanceof RateLimitUnavailableError) throw err;
+    throw new RateLimitUnavailableError(err?.message || 'Redis unavailable during guest revocation.');
+  }
+}
+
+export async function isGuestSessionRevokedInStore(sid: string): Promise<boolean> {
+  try {
+    const backend = getUpstashBackend();
+    const value = await backend.getKey(`taxsense:revoked:guest:${sid}`);
+    return value !== null;
+  } catch (err: any) {
+    if (err instanceof RateLimitUnavailableError) throw err;
+    throw new RateLimitUnavailableError(err?.message || 'Redis unavailable during guest session check.');
+  }
+}
+
+export async function pingRedis(): Promise<void> {
+  try {
+    const backend = getUpstashBackend();
+    await backend.getKey('taxsense:health:ping');
+  } catch (err: any) {
+    if (err instanceof RateLimitUnavailableError) throw err;
+    throw new RateLimitUnavailableError(err?.message || 'Redis unavailable during health check.');
+  }
+}
+
+export function setRateLimitBackendForTests(backend: DistributedRateLimitBackend | null): void {
+  testBackendOverride = backend;
+}
+
+export function resetRateLimitCacheForTests(): void {
+  testBackendOverride = null;
+  cachedRedis = null;
+  cachedRedisSignature = '';
+  cachedLimiters.clear();
 }

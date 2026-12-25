@@ -5,10 +5,8 @@ import {
   Lock, 
   ArrowRight,
   ShieldCheck,
-  FileText,
   History,
   TrendingUp,
-  Award,
   Search,
   ChevronRight,
   X,
@@ -23,13 +21,14 @@ import { useTaxStore } from '../store/useTaxStore';
 import { formatINR, calculateTax } from '../utils/taxCalculator';
 import { ExportService } from '../services/ExportService';
 import { TAX_CONFIG } from '../config';
-import { TaxData, FilingHistoryItem } from '../types';
+import { TaxData } from '../types';
+import { useDialog } from '../hooks/useDialog';
 
 interface HistoryArchiveProps {
   setActiveStep: (step: number) => void;
 }
 
-// Custom Premium SVG Line Chart showing tax savings over time
+// Line chart showing old-vs-new regime difference over time
 const SavingsChart: React.FC<{ data: { year: string; savings: number; regime: string; salary?: number }[] }> = React.memo(({ data }) => {
   const [hoveredPoint, setHoveredPoint] = React.useState<number | null>(null);
 
@@ -84,11 +83,11 @@ const SavingsChart: React.FC<{ data: { year: string; savings: number; regime: st
       <div className="flex justify-between items-center mb-4 relative z-10">
         <div>
           <span className="text-[10px] text-slate-500 dark:text-slate-400 uppercase tracking-widest font-extrabold block">Financial Analytics</span>
-          <h4 className="text-base font-bold text-slate-900 dark:text-white mt-0.5 tracking-tight">Savings Over Time</h4>
+          <h4 className="text-base font-bold text-slate-900 dark:text-white mt-0.5 tracking-tight">Regime Difference Over Time</h4>
         </div>
         <div className="flex items-center gap-1.5 text-[9.5px] font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-full select-none">
           <TrendingUp className="h-3 w-3" />
-          <span>Optimized Growth</span>
+          <span>Old vs New</span>
         </div>
       </div>
 
@@ -186,7 +185,7 @@ const SavingsChart: React.FC<{ data: { year: string; savings: number; regime: st
               exit={{ opacity: 0, y: 5 }}
               className="absolute top-8 left-1/2 -translate-x-1/2 bg-white/95 dark:bg-[#0B1020]/95 border border-slate-200 dark:border-white/10 backdrop-blur-xl px-4 py-2.5 rounded-2xl text-[11px] text-slate-800 dark:text-slate-200 space-y-0.5 pointer-events-none z-20 shadow-xl"
             >
-              <div className="text-slate-500 uppercase tracking-widest text-[8.5px] font-extrabold">AY {data[hoveredPoint].year} Savings</div>
+              <div className="text-slate-500 uppercase tracking-widest text-[8.5px] font-extrabold">{data[hoveredPoint].year} Regime Difference</div>
               <div className="font-mono text-emerald-600 dark:text-emerald-400 font-extrabold text-sm">{formatINR(data[hoveredPoint].savings)}</div>
               <div className="text-slate-500 dark:text-slate-400 text-[9.5px]">Regime: {data[hoveredPoint].regime}</div>
             </motion.div>
@@ -240,6 +239,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
   // ExportService, instead of the alert()-only mock it used to call.
   const [previewDoc, setPreviewDoc] = React.useState<{
     id: string;
+    yearLabel: string;
     formType: 'ITR-1' | 'ITR-2';
     grossSalary: number;
     totalDeductions: number;
@@ -247,13 +247,20 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
     taxData?: TaxData;
   } | null>(null);
 
+  const closePreviewDoc = React.useCallback(() => setPreviewDoc(null), []);
+  const previewDialogRef = useDialog(previewDoc !== null, closePreviewDoc);
+  const closeComparison = React.useCallback(() => setIsComparisonOpen(false), []);
+  const comparisonDialogRef = useDialog(isComparisonOpen, closeComparison);
+
   const filingHistory = useTaxStore((state) => state.filingHistory) || [];
   const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
+  const isSignedIn = useTaxStore((s) => s.authMode) === 'GOOGLE';
+  const storageLabel = isSignedIn ? 'Saved to your TaxSense account' : 'Kept in this browser tab only';
 
-  // MOCK DEMO TIMELINE DATA (AY 2024 to AY 2026 savings metrics)
+  // MOCK DEMO TIMELINE DATA (AY 2024 to AY 2026 regime difference metrics)
   const demoHistory: HistoryEntry[] = React.useMemo(() => [
     {
-      id: "Filing AY 2026-27",
+      id: "Tax Summary AY 2026-27",
       yearLabel: "AY 2026–27",
       date: "Generated July 2026",
       grossSalary: 1450000,
@@ -262,10 +269,10 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
       recommendedRegime: 'NEW' as const,
       formType: "ITR-1" as const,
       savings: 77896,
-      status: "Filed"
+      status: "Generated"
     },
     {
-      id: "Filing AY 2025-26",
+      id: "Tax Summary AY 2025-26",
       yearLabel: "AY 2025–26",
       date: "Generated July 2025",
       grossSalary: 1180000,
@@ -274,10 +281,10 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
       recommendedRegime: 'NEW' as const,
       formType: "ITR-1" as const,
       savings: 46000,
-      status: "Filed"
+      status: "Generated"
     },
     {
-      id: "Filing AY 2024-25",
+      id: "Tax Summary AY 2024-25",
       yearLabel: "AY 2024–25",
       date: "Generated July 2024",
       grossSalary: 920000,
@@ -286,39 +293,44 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
       recommendedRegime: 'NEW' as const,
       formType: "ITR-1" as const,
       savings: 32000,
-      status: "Filed"
+      status: "Generated"
     }
   ], []);
 
-  // A real filing's savings used to be overwritten with a flat guess keyed
-  // only on which regime it recommended (77896 for New, 38000 for Old) --
-  // every "New Regime" filing showed the identical savings figure regardless
-  // of the taxpayer's actual income or deductions. executeFilingSubmission
-  // (App.tsx) always saves the full taxData alongside a history entry, so the
-  // real number is one calculateTax call away.
-  const realHistory: HistoryEntry[] = React.useMemo(() => filingHistory.map((item, idx) => {
+  // Store appends entries oldest-first; reverse a copy so realHistory is newest-first.
+  const realHistory: HistoryEntry[] = React.useMemo(() => [...filingHistory].reverse().map((item) => {
     const realSavings = item.taxData ? calculateTax(item.taxData).savings : undefined;
+    const rawAy = item.taxData?.assessmentYear?.trim();
+    const cleanedAy = rawAy?.replace(/^AY\s*/i, '').replace(/-/g, '–');
+    const yearLabel = cleanedAy ? `AY ${cleanedAy}` : 'Year not recorded';
     return {
       ...item,
-      yearLabel: `AY 202${6 - idx}–${27 - idx}`,
+      yearLabel,
       savings: realSavings,
-      status: 'Filed'
+      status: 'Generated'
     };
   }), [filingHistory]);
 
   // isDemoMode (dev/?demo=true) shows the sample timeline deliberately. A
-  // real visitor who hasn't filed anything yet gets an empty list instead --
+  // real visitor who hasn't generated anything yet gets an empty list instead --
   // rendered as a genuine empty state below, not a fabricated history.
   const activeHistory = isDemoMode ? demoHistory : realHistory;
 
   // Computed Stats
-  const yearsFiledCount = activeHistory.length;
+  const summariesCount = activeHistory.length;
+  const hasKnownDifference = activeHistory.some((item) => item.savings !== undefined);
   const totalSavedValue = activeHistory.reduce((acc, item) => acc + (item.savings || 0), 0);
   const returnsCount = activeHistory.length;
-  const lastFilingLabel = activeHistory.length > 0 ? (activeHistory[0].id.includes("AY") ? activeHistory[0].id.split("Filing ")[1] || activeHistory[0].id : "TXS-356587") : "TXS-356587";
+  const lastSummaryLabel = activeHistory.length > 0
+    ? (activeHistory[0].yearLabel !== 'Year not recorded'
+        ? activeHistory[0].yearLabel
+        : activeHistory[0].date || activeHistory[0].id || 'None yet')
+    : 'None yet';
   const yearSpanLabel = activeHistory.length > 0
-    ? `${activeHistory[activeHistory.length - 1].yearLabel} to ${activeHistory[0].yearLabel}`
-    : 'No filings yet';
+    ? (activeHistory.length === 1 || activeHistory[activeHistory.length - 1].yearLabel === activeHistory[0].yearLabel
+        ? activeHistory[0].yearLabel
+        : `${activeHistory[activeHistory.length - 1].yearLabel} to ${activeHistory[0].yearLabel}`)
+    : 'No summaries yet';
   const mostRecentSavings = activeHistory[0]?.savings;
 
   // The "AI Tax Insights" panel below used to be four hardcoded values
@@ -361,13 +373,16 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
   }, [activeHistory]);
 
   const chartData = React.useMemo(() => {
-    return activeHistory.map((item, idx) => {
-      return {
-        year: item.yearLabel || `AY ${26 - idx}`,
-        savings: item.savings || 0,
-        regime: item.recommendedRegime
-      };
-    }).reverse();
+    return activeHistory
+      .filter((item) => item.savings !== undefined)
+      .map((item) => {
+        return {
+          year: item.yearLabel,
+          savings: item.savings as number,
+          regime: item.recommendedRegime
+        };
+      })
+      .reverse();
   }, [activeHistory]);
 
   // Filtering & Search
@@ -375,13 +390,14 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
     return activeHistory.filter(item => {
       const query = searchQuery.toLowerCase();
       const matchesSearch = item.id.toLowerCase().includes(query) || 
+                            item.yearLabel.toLowerCase().includes(query) ||
                             item.date.toLowerCase().includes(query) || 
                             item.recommendedRegime.toLowerCase().includes(query);
       
       if (activeFilter === 'ALL') return matchesSearch;
       if (activeFilter === 'NEW') return matchesSearch && item.recommendedRegime === 'NEW';
       if (activeFilter === 'OLD') return matchesSearch && item.recommendedRegime === 'OLD';
-      if (activeFilter === 'Filed') return matchesSearch && item.status === 'Filed';
+      if (activeFilter === 'Generated') return matchesSearch && item.status === 'Generated';
       return matchesSearch;
     });
   }, [activeHistory, searchQuery, activeFilter]);
@@ -409,8 +425,8 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
     };
   };
 
-  // Real exports via ExportService (jsPDF-generated PDF, structured ITR-schema
-  // JSON) -- this used to call an alert()-only mock that downloaded nothing.
+  // Real exports via ExportService (jsPDF-generated PDF, TaxSense JSON) --
+  // this used to call an alert()-only mock that downloaded nothing.
   const handleDownloadHistoryPDF = (item: { grossSalary: number; totalDeductions: number; recommendedRegime: 'NEW' | 'OLD'; formType: 'ITR-1' | 'ITR-2'; taxData?: TaxData }) => {
     ExportService.downloadPDF(resolveTaxData(item), item.formType);
   };
@@ -427,12 +443,12 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-extrabold uppercase tracking-widest text-blue-600 dark:text-blue-400 bg-blue-500/10 border border-blue-500/20 px-2.5 py-0.5 rounded-full font-mono">
-              Timeline Archives
+              Summary Archive
             </span>
           </div>
           <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">Your Tax History</h1>
           <p className="text-xs md:text-sm text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
-            Every filing securely archived. Track your savings, download previous returns, and revisit AI recommendations anytime.
+            View your saved tax summaries, compare old vs new regime figures, and download PDF or JSON copies anytime.
           </p>
         </div>
 
@@ -442,30 +458,30 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
             onClick={() => setActiveStep(3)}
             className="h-11 px-5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs uppercase tracking-wider rounded-xl cursor-pointer transition-all active:scale-95 shadow-md shadow-blue-500/20 flex items-center gap-2"
           >
-            <span>Start New Filing</span>
+            <span>Start New Summary</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
           <button
             disabled
-            title="Importing a previous return isn't built yet"
+            title="Importing a previous summary isn't built yet"
             className="h-11 px-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.08] text-slate-400 dark:text-slate-600 font-bold text-xs uppercase tracking-wider rounded-xl cursor-not-allowed opacity-60 flex items-center gap-1.5"
           >
-            Import Previous Return
+            Import Previous Summary
             <span className="text-[9px] normal-case font-semibold tracking-normal">(coming soon)</span>
           </button>
         </div>
       </div>
 
       {activeHistory.length === 0 ? (
-        /* Genuine empty state for a real user with no filings yet -- this
+        /* Genuine empty state for a real user with no summaries yet -- this
            used to be unreachable because demoHistory filled in regardless. */
         <div className="flex flex-col items-center justify-center py-20 px-4 text-center bg-white/60 dark:bg-slate-900/30 border-2 border-dashed border-slate-200/70 dark:border-slate-800/60 rounded-3xl">
           <div className="w-14 h-14 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-full flex items-center justify-center mb-4">
             <History className="w-7 h-7 text-slate-400" />
           </div>
-          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 tracking-tight">No filings yet</h3>
+          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 tracking-tight">No summaries yet</h3>
           <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-2 max-w-sm mx-auto">
-            Complete a filing and it will appear here, with your real savings figure and a downloadable copy.
+            Generate a tax summary and it will appear here with your regime comparison and downloadable copies.
           </p>
         </div>
       ) : (
@@ -478,33 +494,33 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
               { 
-                title: 'Years Filed', 
-                val: `${yearsFiledCount} Years`, 
+                title: 'Summaries Generated', 
+                val: `${summariesCount} ${summariesCount === 1 ? 'Summary' : 'Summaries'}`, 
                 sub: yearSpanLabel, 
                 icon: Calendar,
                 color: 'text-blue-600 dark:text-blue-400',
                 bg: 'bg-blue-500/10'
               },
               { 
-                title: 'Total Tax Saved', 
-                val: formatINR(totalSavedValue), 
-                sub: mostRecentSavings !== undefined ? `${formatINR(mostRecentSavings)} in most recent filing` : 'Complete a filing to see this', 
+                title: 'Total Regime Difference', 
+                val: hasKnownDifference ? formatINR(totalSavedValue) : '—', 
+                sub: mostRecentSavings !== undefined ? `${formatINR(mostRecentSavings)} in latest summary` : 'Generate a summary to see this', 
                 icon: TrendingUp,
                 color: 'text-emerald-600 dark:text-emerald-400',
                 bg: 'bg-emerald-500/10'
               },
               { 
-                title: 'Returns Generated', 
-                val: `${returnsCount} Returns`, 
+                title: 'Tax Summaries', 
+                val: `${returnsCount} Generated`, 
                 sub: 'Self-computed, not filed', 
                 icon: FileCheck2,
                 color: 'text-purple-600 dark:text-purple-300',
                 bg: 'bg-purple-500/10'
               },
               { 
-                title: 'Last Filing', 
-                val: lastFilingLabel, 
-                sub: 'AY 2026–27 Active', 
+                title: 'Latest Summary', 
+                val: lastSummaryLabel, 
+                sub: activeHistory[0]?.date || 'None yet', 
                 icon: ShieldCheck,
                 color: 'text-cyan-600 dark:text-cyan-400',
                 bg: 'bg-cyan-500/10'
@@ -535,7 +551,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-white/[0.06] pb-3 select-none">
               <div className="flex items-center gap-4">
-                <h3 className="text-xs font-extrabold text-slate-900 dark:text-slate-200 uppercase tracking-widest">Filing Logs</h3>
+                <h3 className="text-xs font-extrabold text-slate-900 dark:text-slate-200 uppercase tracking-widest">Saved Summaries</h3>
                 <button
                   onClick={() => setIsTimelineView(!isTimelineView)}
                   className="text-[10px] font-extrabold uppercase text-blue-600 dark:text-blue-400 hover:text-blue-500 transition-colors cursor-pointer"
@@ -549,6 +565,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                 <div className="relative">
                   <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
                   <input
+                    aria-label="Search saved returns"
                     type="text"
                     placeholder="Search by AY, regime..."
                     value={searchQuery}
@@ -561,7 +578,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
 
             {/* Horizontal filter chips row */}
             <div className="flex flex-wrap items-center gap-1.5 select-none pb-2">
-              {['ALL', 'Filed', 'New Regime', 'Old Regime'].map((chip) => {
+              {['ALL', 'Generated', 'New Regime', 'Old Regime'].map((chip) => {
                 const filterKey = chip === 'New Regime' ? 'NEW' : chip === 'Old Regime' ? 'OLD' : chip;
                 const isActive = activeFilter === filterKey;
                 return (
@@ -597,15 +614,15 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                     
                     <div className="p-4 bg-white/80 dark:bg-slate-900/30 border border-slate-200 dark:border-white/[0.04] rounded-2xl flex items-center justify-between text-xs hover:border-slate-300 dark:hover:border-white/[0.08] transition-all">
                       <div>
-                        <span className="text-[9px] text-slate-500 uppercase tracking-wider block font-bold">Estimated Savings</span>
+                        <span className="text-[9px] text-slate-500 uppercase tracking-wider block font-bold">Regime Difference</span>
                         <span className="font-mono tabular-nums text-emerald-600 dark:text-emerald-400 font-extrabold text-sm">{item.savings !== undefined ? formatINR(item.savings) : '—'}</span>
                       </div>
                       <button
-                        onClick={() => setPreviewDoc({ id: item.id, formType: item.formType, grossSalary: item.grossSalary, totalDeductions: item.totalDeductions, recommendedRegime: item.recommendedRegime, taxData: item.taxData })}
+                        onClick={() => setPreviewDoc({ id: item.id, yearLabel: item.yearLabel, formType: item.formType, grossSalary: item.grossSalary, totalDeductions: item.totalDeductions, recommendedRegime: item.recommendedRegime, taxData: item.taxData })}
                         className="px-3.5 py-1.5 bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-900 text-slate-800 dark:text-slate-200 text-[10px] font-bold uppercase tracking-wider rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
                       >
                         <Eye className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <span>Preview Document</span>
+                        <span>Preview Summary</span>
                       </button>
                     </div>
                   </div>
@@ -620,26 +637,26 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                       <div className="flex justify-between items-start">
                         <span className="font-extrabold text-slate-900 dark:text-white font-mono text-xs">{item.yearLabel || item.id}</span>
                         <span className="text-[9px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-extrabold px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                          ✓ {item.status || 'Filed'}
+                          {item.status || 'Generated'}
                         </span>
                       </div>
                       <div className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold">{item.date} • {item.recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'}</div>
                       <p className="text-xs text-slate-600 dark:text-slate-300 font-medium pt-2 leading-relaxed">
-                        Tax optimized and generated. Total estimated tax savings: <strong className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">{item.savings !== undefined ? formatINR(item.savings) : 'not available'}</strong>
+                        Summary generated. Old vs new regime difference: <strong className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">{item.savings !== undefined ? formatINR(item.savings) : 'not available'}</strong>
                       </p>
                     </div>
 
                     <div className="pt-4 mt-4 border-t border-slate-200/80 dark:border-white/[0.04] flex items-center justify-between select-none">
                       <button
-                        onClick={() => setPreviewDoc({ id: item.id, formType: item.formType, grossSalary: item.grossSalary, totalDeductions: item.totalDeductions, recommendedRegime: item.recommendedRegime, taxData: item.taxData })}
+                        onClick={() => setPreviewDoc({ id: item.id, yearLabel: item.yearLabel, formType: item.formType, grossSalary: item.grossSalary, totalDeductions: item.totalDeductions, recommendedRegime: item.recommendedRegime, taxData: item.taxData })}
                         className="text-[10.5px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400 hover:text-blue-500 transition-colors cursor-pointer flex items-center gap-1.5"
                       >
                         <Eye className="w-3.5 h-3.5" />
-                        <span>Open Return</span>
+                        <span>Open Summary</span>
                       </button>
 
                       <button
-                        title="Download JSON return file"
+                        title="Download JSON summary"
                         onClick={() => handleDownloadHistoryJSON(item)}
                         className="p-2 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] hover:bg-slate-200 dark:hover:bg-slate-800 rounded-xl text-slate-700 dark:text-slate-300 transition-all cursor-pointer flex items-center gap-1.5 text-[10px] font-bold"
                       >
@@ -659,34 +676,34 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
         {/* RIGHT COLUMN: AI Insights, Archives, Security (4 cols) */}
         <div className="lg:col-span-4 space-y-6">
           
-          {/* AI Insights Panel */}
+          {/* Summary Insights Panel */}
           <div className="bg-white/80 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-6 backdrop-blur-xl space-y-4 shadow-sm text-left">
             <span className="text-[10.5px] font-extrabold text-slate-900 dark:text-slate-200 uppercase tracking-widest block border-b border-slate-200/80 dark:border-white/[0.04] pb-2.5">
-              AI Tax Insights
+              Summary Insights
             </span>
             
             {insights ? (
               <div className="space-y-3.5 text-xs text-slate-700 dark:text-slate-300 font-semibold">
                 <div className="flex justify-between items-center py-1">
-                  <span className="text-slate-500 dark:text-slate-400">Highest Savings:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Largest Difference:</span>
                   <span className="font-mono text-emerald-600 dark:text-emerald-400 font-extrabold">{insights.highestLabel}</span>
                 </div>
                 <div className="flex justify-between items-center py-1 border-t border-slate-200/60 dark:border-white/[0.04] pt-2">
-                  <span className="text-slate-500 dark:text-slate-400">Most Improved Year:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Latest Change:</span>
                   <span className="font-bold text-slate-900 dark:text-white">{insights.mostImprovedLabel}</span>
                 </div>
                 <div className="flex justify-between items-center py-1 border-t border-slate-200/60 dark:border-white/[0.04] pt-2">
-                  <span className="text-slate-500 dark:text-slate-400">Average Savings:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Average Difference:</span>
                   <span className="font-mono text-slate-900 dark:text-white font-bold">{insights.averageLabel}</span>
                 </div>
                 <div className="flex justify-between items-center py-1 border-t border-slate-200/60 dark:border-white/[0.04] pt-2">
-                  <span className="text-slate-500 dark:text-slate-400">Regime Recommendation:</span>
+                  <span className="text-slate-500 dark:text-slate-400">Lower-Tax Regime:</span>
                   <span className="font-bold text-slate-900 dark:text-white">{insights.regimeLabel}</span>
                 </div>
               </div>
             ) : (
               <p className="text-xs text-slate-500 dark:text-slate-400 font-medium py-2">
-                Complete a filing to see insights across your history.
+                Generate a tax summary to see insights across your history.
               </p>
             )}
 
@@ -726,7 +743,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                   >
                     <div>
                       <div className="text-[11.5px] font-bold text-slate-900 dark:text-slate-200 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">{file.name}</div>
-                      <div className="text-[9.5px] text-slate-500 dark:text-slate-400 font-medium">{file.size} • {file.status}</div>
+                      <div className="text-[9.5px] text-slate-500 dark:text-slate-400 font-medium">{file.size} • {file.status === 'Verified' ? 'Extracted' : file.status}</div>
                     </div>
                     <div className="p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/[0.06] rounded-xl text-slate-600 dark:text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                       <Eye className="h-3.5 w-3.5" />
@@ -737,18 +754,17 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
             )}
           </div>
 
-          {/* Protected security card */}
+          {/* Storage & archive info card */}
           <div className="bg-emerald-500/10 dark:bg-emerald-500/[0.04] border border-emerald-500/20 dark:border-emerald-500/10 rounded-3xl p-6 backdrop-blur-xl space-y-4 text-left">
             <span className="text-[10.5px] font-extrabold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest block border-b border-emerald-500/20 pb-2.5">
-              Protected Archive
+              Data &amp; Storage
             </span>
             
             <div className="space-y-2.5 text-xs text-slate-700 dark:text-slate-300 font-semibold">
               {[
-                'Stored in this browser only',
-                'No filing shared automatically',
-                'Recomputed live from your own inputs',
-                'Never written to a server database'
+                storageLabel,
+                'Nothing filed or shared automatically',
+                'Recomputed live from your own inputs'
               ].map((check) => (
                 <div key={check} className="flex items-center gap-2.5">
                   <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
@@ -775,6 +791,10 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                 className="fixed inset-0 bg-slate-950/75 backdrop-blur-md transition-opacity"
               />
               <motion.div
+                ref={previewDialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="history-preview-dialog-title"
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
@@ -786,8 +806,8 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                       <FileCheck2 className="w-5 h-5" />
                     </div>
                     <div>
-                      <h3 className="text-base font-bold tracking-tight">{previewDoc.id}</h3>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium">{previewDoc.formType} Computation</span>
+                      <h3 id="history-preview-dialog-title" className="text-base font-bold tracking-tight">{previewDoc.id}</h3>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium">{previewDoc.formType} Summary</span>
                     </div>
                   </div>
 
@@ -802,16 +822,16 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                 <div className="bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-white/[0.04] p-4 rounded-2xl space-y-3 text-xs">
                   <div className="flex justify-between items-center font-mono">
                     <span className="text-slate-500">Stored:</span>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400 text-[10px]">THIS BROWSER ONLY</span>
+                    <span className="font-bold text-emerald-600 dark:text-emerald-400 text-[10px]">{storageLabel}</span>
                   </div>
                   <div className="flex justify-between items-center font-mono">
                     <span className="text-slate-500">Assessment Year:</span>
-                    <span className="font-bold">AY {TAX_CONFIG.assessmentYear}</span>
+                    <span className="font-bold">{previewDoc.yearLabel}</span>
                   </div>
                 </div>
 
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                  This is a self-computed worksheet based on the figures you entered -- not a filed return, and not verified by anyone but this calculator. It's stored in this browser only.
+                  This is a calculation summary based on the figures you entered — not a filed return, and not checked by any tax authority. {storageLabel}.
                 </p>
 
                 <div className="pt-2 flex gap-3">
@@ -856,6 +876,10 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                 className="fixed inset-0 bg-slate-950/75 backdrop-blur-md z-[200] transition-opacity"
               />
               <motion.div
+                ref={comparisonDialogRef}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="history-comparison-drawer-title"
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
@@ -869,7 +893,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                         <FileCheck2 className="h-5 w-5" />
                       </div>
                       <div>
-                        <h3 className="text-base font-bold tracking-tight">Multi-Year Exemption Comparison</h3>
+                        <h3 id="history-comparison-drawer-title" className="text-base font-bold tracking-tight">Multi-Year Comparison</h3>
                         <span className="text-[10px] text-slate-500 dark:text-slate-400 font-mono font-medium">{yearSpanLabel}</span>
                       </div>
                     </div>
@@ -892,7 +916,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                             <th className="p-4">Assessment Year</th>
                             <th className="p-4">Gross Salary</th>
                             <th className="p-4">Regime</th>
-                            <th className="p-4">Tax Savings</th>
+                            <th className="p-4">Regime Difference</th>
                           </tr>
                         </thead>
                         <tbody className="text-slate-800 dark:text-slate-200 font-mono tabular-nums">
@@ -923,7 +947,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                         <div className="space-y-1 font-semibold">
                           <span className="text-blue-600 dark:text-blue-400 block text-[10px] uppercase tracking-wider font-extrabold">Summary</span>
                           <p className="text-slate-700 dark:text-slate-300 font-medium">
-                            Highest savings: {insights.highestLabel}. Recommended regime across your history: {insights.regimeLabel}.
+                            Largest regime difference: {insights.highestLabel}. Lower-tax regime across your history: {insights.regimeLabel}.
                           </p>
                         </div>
                       </div>
@@ -934,7 +958,7 @@ export const HistoryArchive: React.FC<HistoryArchiveProps> = React.memo(({ setAc
                 <div className="pt-6 border-t border-slate-200 dark:border-white/[0.06] flex items-center justify-between gap-4">
                   <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider font-mono">
                     <Lock className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Stored in this browser only</span>
+                    <span>{storageLabel}</span>
                   </div>
                   <button
                     onClick={() => setIsComparisonOpen(false)}

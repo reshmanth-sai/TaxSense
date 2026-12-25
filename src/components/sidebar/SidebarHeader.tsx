@@ -45,6 +45,7 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({ isExpanded }) => {
           <button
             onClick={() => isExpanded && setIsDropdownOpen(!isDropdownOpen)}
             disabled={!isExpanded}
+            aria-label={isExpanded ? undefined : 'TaxSense'}
             className={`flex items-center transition-all duration-180 text-left group focus:outline-none ${
               isExpanded 
                 ? 'w-full gap-2.5 px-2 py-1.5 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/5 cursor-pointer' 

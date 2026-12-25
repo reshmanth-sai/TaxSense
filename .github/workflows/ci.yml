@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      # Unit tests only. Integration tests need the Neon test branch and Upstash, so they stay local
+      # until test-only secrets are added to the repository.
+      - run: npx vitest run
+      - run: npm run build
+      - run: npm run check:classes
+      - run: npm audit --omit=dev --audit-level=high
+
+  e2e:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # WebKit draws in software on Linux and is too slow for this app's blurred panels.
+          - { project: chrome, engine: chromium, os: ubuntu-latest }
+          - { project: android, engine: chromium, os: ubuntu-latest }
+          - { project: safari, engine: webkit, os: macos-latest }
+          - { project: iphone, engine: webkit, os: macos-latest }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      - run: echo '127.0.0.1 taxsense.localhost' | sudo tee -a /etc/hosts
+      # Stubbed API, production build: needs no secrets. Staging runs the same specs with E2E_BASE_URL and E2E_LIVE.
+      - run: npx playwright test --project=${{ matrix.project }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces-${{ matrix.project }}
+          path: test-results/
+          retention-days: 7

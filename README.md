@@ -1,383 +1,187 @@
-<div align="center">
+# TaxSense
 
+**India has two sets of income tax rules, and you choose one. TaxSense reads your Form 16, works out both, and shows which costs you less.**
 
-  # TaxSense
-  ### AI Tax Operating System for India
+[Try it live](https://taxsenseindia.vercel.app) · [Guide for taxpayers](docs/GUIDE.md) · [Try to trick it](#try-to-trick-it) · [Run it yourself](#run-it-yourself)
 
-  <p align="center">
-    <strong>Compare Regimes. Optimize Deductions. File With Confidence.</strong>
-  </p>
+<picture>
+<source media="(prefers-color-scheme: dark) and (prefers-reduced-motion: reduce)" srcset="docs/readme/board-dark-still.svg">
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/readme/board-light-still.svg">
+<source media="(prefers-color-scheme: dark)" srcset="docs/readme/board-dark.svg">
+<img src="docs/readme/board-light.svg" width="100%" alt="A snakes and ladders board where every square is a salary between ₹12.71 lakh and ₹13.50 lakh. The squares from 12.76 to 13.48 are red: they keep less than 12.75 does. A snake runs from 13.45 down to 12.72.">
+</picture>
 
-  <p align="center">
-    <a href="https://github.com/reshmanth-sai/TaxSense">
-      <img src="https://img.shields.io/badge/GitHub-reshmanth--sai%2FTaxSense-181717?logo=github&logoColor=white" alt="GitHub Repository" />
-    </a>
-    <a href="https://react.dev">
-      <img src="https://img.shields.io/badge/React-19.0-blue?logo=react&logoColor=white" alt="React 19" />
-    </a>
-    <a href="https://www.typescriptlang.org/">
-      <img src="https://img.shields.io/badge/TypeScript-5.8-3178c6?logo=typescript&logoColor=white" alt="TypeScript 5.8" />
-    </a>
-    <a href="https://ai.google.dev/">
-      <img src="https://img.shields.io/badge/Google_Gemini-v2-4285f4?logo=google&logoColor=white" alt="Google Gemini v2" />
-    </a>
-    <a href="https://opensource.org/licenses/MIT">
-      <img src="https://img.shields.io/badge/License-MIT-green.svg" alt="License MIT" />
-    </a>
-  </p>
+**Get a raise from ₹12,75,000 to ₹13,45,500, and you take home ₹2,820 less.** Every red square keeps less than 12.75 does. You only catch up at 13.49.
 
-  <br />
+This is a side effect of the new tax regime's own rules. Up to ₹12,75,000 of salary, a rebate cancels the whole tax. Just above that, a relief rule caps the tax at the extra amount you earned. Then a 4% cess is added on top, so each extra ₹100 costs ₹104.
 
-</div>
+A calculator that only multiplies slabs misses this. TaxSense has to get it right.
 
-<br />
-
----
-
-## 📖 Table of Contents
-
-- [🌐 Repository](#-repository)
-- [🎯 The Problem](#-the-problem)
-- [💡 Why TaxSense?](#-why-taxsense)
-- [🖥️ Product Showcase](#️-product-showcase)
-- [🔄 Product Workflow](#-product-workflow)
-- [⭐ Feature Breakdown](#-feature-breakdown)
-- [🤖 AI Capabilities](#-ai-capabilities)
-- [📊 Product Comparison](#-product-comparison)
-- [🎨 Design Philosophy](#-design-philosophy)
-- [🛠️ Tech Stack](#️-tech-stack)
-- [📂 Folder Structure](#-folder-structure)
-- [🔐 Security & Privacy](#-security--privacy)
-- [📈 Capabilities](#-capabilities)
-- [⚡ Quick Start](#-quick-start)
-- [🔑 Environment Variables](#-environment-variables)
-- [🧮 Tax Engine & CBDT Rules](#-tax-engine--cbdt-rules)
-- [🛣️ Roadmap](#️-roadmap)
-- [🤝 Contributing](#-contributing)
-- [📄 License](#-license)
-- [🌟 The Vision](#-the-vision)
-
----
-
-## 🌐 Repository
-
-- 🔗 **GitHub Repository**: [https://github.com/reshmanth-sai/TaxSense](https://github.com/reshmanth-sai/TaxSense)
-
----
-
-## 🎯 The Problem
+## The snakes
 
-Every year, millions of Indian salaried employees struggle to choose the right tax regime, miss eligible deductions under Section 80, and manually interpret confusing Form 16 salary certificates. 
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/readme/snakes-dark.svg">
+<img src="docs/readme/snakes-light.svg" width="100%" alt="Four snakes in the new regime. From ₹12,75,000 to ₹13,45,500 you keep ₹2,820 less. From ₹50,75,000 to ₹52,36,000, ₹6,440 less. From ₹1,00,75,000 to ₹1,02,71,500, ₹7,860 less. From ₹2,00,75,000 to ₹2,09,67,500, ₹35,700 less.">
+</picture>
 
-Following recent Income Tax Department updates for **Assessment Year 2026-27 (Financial Year 2025-26)**, choosing between the Old and New Tax Regimes without exact rupee-for-rupee simulation causes taxpayers to lose **₹15,000 to ₹50,000+ annually** in overpaid taxes. Furthermore, manual data entry from salary slips into online filing portals often results in arithmetic typos, mismatched TDS, and scary defective return notices under Section 139(9).
+Nobody typed these in. [A script](scripts/tax.ts) tries every salary up to ₹6 crore, ₹500 at a time, and reports where take-home pay falls. The last three come from the surcharge, an extra tax that starts at ₹50 lakh, ₹1 crore and ₹2 crore of taxable income.
 
-**TaxSense** transforms this manual hassle into an intelligent, AI-guided workflow that extracts, verifies, optimizes, and prepares Income Tax Returns in seconds while keeping users completely informed and protected at every step.
-
----
+These edges are where this project's own early engine was wrong:
 
-## 💡 Why TaxSense?
+| Someone with | It used to say | It says now | Why |
+|---|--:|--:|---|
+| ₹12,85,000 salary | ₹63,960 | **₹10,400** | Earning ₹10,000 more cannot cost ₹63,960 |
+| ₹10,00,000 salary and ₹2,00,000 of short-term share gains | ₹13,000 | **₹41,600** | The rebate does not cover tax on share gains |
+| ₹60,75,000 salary | ₹14,35,200 | **₹15,78,720** | Surcharge was missing |
 
-Unlike traditional static tax calculators that simply compute numbers you type, **TaxSense acts as an AI assistant throughout your entire tax journey**:
+*New regime, AY 2026-27, cess included. The snakes assume salary is the only income.*
 
-- ✔ **Extracts Form 16 Automatically**: Ingests PDF, PNG, or JPG salary certificates via Gemini.
-- ✔ **Verifies Income & TDS**: Automatically maps salary Section 17(1), standard deductions, and TDS lines.
-- ✔ **Finds Missed Deductions**: Proactively audits 15+ Section 80 clauses (80C, 80D, NPS 80CCD, HRA, 80E).
-- ✔ **Explains Recommendations**: Provides clear mathematical proofs and statutory Income Tax Act law citations.
-- ✔ **Estimates Audit Readiness**: Checks identity, income, documents, deductions, TDS, and regime selection before export.
-- ✔ **Generates Professional Summaries**: Exports ready-to-file PDF summaries and JSON archives.
-
----
-
-## 🖥️ Product Showcase
+## The ladders
 
-> Screenshots coming soon. In the meantime, the sections below walk through what each part of the product actually does.
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/readme/ladders-dark.svg">
+<img src="docs/readme/ladders-light.svg" width="100%" alt="Four ladders showing the deductions the old regime needs before it costs less: ₹5,19,000 at a 14 lakh salary, ₹5,44,000 at 15 lakh, ₹7,09,000 at 20 lakh and ₹8,01,000 at 25 lakh.">
+</picture>
 
-### 1. Command Center Dashboard
-Real-time tax liability metrics, regime recommendations, filing deadline countdown, and active task progress.
+The old regime has higher rates, but lets you subtract things like PF, health insurance, rent and home-loan interest. The new one allows almost none of them.
 
-### 2. Dual Regime Benchmark Engine
-Instant side-by-side comparison between Old vs New Tax Regimes with live Section 87A rebate calculation.
+Someone on ₹15,00,000 with ₹1,75,000 of deductions pays **₹2,02,800** under the old regime and **₹97,500** under the new one. The old regime only wins once their deductions pass about ₹5,44,000.
 
-### 3. AI Tax Copilot & Citation Engine
-Conversational tax assistant grounded in Income Tax Department circulars and statutory laws.
-
-### 4. Filing Readiness Checklist
-Checks identity, income, uploaded documents, deductions, TDS, and regime selection before you export.
-
-### 5. Document Vault
-Local, in-browser storage for Form 16 documents, rent receipts, and Section 80 proofs — see [Security & Privacy](#-security--privacy) for what "local" means here.
-
----
-
-## 🔄 Product Workflow
-
-```
-[ Upload Form 16 PDF ]
-          │
-          ▼
-[ Gemini OCR & Field Extraction ]
-          │
-          ▼
-[ Income & TDS Verification ]
-          │
-          ▼
-[ Dual Regime Benchmark (Sec 115BAC) ]
-          │
-          ▼
-[ Smart Deduction Optimization (Sec 80) ]
-          │
-          ▼
-[ AI Audit & Compliance Check ]
-          │
-          ▼
-[ Filing Readiness Checklist ]
-          │
-          ▼
-[ Export PDF / JSON Package ]
-```
-
----
-
-## ⭐ Feature Breakdown
-
-### 🤖 AI Intelligence
-- **Form 16 Auto-OCR**: Uploaded Form 16 documents are sent to Google Gemini, which converts them into structured JSON profiles.
-- **AI Tax Copilot**: Grounded conversational assistant powered by Google Gemini to answer tax queries with official CBDT law citations.
-- **Deduction Discovery Engine**: Proactively scans salary structures to identify unclaimed HRA, 80D medical, and NPS allowances.
-- **Filing Readiness Checklist**: Checks identity, income, documents, deductions, TDS, and regime selection before filing.
-
-### 📊 Tax Optimization
-- **Old vs New Regime Simulation**: Real-time side-by-side tax liability calculation under AY 2026-27 tax slabs.
-- **Section 87A Rebate Calculator**: Automatically computes the ₹60,000 tax rebate for taxable income up to ₹12,00,000 under New Regime.
-- **Capital Gains Module**: Supports STCG (20% u/s 111A) and LTCG (12.5% u/s 112A with ₹1.25L annual exemption).
-- **Chapter VI-A Optimizer**: Interactive controls for 80C, 80D, 80CCD(1B), 80DD, 80E, and 80G deductions.
-
-### 🔐 Privacy & Security
-- **Local-First Architecture**: Your tax profile, deductions, and extracted Form 16 data live in your browser's `localStorage`, not on a central server.
-- **No Account Required**: Use the app anonymously as a guest, with no sign-up.
-- **Zero Permanent Retention**: Guest sessions can run in transient memory with no persistence, if you choose incognito mode.
-
-### 📄 Productivity
-- **Professional PDF Exporter**: Generates clean, ready-to-file ITR summary computation sheets.
-- **JSON Profile Import/Export**: Backup and restore tax profiles seamlessly across devices.
-- **Family Profile Switcher**: Switch between tax profiles for spouse, parents, or clients in a single workspace.
-
----
-
-## 🤖 AI Capabilities
-
-TaxSense leverages **Google Gemini v2** across the product pipeline:
-
-- 📄 **Document Understanding**: Extracts key financial figures (`grossSalary`, `hraExemption`, `deduction80C`, `tdsPaid`) from Form 16 PDFs with varying layouts.
-- 💡 **Deduction Optimization**: Analyzes allowance breakdowns to recommend optimal Section 80 claims.
-- 💬 **Statutory Citation Engine**: Translates complex Income Tax Act sections into human-understandable guidance backed by official law citations.
-- 🛡️ **Audit Risk Prediction**: Cross-checks salary numbers against reported TDS records to flag potential defective return risks.
-
----
-
-## 📊 Product Comparison
-
-| Capability | Traditional Tax Tools / Spreadsheets | TaxSense 2.0 |
-| :--- | :---: | :---: |
-| **Data Entry** | Manual Line-by-Line Typing | ⚡ **AI-Assisted Form 16 Extraction** |
-| **Regime Selection** | Manual Guesswork | ⚖️ **Simultaneous Side-by-Side Benchmark** |
-| **Deduction Discovery** | Static Checklist | 💡 **AI Unclaimed Deduction Audit** |
-| **Data Storage** | Central Server Storage | 🔒 **Local Browser Storage** |
-| **Tax Guidance** | Static FAQ Documentation | 💬 **Personalized AI Copilot with Law Citations** |
-| **Compliance Check** | Post-Filing Notice Risk | 🛡️ **Pre-Filing Readiness Checklist** |
-| **Interface Quality** | Legacy Form Grids | 🎨 **Volumetric Glass UI & Micro-Animations** |
-
----
-
-## 🎨 Design Philosophy
-
-TaxSense follows a calm, AI-first design language inspired by **Linear**, **Vercel**, and **Apple**:
-
-- **Volumetric Glassmorphism**: Slate-950 canvas with frosted glass cards, soft glow borders, and hover spotlight sheens (`CardSpotlight`).
-- **Progressive Disclosure**: Exposes complex tax knobs only when relevant, maintaining a clutter-free experience.
-- **Hardware-Accelerated Motion**: Framer Motion spring physics (`stiffness: 250, damping: 28`) for butter-smooth 60 FPS transitions.
-- **Monospaced Numerical Rhythm**: Uses JetBrains Mono / SF Mono for currency figures to prevent layout shifts.
-
----
-
-## 🛠️ Tech Stack
-
-| Layer | Technology |
-| :--- | :--- |
-| **Frontend** | React 19, TypeScript 5.8 |
-| **Build Tool** | Vite 6.4 |
-| **Styling** | Tailwind CSS 4.0 |
-| **Animations** | Motion (Framer Motion v12) |
-| **State Management** | Zustand 5.0 (with LocalStorage Hydration) |
-| **AI Infrastructure** | Google Gemini API (`@google/genai` v2) |
-| **Backend API** | Express.js 4.0 (Node.js) |
-| **PDF Engine** | `jsPDF`, `html2canvas` |
-
----
-
-## 📂 Folder Structure
-
-```
-src/
- ├── components/
- │    ├── compliance/        # Filing Deadline & Compliance components
- │    ├── dashboard/         # Command Center & Readiness Scorecard
- │    ├── export/            # PDF Exporters
- │    ├── landing/           # Hero, Showcase & Section Cards
- │    │    └── helpers/      # CardSpotlight & Glass Card primitives
- │    ├── profile/           # Family Profile Switcher
- │    ├── security/          # Security Inspector Modal
- │    ├── sidebar/           # Responsive Navigation Sidebar
- │    └── vault/             # Document Vault components
- ├── lib/                    # Shared helpers (tax engine)
- ├── store/                  # Zustand global state persistence
- ├── types.ts                # TypeScript interfaces & tax schemas
- ├── utils/                  # CBDT calculation rules & audio pool
- ├── App.tsx                 # Core App Shell & View Router
- ├── index.css               # Tailwind 4 tokens & animations
- └── main.tsx                # Client Entrypoint
-```
-
----
-
-## 🔐 Security & Privacy
-
-- **No central database**: There's no backend database in production. Your tax profile, deductions, and Document Vault files are stored in your browser's `localStorage`, not on a server. This isn't encrypted — anyone with access to your browser profile can read it, the same as any other site's local storage.
-- **Form 16 processing**: Uploaded Form 16 files are sent to Google's Gemini API for OCR and field extraction (that's the one point where your document leaves your device), then the extracted fields are stored locally as described above.
-- **Guest mode**: No account or sign-up is required. An "incognito" toggle keeps a guest session out of `localStorage` entirely, for the duration of that session.
-- **No server-side rate limiting bypass**: The `/api/chat` and Form 16 extraction endpoints are IP-rate-limited to reduce abuse of the underlying Gemini API quota.
-
----
-
-## 📈 Capabilities
-
-| Metric | Value |
-| :--- | :---: |
-| **Supported Tax Sections** | **15+** |
-| **Supported File Types** | **PDF, PNG, JPG** |
-
-No formal OCR-accuracy or latency benchmarks have been run against this codebase yet — figures like that won't appear here until they're backed by an actual benchmark suite.
-
----
-
-## ⚡ Quick Start
-
-### Step 1: Clone the Repository
+## Try to trick it
+
+No keys and no account, and it works offline once installed. Give it a salary and see if you can catch it out:
+
 ```bash
 git clone https://github.com/reshmanth-sai/TaxSense.git
 cd TaxSense
-```
-
-### Step 2: Install Dependencies
-```bash
 npm install
+npm run tax -- 1345500 --80c 150000 --80d 25000
 ```
 
-### Step 3: Configure Environment Variables
+```text
+Salary ₹13,45,500, AY 2026-27, age under 60
+
+Old regime   tax      ₹1,54,596   you keep     ₹11,90,904
+New regime   tax        ₹73,320   you keep     ₹12,72,180
+
+The new regime costs ₹81,276 less.
+Snake! Under the new regime, a salary of ₹12,75,000 keeps ₹2,820 more than this one.
+
+An estimate, not tax advice.
+```
+
+`--nps` adds your own pension payment. Found a wrong answer? [Open an issue](https://github.com/reshmanth-sai/TaxSense/issues) with the command you ran.
+
+## From a PDF to two answers
+
+<p align="center">
+  <img src="docs/readme/walkthrough.webp" width="800" alt="Screens from the app: a sample Form 16 is uploaded, its salary and deductions are read, both regimes are compared, and adding ₹50,000 of NPS lowers the old regime's tax to ₹1,87,200.">
+</p>
+
+<p align="center"><i>Real screens, made-up person.</i></p>
+
+A Form 16 is the certificate an Indian employer gives each employee every year. The obvious approach is to send the PDF to an AI model. TaxSense tries not to.
+
+1. **A digital PDF is read in the browser.** [pdf.js pulls out the text](src/utils/form16/pdfText.ts) and [fixed rules find the figures](src/utils/form16/parseForm16Text.ts). The file never leaves the device.
+2. **A photo, a scan or an unusual layout needs Google Gemini.** The app asks first. If the answer is no, nothing is sent.
+3. **The user checks every figure** before it is used.
+
+## Where the data goes
+
+```mermaid
+flowchart LR
+    F["Form 16 or typed figures"] --> B["Browser<br/>reads the PDF, works out the tax"]
+    B -. "photo or scan, only after a yes" .-> A["API on Vercel<br/>session, origin and rate checks"]
+    B -. "copilot question" .-> A
+    B -. "only when signed in" .-> A
+    A --> G["Google Gemini"]
+    A --> D[("Neon Postgres<br/>row-level security")]
+```
+
+For a guest with a digital Form 16, tax figures stop at the browser. They cross a dotted line only when the user sends a photo, asks the copilot something or signs in.
+
+| Decision | Reason |
+|---|---|
+| **Guests get no database row.** Figures stay in the tab and clear after 30 idle minutes. | A tax comparison should not need an account. |
+| **The app cannot bypass row-level security.** It [refuses to run queries](services/db/neonClient.ts) if its database login could. | A forgotten `WHERE user_id` returns nothing instead of someone else's salary. [What this does not protect against](db/migrations/004_rls.sql) is written at the top of the migration. |
+| **PAN numbers are removed** from copilot messages before they reach Gemini, and [masked before saving](services/maskPan.ts). | Nothing in the app calculates with a PAN. |
+| **Rate limits on sign-in and AI fail closed.** | If Redis is down, those requests get an error, not a free pass. |
+| **Raw files and Form 16 text are never saved.** | What is not stored cannot leak. |
+
+## Where it can be wrong
+
+> [!IMPORTANT]
+> TaxSense is a calculator, not a filing service. It submits nothing and is not affiliated with the Income Tax Department. Its figures are estimates for resident individuals for AY 2026-27 (FY 2025-26). Check them against your own documents before you file.
+
+- **No tax professional has signed off the rules yet.** They come from the tax department's published filing rules and guides. Some pages of the law itself could not be opened.
+- **Long-term share gains near ₹12 lakh of income.** Official sources disagree on whether these gains count towards the rebate limit. TaxSense counts them, so it may show too much tax.
+- **A rental loss set against share gains.** The order used in the old regime is not confirmed.
+- **Very high incomes with large share gains.** How surcharge relief is shared between the two is this project's reading.
+- **Unusual Form 16 layouts** can be misread. That is why every figure is shown for checking.
+
+The sources and every open question are in the [tax rules notes](docs/tax-rules/AY2026-27-research.md).
+
+## Checking the sums
+
+| Command | What it checks |
+|---|---|
+| `npm test` | More than 450 unit tests, over 80 of them on the tax engine |
+| `npx playwright test` | Whole journeys in Chrome, Safari's engine, and iPhone and Android sizes, including accessibility (first run `npx playwright install chromium webkit`) |
+| `npm run eval:form16 -- --rules` | How accurately the browser reads made-up Form 16s |
+| `npm run verify` | Type check, production build and style check |
+| `npm run smoke -- <address>` | A deployed site, after a release |
+
+Unit and browser tests run on every pull request. Database tests, including attempts to read another user's rows, run against a separate Neon branch and are not in CI.
+
+[One of those tests](src/readmeArt.test.ts) guards this page. It redraws the three boards and works out today's tax figures again, and fails if they disagree with the engine.
+
+## Run it yourself
+
+You need Node.js 22 or newer.
+
 ```bash
-cp .env.example .env
-```
-Add your Gemini API Key in `.env`:
-```env
-GEMINI_API_KEY="your-google-gemini-api-key"
-PORT=3000
-```
-
-### Step 4: Run Development Server
-```bash
-npm run dev
-```
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-### Step 5: Build for Production
-```bash
-npm run build
-npm start
+git clone https://github.com/reshmanth-sai/TaxSense.git
+cd TaxSense
+npm install
+cp .env.example .env   # then fill in the values
+npm run dev            # http://localhost:3000
 ```
 
----
+`npm run tax` and the regime calculator need no keys. The rest does:
 
-## 🔑 Environment Variables
+| To use | Set |
+|---|---|
+| Guest sessions | `SESSION_SECRET` and the two Upstash values |
+| Photo reading and the copilot | the above, and `GEMINI_API_KEY` |
+| Sign-in and saving | the above, a Google client ID and a Postgres database |
 
-| Variable | Required | Description |
-| :--- | :---: | :--- |
-| `GEMINI_API_KEY` | **Yes** | Google Gemini API Key from Google AI Studio |
-| `VITE_GOOGLE_CLIENT_ID` | Optional | Google OAuth Client ID, required only if you want "Continue with Google" (guest mode works without it) |
-| `PORT` | Optional | Express server port (Default: `3000`) |
-| `APP_URL` | Optional | Application URL (Default: `http://localhost:3000`) |
+[`.env.example`](.env.example) explains every setting.
 
----
+> [!WARNING]
+> `npm run db:migrate` changes whichever database `DATABASE_URL` points to, and does not ask first.
 
-## 🧮 Tax Engine & CBDT Rules (AY 2026-27 / FY 2025-26)
+<details>
+<summary><b>What it is built with, and where things are</b></summary>
 
-### 🆕 New Tax Regime (Section 115BAC)
-- **Standard Deduction**: **₹75,000**
-- **Section 87A Rebate**: Taxable Income up to **₹12,00,000** pays **₹0 Tax** (Max rebate ₹60,000).
+<br>
 
-| Net Taxable Income Slab | Tax Rate |
-| :--- | :---: |
-| Up to ₹4,00,000 | **0%** |
-| ₹4,00,001 – ₹8,00,000 | **5%** |
-| ₹8,00,001 – ₹12,00,000 | **10%** |
-| ₹12,00,001 – ₹16,00,000 | **15%** |
-| ₹16,00,001 – ₹20,00,000 | **20%** |
-| ₹20,00,001 – ₹24,00,000 | **25%** |
-| Above ₹24,00,000 | **30%** |
+React 19, TypeScript, Vite 6, Tailwind CSS 4, Zustand, Motion and GSAP. API functions on Vercel, with an Express server for local use. Neon Postgres, Upstash Redis, Google Gemini, pdf.js, jsPDF.
 
-### 👵 Old Tax Regime
-- **Standard Deduction**: **₹50,000**
-- **Section 87A Rebate**: Taxable Income up to **₹5,00,000** pays **₹0 Tax** (Max rebate ₹12,500).
+| Folder | Contents |
+|---|---|
+| `src/` | The app: screens, tax engine, Form 16 and broker file readers |
+| `api/` | API endpoints: sign-in, workspace, AI, health |
+| `services/` | Server code the endpoints share: sessions, rate limits, AI prompts, logging |
+| `db/` | Database migrations |
+| `e2e/`, `tests/`, `evals/` | Browser tests, database tests, AI accuracy checks |
+| `docs/` | Taxpayer guide, tax rules, [operations runbook](docs/engineering/OPERATIONS_RUNBOOK.md) |
 
-| Net Taxable Income Slab | Tax Rate |
-| :--- | :---: |
-| Up to ₹2,50,000 | **0%** |
-| ₹2,50,001 – ₹5,00,000 | **5%** |
-| ₹5,00,001 – ₹10,00,000 | **20%** |
-| Above ₹10,00,000 | **30%** |
+To redraw the pictures on this page after a tax rule changes: `npx tsx scripts/readme-art.ts --social`
 
----
+</details>
 
-## 🛣️ Roadmap
+## License
 
-### Completed
-- [x] **AI Form 16 Ingestion**: PDF, PNG, JPG extraction via Gemini.
-- [x] **Dual Regime Benchmark**: Simultaneous Old vs New Regime calculation.
-- [x] **Grounded AI Copilot**: Tax guidance with statutory law citations.
-- [x] **Filing Readiness Checklist**: Identity, income, documents, deductions, TDS, and regime checks.
-- [x] **Document Vault**: Local, in-browser file storage.
+No license has been granted. The code is public to read, but all rights are reserved.
 
-### Planned
-- [ ] **Direct AIS/TIS Sync**: Automated Income Tax Portal JSON import.
-- [ ] **Form 26AS Matching**: Automated TDS reconciliation.
-- [ ] **Cross-Platform Mobile App**: Native iOS & Android client.
-- [ ] **Employer Tax Portal**: Bulk Form 16 generation & verification.
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Follow these steps:
-
-1. **Fork the Repository**: Click `Fork` on the top right.
-2. **Create a Feature Branch**: `git checkout -b feature/amazing-feature`
-3. **Commit your Changes**: `git commit -m "feat: add support for Sec 80GG"`
-4. **Push to Branch**: `git push origin feature/amazing-feature`
-5. **Open a Pull Request**: Submit your PR for review!
-
----
-
-## 📄 License
-
-Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for details.
-
----
-
-## 🌟 The Vision
-
-> **TaxSense is evolving from an AI-powered tax calculator into a complete AI Tax Operating System for India—combining document intelligence, tax optimization, compliance guidance, and filing readiness into one unified platform.**
-
----
-
-<div align="center">
-  <sub>Made with ❤️ for Indian Taxpayers • <a href="https://github.com/reshmanth-sai/TaxSense">TaxSense Repository</a></sub>
-</div>
+The lettering in the pictures is [Yatra One](https://fonts.google.com/specimen/Yatra+One), under the SIL Open Font License.

@@ -1,13 +1,25 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { useState, useEffect } from 'react';
-import { TaxData } from '../types';
+import { TaxData, CapitalGainsSummary, TaxpayerDetails } from '../types';
+import { buildTaxData, calculateTax, limit80D } from '../utils/taxCalculator';
+import { lotsFromTransactions } from '../utils/capitalGains/fifoEngine';
+import type { MappedExtractionResult } from '../components/vault/extractionMapping';
+
+// K11-FU1: the cloud copy leaves out lots; rebuild them from the trades exactly as the upload does.
+function withLots<T>(profile: T): T {
+  const summary = (profile as any)?.capitalGainsSummary;
+  if (!summary || Array.isArray(summary.lots) || !Array.isArray(summary.transactions)) return profile;
+  return { ...profile, capitalGainsSummary: { ...summary, lots: lotsFromTransactions(summary.transactions) } };
+}
+
+let activePersistenceMode: 'GUEST' | 'GOOGLE' | null = null;
 
 // Session-scoped storage (sessionStorage) with automatic legacy migration.
-// Storing sensitive financial PII in sessionStorage ensures that all tax data
-// is automatically scrubbed by the browser when the tab or window is closed,
-// preventing taxpayer records from lingering unencrypted in persistent storage.
-const sessionCacheStorage: StateStorage = {
+// Storing sensitive financial PII in sessionStorage ONLY for GUEST mode ensures
+// authenticated Google workspaces live server-side in Neon rather than browser
+// storage, while guest data is automatically scrubbed when the tab closes.
+export const sessionCacheStorage: StateStorage = {
   getItem: (name) => {
     if (typeof window === 'undefined') return null;
     if (sessionStorage.getItem('taxsense_incognito') === 'true') {
@@ -32,8 +44,13 @@ const sessionCacheStorage: StateStorage = {
   },
   setItem: (name, value) => {
     if (typeof window === 'undefined') return;
-    if (sessionStorage.getItem('taxsense_incognito') !== 'true') {
+    if (
+      activePersistenceMode === 'GUEST' &&
+      sessionStorage.getItem('taxsense_incognito') !== 'true'
+    ) {
       sessionStorage.setItem(name, value);
+    } else {
+      sessionStorage.removeItem(name);
     }
     // Ensure sensitive PII does not linger in persistent localStorage
     try {
@@ -71,10 +88,10 @@ export interface UploadedFile {
   confidence: number;
 }
 
-const isDev = typeof window !== 'undefined' && 
-   window.location.search.includes('demo=true');
+const isDev = typeof window !== 'undefined' &&
+   Boolean(window.location?.search?.includes('demo=true'));
 
-const defaultUploadedFiles: UploadedFile[] = isDev ? [
+export const defaultUploadedFiles: UploadedFile[] = isDev ? [
   {
     id: 'mohit-form16-default',
     name: 'Form_16_Mohit_FY25-26.pdf',
@@ -88,7 +105,7 @@ const defaultUploadedFiles: UploadedFile[] = isDev ? [
   }
 ] : [];
 
-export interface IncomeProfile {
+export interface IncomeProfile extends TaxpayerDetails {
   grossSalary: number;
   tdsDeducted: number;
   basicSalary: number;
@@ -102,6 +119,11 @@ export interface IncomeProfile {
   stcg?: number;
   ltcg?: number;
   assessmentYear?: string;
+  /** Populated when stcg/ltcg above were derived from an uploaded broker
+   * statement rather than typed in manually -- the Schedule 112A audit
+   * trail. stcg/ltcg themselves remain the numbers the calculator reads and
+   * stay directly editable afterward (see setCapitalGainsSummary). */
+  capitalGainsSummary?: CapitalGainsSummary;
 }
 
 export interface ConfirmedDeductions {
@@ -142,6 +164,9 @@ export interface FilingHistoryItem {
   taxData?: TaxData;
 }
 
+// Must match MAX_FILING_HISTORY_ITEMS in services/db/authRepository.ts.
+export const MAX_FILING_HISTORY = 50;
+
 export interface UserProfile {
   uid: string;
   name: string;
@@ -159,6 +184,10 @@ export interface TaxProfile {
   incomeProfile: IncomeProfile;
   confirmedDeductions: ConfirmedDeductions;
   uploadedFiles: UploadedFile[];
+  chatHistory?: ChatMessageItem[];
+  formType?: 'ITR-1' | 'ITR-2';
+  multiHouse?: boolean;
+  foreignAssets?: boolean;
 }
 
 export type CurrentStep = 'HOME' | 'LANDING' | 'CONFIRM_EXTRACTION' | 'CHAT_QA' | 'FINAL_EXPORT';
@@ -179,7 +208,7 @@ export interface TaxStoreState {
   backgroundStatusMessage: string;
   backgroundProgress: number;
   uploadedFiles: UploadedFile[];
-  ingestionState: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED';
+  ingestionState: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED' | 'ERROR';
   incognito: boolean;
   isFloatingAIChatOpen: boolean;
 
@@ -196,11 +225,19 @@ export interface TaxStoreState {
   removeUploadedFile: (id: string) => void;
   updateUploadedFile: (id: string, name: string) => void;
   clearUploadedFiles: () => void;
-  setIngestionState: (val: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED') => void;
+  setIngestionState: (val: 'IDLE' | 'UPLOADING' | 'OCR' | 'EXTRACTING' | 'VERIFYING' | 'GENERATING_RETURN' | 'COMPLETED' | 'ERROR') => void;
   
   setIncomeProfile: (profile: Partial<IncomeProfile>) => void;
+  /** Sets the capital gains summary and seeds stcg/ltcg from its totals in
+   * one action -- this is the one-time "AI/parse extracts" moment. After
+   * this, stcg/ltcg go back through the ordinary setIncomeProfile path and
+   * can diverge from the summary; see isReconciledWithSummary in
+   * fifoEngine.ts. Pass undefined to remove an uploaded statement (leaves
+   * stcg/ltcg untouched -- non-destructive, matches "always editable"). */
+  setCapitalGainsSummary: (summary: CapitalGainsSummary | undefined) => void;
   updateDeduction: (key: keyof ConfirmedDeductions, value: number) => void;
-  addChatMessage: (message: ChatMessageItem) => void;
+  /** Pass profileId for a message that may arrive after the user has switched to another person. */
+  addChatMessage: (message: ChatMessageItem, profileId?: string) => void;
   setStep: (step: CurrentStep) => void;
   setIsExtracting: (val: boolean) => void;
   setIsChatLoading: (val: boolean) => void;
@@ -208,7 +245,7 @@ export interface TaxStoreState {
   setMultiHouse: (val: boolean) => void;
   setForeignAssets: (val: boolean) => void;
   setTheme: (theme: 'light' | 'dark') => void;
-  addFilingHistory: (item: FilingHistoryItem) => void;
+  addFilingHistory: (item: FilingHistoryItem) => boolean;
   clearFilingHistory: () => void;
   clearSession: () => void;
   purgeSession: () => void;
@@ -219,28 +256,20 @@ export interface TaxStoreState {
   setBackgroundProgress: (pct: number) => void;
   rawForm16Text?: string;
   setRawForm16Text: (text: string) => void;
+  /** What the last Form 16 said, before any correction. In memory only, like the raw text. */
+  form16Reading: MappedExtractionResult | null;
+  setForm16Reading: (reading: MappedExtractionResult | null) => void;
   activeStep: number;
   setActiveStep: (step: number) => void;
   user: UserProfile | null;
   authMode: 'GUEST' | 'GOOGLE' | null;
   setUser: (user: UserProfile | null) => void;
   setAuthMode: (mode: 'GUEST' | 'GOOGLE' | null) => void;
+  hydrateCloudWorkspace: (workspace: Record<string, any> | null, user: UserProfile) => void;
+  startGuestWorkspace: () => void;
 }
 
-const defaultIncomeProfile: IncomeProfile = isDev ? {
-  grossSalary: 850000,
-  tdsDeducted: 15000,
-  basicSalary: 340000,
-  hraReceived: 100000,
-  standardDeduction: 75000, // standard default under AY 2026-27 rules
-  otherIncome: 12000,
-  employerName: 'Acme Corp Technologies',
-  employeeName: 'Mohit Kumar',
-  pan: 'MK*****32F',
-  pfContribution: 40800,
-  stcg: 0,
-  ltcg: 0,
-} : {
+const emptyIncomeProfile: IncomeProfile = {
   grossSalary: 0,
   tdsDeducted: 0,
   basicSalary: 0,
@@ -255,7 +284,22 @@ const defaultIncomeProfile: IncomeProfile = isDev ? {
   ltcg: 0,
 };
 
-const defaultConfirmedDeductions: ConfirmedDeductions = {
+export const defaultIncomeProfile: IncomeProfile = isDev ? {
+  grossSalary: 850000,
+  tdsDeducted: 15000,
+  basicSalary: 340000,
+  hraReceived: 100000,
+  standardDeduction: 75000, // standard default under AY 2026-27 rules
+  otherIncome: 12000,
+  employerName: 'Acme Corp Technologies',
+  employeeName: 'Mohit Kumar',
+  pan: 'MK*****32F',
+  pfContribution: 40800,
+  stcg: 0,
+  ltcg: 0,
+} : emptyIncomeProfile;
+
+export const defaultConfirmedDeductions: ConfirmedDeductions = {
   '80C': 0,
   '80D': 0,
   'HRA exemption': 0,
@@ -276,7 +320,7 @@ const defaultConfirmedDeductions: ConfirmedDeductions = {
   hraExemption: 0,
 };
 
-const defaultChatHistory: ChatMessageItem[] = [
+export const defaultChatHistory: ChatMessageItem[] = [
   {
     role: 'assistant',
     content: `Namaste! Welcome to **TaxSense: The ITR Filing Copilot**. 🇮🇳 
@@ -287,7 +331,7 @@ We have upgraded our platform to route you through either **ITR-1 (Salaried Inco
 
 Here is how you can use me:
 1. **Interactive Calculators**: Adjust your salary, exemptions, and 80C/80D investments in the left panel to see real-time tax liabilities for both the **Old** and **New** tax regimes.
-2. **Form 16 Extraction**: Upload a Form 16 text document using the 📎 paperclip below, or click one of the **Sample Form 16** buttons (e.g. ₹8.5L or ₹14.8L) in the header to let Gemini analyze and extract your salary variables!
+2. **Form 16 Extraction**: Upload a Form 16 text document using the 📎 paperclip below, or click one of the **Sample Form 16** buttons (e.g. ₹8.5L or ₹14.8L) in the header to read your salary figures!
 3. **Portfolio Sync / Statement Upload**: Sync your broker data or upload stock transactions. The moment Capital Gains are detected, we'll automatically upgrade your session to **ITR-2**.
 4. **Conversational Copilot**: Ask me questions about deductions, rent receipts, standard deductions, or request a step-by-step walkthrough of your tax liability.
 
@@ -295,7 +339,7 @@ I have preloaded a typical salaried profile to start. How can I help you save ta
   }
 ];
 
-const demoTaxProfiles: TaxProfile[] = [
+export const demoTaxProfiles: TaxProfile[] = [
   {
     id: 'self',
     name: 'Mohit Kumar',
@@ -342,6 +386,7 @@ const demoTaxProfiles: TaxProfile[] = [
       standardDeduction: 75000,
       otherIncome: 120000,
       employerName: 'Senior Citizen Pension & Interest',
+      ageGroup: '60to79',
       employeeName: 'Rajesh Kumar',
       pan: 'RK*****12P',
       pfContribution: 0,
@@ -360,7 +405,7 @@ const demoTaxProfiles: TaxProfile[] = [
 // no pre-filled family members. The richer cast above only appears locally
 // or when explicitly requested via ?demo=true, so a real visitor never opens
 // a "temporary, private" session and finds someone else's data in it.
-const emptyTaxProfiles: TaxProfile[] = [
+export const emptyTaxProfiles: TaxProfile[] = [
   {
     id: 'self',
     name: '',
@@ -372,48 +417,91 @@ const emptyTaxProfiles: TaxProfile[] = [
   }
 ];
 
+/** What a newly added person starts with: nothing filled in, also in development where the defaults are demo data. */
+export const emptyProfileData = (): Pick<TaxProfile, 'incomeProfile' | 'confirmedDeductions' | 'uploadedFiles'> => ({
+  incomeProfile: { ...emptyIncomeProfile },
+  confirmedDeductions: { ...defaultConfirmedDeductions },
+  uploadedFiles: [],
+});
+
 const defaultTaxProfiles: TaxProfile[] = isDev ? demoTaxProfiles : emptyTaxProfiles;
+
+// The active person's figures live at the top level; copy them back before leaving that profile.
+const withActiveProfileSaved = (state: TaxStoreState): TaxProfile[] =>
+  state.taxProfiles.map((p) =>
+    p.id === state.activeProfileId
+      ? {
+          ...p,
+          incomeProfile: state.incomeProfile,
+          confirmedDeductions: state.confirmedDeductions,
+          uploadedFiles: state.uploadedFiles,
+          chatHistory: state.chatHistory,
+          formType: state.formType,
+          multiHouse: state.multiHouse,
+          foreignAssets: state.foreignAssets,
+        }
+      : p
+  );
+
+// ITR-1 cannot be used with a loss brought forward or to carry forward.
+const leavesPropertyLoss = (income: IncomeProfile, deductions: ConfirmedDeductions): boolean => {
+  const { recommendedRegime, oldRegime } = calculateTax(buildTaxData(income, deductions));
+  return recommendedRegime === 'OLD' && oldRegime.propertyLossCarriedForward > 0;
+};
+
+const formTypeFor = (
+  income: IncomeProfile,
+  deductions: ConfirmedDeductions,
+  multiHouse: boolean,
+  foreignAssets: boolean
+): 'ITR-1' | 'ITR-2' =>
+  (income.stcg ?? 0) !== 0 || (income.ltcg ?? 0) !== 0 ||
+  (income.broughtForwardStcl ?? 0) > 0 || (income.broughtForwardLtcl ?? 0) > 0 ||
+  (income.broughtForwardPropertyLoss ?? 0) > 0 || income.grossSalary > 5000000 || multiHouse || foreignAssets ||
+  leavesPropertyLoss(income, deductions)
+    ? 'ITR-2'
+    : 'ITR-1';
+
+// The person's own figures, to show at the top level.
+const openProfile = (profile: TaxProfile) => ({
+  activeProfileId: profile.id,
+  incomeProfile: profile.incomeProfile,
+  confirmedDeductions: profile.confirmedDeductions,
+  uploadedFiles: profile.uploadedFiles,
+  chatHistory: profile.chatHistory ?? defaultChatHistory,
+  // Profiles saved before this field existed, and new ones, get it from their figures.
+  formType: profile.formType ?? formTypeFor(profile.incomeProfile, profile.confirmedDeductions, profile.multiHouse ?? false, profile.foreignAssets ?? false),
+  multiHouse: profile.multiHouse ?? false,
+  foreignAssets: profile.foreignAssets ?? false,
+});
 
 export const useTaxStore = create<TaxStoreState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       taxProfiles: defaultTaxProfiles,
       activeProfileId: 'self',
 
       switchProfile: (profileId) =>
         set((state) => {
-          const target = state.taxProfiles.find((p) => p.id === profileId);
+          const taxProfiles = withActiveProfileSaved(state);
+          const target = taxProfiles.find((p) => p.id === profileId);
           if (!target) return state;
 
-          // Sync current active profile state back into taxProfiles array
-          const updatedProfiles = state.taxProfiles.map((p) => {
-            if (p.id === state.activeProfileId) {
-              return {
-                ...p,
-                incomeProfile: state.incomeProfile,
-                confirmedDeductions: state.confirmedDeductions,
-                uploadedFiles: state.uploadedFiles,
-              };
-            }
-            return p;
-          });
-
           return {
-            taxProfiles: updatedProfiles,
-            activeProfileId: profileId,
-            incomeProfile: target.incomeProfile,
-            confirmedDeductions: target.confirmedDeductions,
-            uploadedFiles: target.uploadedFiles,
+            taxProfiles,
+            ...openProfile(target),
+            // Kept in memory only, so it is dropped rather than stored per person.
+            rawForm16Text: profileId === state.activeProfileId ? state.rawForm16Text : '',
+            form16Reading: profileId === state.activeProfileId ? state.form16Reading : null,
           };
         }),
 
       addTaxProfile: (newProfile) =>
         set((state) => ({
-          taxProfiles: [...state.taxProfiles, newProfile],
-          activeProfileId: newProfile.id,
-          incomeProfile: newProfile.incomeProfile,
-          confirmedDeductions: newProfile.confirmedDeductions,
-          uploadedFiles: newProfile.uploadedFiles,
+          taxProfiles: [...withActiveProfileSaved(state), newProfile],
+          ...openProfile(newProfile),
+          rawForm16Text: '',
+          form16Reading: null,
         })),
 
       isPrivacyBlurred: false,
@@ -438,7 +526,9 @@ export const useTaxStore = create<TaxStoreState>()(
       incognito: typeof window !== 'undefined' ? sessionStorage.getItem('taxsense_incognito') === 'true' : false,
       isFloatingAIChatOpen: false,
       rawForm16Text: '',
+      form16Reading: null,
       setRawForm16Text: (text) => set({ rawForm16Text: text }),
+      setForm16Reading: (reading) => set({ form16Reading: reading }),
       activeStep: 2,
       setActiveStep: (step) => {
         const stepMap: Record<number, CurrentStep> = {
@@ -456,27 +546,90 @@ export const useTaxStore = create<TaxStoreState>()(
       user: null,
       authMode: null,
       setUser: (user) => set({ user }),
-      setAuthMode: (mode) => set({ authMode: mode }),
+      setAuthMode: (mode) => {
+        activePersistenceMode = mode;
+        if (typeof window !== 'undefined' && mode !== 'GUEST') {
+          sessionStorage.removeItem('taxsense_session_cache');
+          localStorage.removeItem('taxsense_session_cache');
+        }
+        set({ authMode: mode });
+      },
+      startGuestWorkspace: () => {
+        activePersistenceMode = 'GUEST';
+        set((state) => ({
+          authMode: 'GUEST',
+          user: null,
+          incomeProfile: state.authMode === 'GOOGLE' ? defaultIncomeProfile : state.incomeProfile,
+          confirmedDeductions: state.authMode === 'GOOGLE' ? defaultConfirmedDeductions : state.confirmedDeductions,
+          chatHistory: state.authMode === 'GOOGLE' ? defaultChatHistory : state.chatHistory,
+          filingHistory: state.authMode === 'GOOGLE' ? [] : state.filingHistory,
+          uploadedFiles: state.authMode === 'GOOGLE' ? [] : state.uploadedFiles,
+          taxProfiles: state.authMode === 'GOOGLE' ? defaultTaxProfiles : state.taxProfiles,
+          activeProfileId: state.authMode === 'GOOGLE' ? 'self' : state.activeProfileId,
+          rawForm16Text: '',
+          form16Reading: null,
+        }));
+      },
+      hydrateCloudWorkspace: (workspace, user) => {
+        activePersistenceMode = 'GOOGLE';
+        if (typeof window !== 'undefined') {
+          sessionStorage.removeItem('taxsense_session_cache');
+          localStorage.removeItem('taxsense_session_cache');
+        }
+        const data = workspace && typeof workspace === 'object' ? workspace : {};
+        set({
+          authMode: 'GOOGLE',
+          user,
+          incomeProfile: data.incomeProfile ? withLots({ ...defaultIncomeProfile, ...data.incomeProfile }) : { ...defaultIncomeProfile },
+          confirmedDeductions: data.confirmedDeductions ? { ...defaultConfirmedDeductions, ...data.confirmedDeductions } : { ...defaultConfirmedDeductions },
+          chatHistory: Array.isArray(data.chatHistory) && data.chatHistory.length > 0 ? data.chatHistory : defaultChatHistory,
+          formType: data.formType === 'ITR-2' ? 'ITR-2' : 'ITR-1',
+          multiHouse: Boolean(data.multiHouse),
+          foreignAssets: Boolean(data.foreignAssets),
+          filingHistory: Array.isArray(data.filingHistory) ? data.filingHistory : [],
+          uploadedFiles: Array.isArray(data.uploadedFiles) ? data.uploadedFiles : [],
+          taxProfiles: Array.isArray(data.taxProfiles) && data.taxProfiles.length > 0
+            ? data.taxProfiles.map((p: any) => (p?.incomeProfile ? { ...p, incomeProfile: withLots(p.incomeProfile) } : p))
+            : emptyTaxProfiles,
+          activeProfileId: typeof data.activeProfileId === 'string' ? data.activeProfileId : 'self',
+          rawForm16Text: '',
+          form16Reading: null,
+          ingestionState: 'IDLE',
+          isBackgroundProcessing: false,
+          backgroundProgress: 0,
+          backgroundStatusMessage: '',
+        });
+      },
 
       setIncomeProfile: (profile) =>
         set((state) => {
-          // Sanitize numerical inputs to ensure no negatives or NaN
+          // Sanitize numerical inputs to ensure no negatives or NaN. Capital gains
+          // keep their sign: a negative figure is a loss the engine sets off.
           const sanitizedProfile = { ...profile };
           for (const key in sanitizedProfile) {
             if (typeof sanitizedProfile[key as keyof typeof sanitizedProfile] === 'number') {
-              sanitizedProfile[key as keyof typeof sanitizedProfile] = Math.max(0, Number(sanitizedProfile[key as keyof typeof sanitizedProfile]) || 0) as never;
+              const amount = Number(sanitizedProfile[key as keyof typeof sanitizedProfile]) || 0;
+              sanitizedProfile[key as keyof typeof sanitizedProfile] = (key === 'stcg' || key === 'ltcg' ? amount : Math.max(0, amount)) as never;
             }
           }
 
           const updatedProfile = { ...state.incomeProfile, ...sanitizedProfile };
-          const hasCapitalGains = (updatedProfile.stcg && updatedProfile.stcg > 0) || (updatedProfile.ltcg && updatedProfile.ltcg > 0);
-          const isHighSalary = updatedProfile.grossSalary > 5000000;
-          const needsITR2 = hasCapitalGains || isHighSalary || state.multiHouse || state.foreignAssets;
           return {
             incomeProfile: updatedProfile,
-            formType: needsITR2 ? 'ITR-2' : 'ITR-1',
+            formType: formTypeFor(updatedProfile, state.confirmedDeductions, state.multiHouse, state.foreignAssets),
           };
         }),
+
+      setCapitalGainsSummary: (summary) =>
+        // Routed through setIncomeProfile rather than a raw set() so the
+        // existing ITR-2-when-capital-gains-present derivation above runs
+        // for this path too, instead of a second, easily-drifting copy of
+        // that rule living here.
+        get().setIncomeProfile(
+          summary
+            ? { capitalGainsSummary: summary, stcg: summary.totalStcg, ltcg: summary.totalLtcg }
+            : { capitalGainsSummary: undefined }
+        ),
 
       updateDeduction: (key, value) =>
         set((state) => {
@@ -484,7 +637,7 @@ export const useTaxStore = create<TaxStoreState>()(
           let sanitizedValue = Math.max(0, Number(value) || 0);
           
           if (key === '80C') sanitizedValue = Math.min(sanitizedValue, 150000);
-          if (key === '80D') sanitizedValue = Math.min(sanitizedValue, 75000);
+          if (key === '80D') sanitizedValue = Math.min(sanitizedValue, limit80D(state.incomeProfile.ageGroup));
           if (key === '80CCD(1B)') sanitizedValue = Math.min(sanitizedValue, 50000);
           if (key === '80TTA') sanitizedValue = Math.min(sanitizedValue, 10000);
           if (key === '80TTB') sanitizedValue = Math.min(sanitizedValue, 50000);
@@ -497,13 +650,26 @@ export const useTaxStore = create<TaxStoreState>()(
           } else if (key === 'hraExemption') {
             updatedDeductions['HRA exemption'] = sanitizedValue;
           }
-          return { confirmedDeductions: updatedDeductions };
+          const formFor = (deductions: ConfirmedDeductions) =>
+            formTypeFor(state.incomeProfile, deductions, state.multiHouse, state.foreignAssets);
+          const formType = formFor(updatedDeductions);
+          return {
+            confirmedDeductions: updatedDeductions,
+            // Only when this edit changes the form, so a manual choice is kept.
+            ...(formType !== formFor(state.confirmedDeductions) ? { formType } : {}),
+          };
         }),
 
-      addChatMessage: (message) =>
-        set((state) => ({
-          chatHistory: [...(state.chatHistory || []), message],
-        })),
+      addChatMessage: (message, profileId) =>
+        set((state) =>
+          profileId === undefined || profileId === state.activeProfileId
+            ? { chatHistory: [...(state.chatHistory || []), message] }
+            : {
+                taxProfiles: state.taxProfiles.map((p) =>
+                  p.id === profileId ? { ...p, chatHistory: [...(p.chatHistory ?? []), message] } : p
+                ),
+              }
+        ),
 
       setStep: (step) =>
         set({ currentStep: step }),
@@ -549,33 +715,32 @@ export const useTaxStore = create<TaxStoreState>()(
 
       setMultiHouse: (val) =>
         set((state) => {
-          const hasCapitalGains = (state.incomeProfile.stcg && state.incomeProfile.stcg > 0) || (state.incomeProfile.ltcg && state.incomeProfile.ltcg > 0);
-          const isHighSalary = state.incomeProfile.grossSalary > 5000000;
-          const needsITR2 = hasCapitalGains || isHighSalary || val || state.foreignAssets;
           return {
             multiHouse: val,
-            formType: needsITR2 ? 'ITR-2' : 'ITR-1',
+            formType: formTypeFor(state.incomeProfile, state.confirmedDeductions, val, state.foreignAssets),
           };
         }),
 
       setForeignAssets: (val) =>
         set((state) => {
-          const hasCapitalGains = (state.incomeProfile.stcg && state.incomeProfile.stcg > 0) || (state.incomeProfile.ltcg && state.incomeProfile.ltcg > 0);
-          const isHighSalary = state.incomeProfile.grossSalary > 5000000;
-          const needsITR2 = hasCapitalGains || isHighSalary || state.multiHouse || val;
           return {
             foreignAssets: val,
-            formType: needsITR2 ? 'ITR-2' : 'ITR-1',
+            formType: formTypeFor(state.incomeProfile, state.confirmedDeductions, state.multiHouse, val),
           };
         }),
 
       setTheme: (theme) =>
         set({ theme }),
 
-      addFilingHistory: (item) =>
+      addFilingHistory: (item) => {
+        if ((get().filingHistory || []).length >= MAX_FILING_HISTORY) {
+          return false;
+        }
         set((state) => ({
           filingHistory: [...(state.filingHistory || []), item],
-        })),
+        }));
+        return true;
+      },
 
       clearFilingHistory: () =>
         set({ filingHistory: [] }),
@@ -598,12 +763,17 @@ export const useTaxStore = create<TaxStoreState>()(
       },
       
       purgeSession: () => {
+        activePersistenceMode = null;
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem('taxsense_session_cache');
           localStorage.removeItem('taxsense_session_cache');
           sessionStorage.removeItem('taxsense_incognito');
+          sessionStorage.removeItem('taxsense_last_active');
+          for (const key of Object.keys(sessionStorage)) {
+            if (key.startsWith('taxsense_filing_guide_progress')) sessionStorage.removeItem(key);
+          }
         }
-        set((state) => ({
+        set(() => ({
           incomeProfile: defaultIncomeProfile,
           confirmedDeductions: defaultConfirmedDeductions,
           chatHistory: defaultChatHistory,
@@ -615,6 +785,7 @@ export const useTaxStore = create<TaxStoreState>()(
           multiHouse: false,
           foreignAssets: false,
           theme: 'light',
+          filingHistory: [],
           uploadedFiles: [],
           ingestionState: 'IDLE',
           isBackgroundProcessing: false,
@@ -623,6 +794,7 @@ export const useTaxStore = create<TaxStoreState>()(
           incognito: false,
           isFloatingAIChatOpen: false,
           rawForm16Text: '',
+          form16Reading: null,
           user: null,
           authMode: null,
           taxProfiles: defaultTaxProfiles,
@@ -631,13 +803,15 @@ export const useTaxStore = create<TaxStoreState>()(
       },
 
       clearSession: () => {
+        activePersistenceMode = null;
         // Clear from both sessionStorage and localStorage explicitly
         if (typeof window !== 'undefined') {
           sessionStorage.removeItem('taxsense_session_cache');
           localStorage.removeItem('taxsense_session_cache');
+          sessionStorage.removeItem('taxsense_last_active');
+          sessionStorage.removeItem('taxsense_incognito');
         }
-        // Reset state (preserves history)
-        set((state) => ({
+        set(() => ({
           incomeProfile: defaultIncomeProfile,
           confirmedDeductions: defaultConfirmedDeductions,
           chatHistory: defaultChatHistory,
@@ -649,13 +823,17 @@ export const useTaxStore = create<TaxStoreState>()(
           multiHouse: false,
           foreignAssets: false,
           theme: 'light',
+          filingHistory: [],
           uploadedFiles: [],
           ingestionState: 'IDLE',
           isBackgroundProcessing: false,
           backgroundProgress: 0,
           backgroundStatusMessage: '',
+          incognito: false,
+          isPrivacyBlurred: false,
           isFloatingAIChatOpen: false,
           rawForm16Text: '',
+          form16Reading: null,
           user: null,
           authMode: null,
           taxProfiles: defaultTaxProfiles,
@@ -666,13 +844,12 @@ export const useTaxStore = create<TaxStoreState>()(
     {
       name: 'taxsense_session_cache',
       storage: createJSONStorage(() => sessionCacheStorage),
-      version: 2,
+      version: 3,
       migrate: (persistedState: any, version: number) => {
-        // v1 persisted the raw Form 16 text; scrub it from caches written
-        // before that stopped.
-        if (version < 2 && persistedState && typeof persistedState === 'object') {
-          const { rawForm16Text: _dropped, ...rest } = persistedState;
-          return rest;
+        // v1 persisted rawForm16Text; v3 removes client-trusted user/authMode from storage.
+        if (persistedState && typeof persistedState === 'object') {
+          const { rawForm16Text: _dropped, user: _droppedUser, authMode: _droppedMode, ...rest } = persistedState;
+          return version < 3 ? rest : persistedState;
         }
         return persistedState;
       },
@@ -689,8 +866,8 @@ export const useTaxStore = create<TaxStoreState>()(
         uploadedFiles: state.uploadedFiles,
         ingestionState: state.ingestionState,
         chatHistory: state.chatHistory,
-        user: state.user,
-        authMode: state.authMode,
+        taxProfiles: state.taxProfiles,
+        activeProfileId: state.activeProfileId,
       }),
     }
   )

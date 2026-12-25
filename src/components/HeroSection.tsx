@@ -297,7 +297,7 @@ export default function HeroSection({ onStart }: HeroSectionProps) {
       // Ingest AI task status texts
       const getTaskStatusLocal = (start: number, done: number, label: string) => {
         if (currentElapsed < start) return null;
-        if (currentElapsed >= done) return `Verified ${label}`;
+        if (currentElapsed >= done) return `Done: ${label}`;
         const prog = (currentElapsed - start) / (done - start);
         return prog < 0.5 ? `Reading...` : `Scanning...`;
       };
@@ -537,7 +537,7 @@ export default function HeroSection({ onStart }: HeroSectionProps) {
             fold on a 720px-tall laptop viewport. */}
         <h1 className="text-4xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-slate-900 font-sans dark:text-white leading-[1.05]">
           Old regime or new?{' '}
-          <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-700 via-sky-700 to-emerald-700 dark:from-[#34D399] dark:via-emerald-400 dark:to-blue-400">Know in 58 seconds.</span>
+          <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-700 via-sky-700 to-emerald-700 dark:from-[#34D399] dark:via-emerald-400 dark:to-blue-400">Know in minutes.</span>
         </h1>
         <p className="text-base md:text-lg leading-[1.6] text-slate-650 dark:text-slate-350 max-w-[660px] mx-auto font-medium">
           Upload your Form 16, or just type your salary. TaxSense compares Old vs New regimes to the rupee, flags 80C and 80D deductions you have missed, and shows what you get back.
@@ -569,11 +569,11 @@ export default function HeroSection({ onStart }: HeroSectionProps) {
           <div className="pt-2 flex flex-col items-center gap-2.5">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 font-mono">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>AY 2026–27 tax slabs • No login • Nothing saved to our servers</span>
+              <span>AY 2026–27 tax slabs • No login needed • Guest data is not saved on our servers</span>
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6 text-xs font-mono text-slate-600 dark:text-slate-400 tracking-wider">
-              <span className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-emerald-500" /> See your real savings in 58s</span>
+              <span className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-emerald-500" /> Compare both regimes in minutes</span>
               <span className="flex items-center gap-1.5"><Check className="w-3.5 h-3.5 text-emerald-500" /> Zero Login Required</span>
             </div>
           </div>
@@ -592,7 +592,6 @@ export default function HeroSection({ onStart }: HeroSectionProps) {
           <button
             onClick={resetTimeline}
             className="px-3 py-1.5 bg-white/70 hover:bg-white text-slate-600 border border-slate-200/80 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] dark:text-slate-400 dark:border-white/10 rounded-full transition-all flex items-center gap-1.5 text-xs font-semibold shadow-sm dark:shadow-none backdrop-blur-md cursor-pointer"
-            aria-label="Replay the product demo"
             title="Replay Interactive Workflow"
           >
             <RotateCcw className={`w-3.5 h-3.5 transition-transform ${isSpinning ? 'animate-spin text-blue-500' : ''}`} />

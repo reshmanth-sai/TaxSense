@@ -1,3 +1,5 @@
+import { apiFetch } from '../apiClient';
+
 export class StreamingService {
   /**
    * Consumes a streamed response from the backend API and calls the `onChunk` callback
@@ -11,7 +13,7 @@ export class StreamingService {
     onError: (err: Error) => void
   ) {
     try {
-      const response = await fetch(url, {
+      const response = await apiFetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)

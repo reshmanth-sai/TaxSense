@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ShieldCheck, Lock, CheckCircle2, X, Cpu, RefreshCw, KeyRound } from 'lucide-react';
+import { useDialog } from '../../hooks/useDialog';
 
 interface SecurityInspectorModalProps {
   isOpen: boolean;
@@ -8,6 +9,7 @@ interface SecurityInspectorModalProps {
 }
 
 export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ isOpen, onClose }) => {
+  const dialogRef = useDialog(isOpen, onClose);
   if (!isOpen) return null;
 
   return (
@@ -24,6 +26,10 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="security-inspector-title"
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -36,7 +42,7 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
                 <ShieldCheck className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                <h3 id="security-inspector-title" className="text-base font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Trust & Security Inspector
                 </h3>
                 <p className="text-xs text-slate-400 font-mono">
@@ -46,6 +52,8 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
             </div>
 
             <button
+              type="button"
+              aria-label="Close security inspector"
               onClick={onClose}
               className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-xl cursor-pointer"
             >
@@ -58,10 +66,10 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
             <div className="p-3.5 bg-slate-50 dark:bg-slate-900/50 rounded-2xl border border-slate-200/60 dark:border-white/[0.04] space-y-1 text-left">
               <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
                 <Lock className="w-4 h-4 text-emerald-500 shrink-0" />
-                <span>Your PDF is read by Google Gemini</span>
+                <span>Your PDF is read on your device first</span>
               </div>
               <p className="text-slate-500 leading-relaxed pl-6">
-                To extract text, your Form 16 is sent over TLS to Google's Gemini API and dropped once the text returns. Typed figures are never sent anywhere — skip the upload if you would rather no third party saw the document.
+                A digital Form 16 PDF is read on your device; a photo, scan or unreadable PDF goes over TLS to Gemini only if you agree, then is discarded. AI copilot also sends messages, screen figures, names, and up to 1,500 Form 16 chars (PAN removed) to Gemini. Signed-in figures save on our servers.
               </p>
             </div>
 
@@ -81,7 +89,7 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
                 <span>Ephemeral Session Memory Purge</span>
               </div>
               <p className="text-slate-500 leading-relaxed pl-6">
-                Guest sessions are automatically deleted upon closing the browser tab. No permanent records remain on cloud servers.
+                Guest sessions clear on tab close or 30 min idle, with nothing on our servers. Signed-in workspaces stay in our database until you delete them in Settings.
               </p>
             </div>
           </div>
@@ -90,7 +98,7 @@ export const SecurityInspectorModal: React.FC<SecurityInspectorModalProps> = ({ 
           <div className="pt-3 border-t border-slate-200 dark:border-white/[0.06] flex items-center justify-between text-[10px] text-slate-400 font-mono">
             <span className="flex items-center gap-1">
               <Cpu className="w-3.5 h-3.5 text-emerald-500" />
-              Gemini gateway: active for document text extraction
+              Gemini API: AI copilot, and Form 16s you choose to send
             </span>
             <button
               onClick={onClose}

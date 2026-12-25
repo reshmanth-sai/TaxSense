@@ -20,3 +20,10 @@ CLAUDE.md
 # Test screenshots
 mobile_*.png
 
+
+# Playwright output
+test-results/
+playwright-report/
+
+# Real taxpayer Form 16 evaluation documents
+evals/form16/private/

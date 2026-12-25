@@ -14,8 +14,9 @@ import {
   MessageSquare
 } from 'lucide-react';
 import { useTaxStore } from '../store/useTaxStore';
-import { calculateTax, formatINR, buildTaxData } from '../utils/taxCalculator';
+import { calculateTax, formatINR, buildTaxData, limit80D } from '../utils/taxCalculator';
 import { TaxData } from '../types';
+import { useDialog } from '../hooks/useDialog';
 
 interface WhatIfSimulatorModalProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ const parseAmountFromString = (text: string): number | null => {
 };
 
 export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOpen, onClose }) => {
+  const dialogRef = useDialog(isOpen, onClose);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const setIncomeProfile = useTaxStore((state) => state.setIncomeProfile);
@@ -137,7 +139,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
       const dMatch = text.match(/(?:80d|health|medical|insurance)\s*(?:of|by)?\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d+)?\s*(?:lakhs?|lakh|l|k|thousand)?)/i);
       if (dMatch) {
         const amt = parseAmountFromString(dMatch[1]);
-        if (amt) new80DDelta = Math.min(75000, amt);
+        if (amt) new80DDelta = Math.min(limit80D(baselineData.ageGroup), amt);
       } else {
         new80DDelta = 25000;
       }
@@ -201,7 +203,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
       setSimNPSDelta(50000);
       setAiParsedNotice('✨ Applied Preset: +₹50,000 NPS 80CCD(1B)');
     } else if (preset === 'hike') {
-      const hikeAmt = Math.round((incomeProfile.grossSalary || 850000) * 0.2);
+      const hikeAmt = Math.round((incomeProfile.grossSalary || 0) * 0.2);
       setSimSalaryDelta(hikeAmt);
       setAiParsedNotice(`✨ Applied Preset: +20% Salary Hike (${formatINR(hikeAmt)})`);
     } else if (preset === 'health') {
@@ -217,7 +219,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
   const simulatedData: TaxData = useMemo(() => {
     const newGross = Math.max(0, baselineData.grossSalary + simSalaryDelta);
     const new80C = Math.min(150000, Math.max(0, baselineData.deduction80C + sim80CDelta));
-    const new80D = Math.min(75000, Math.max(0, baselineData.deduction80D + sim80DDelta));
+    const new80D = Math.min(limit80D(baselineData.ageGroup), Math.max(0, baselineData.deduction80D + sim80DDelta));
     const newNPS = Math.min(50000, Math.max(0, (baselineData.deduction80CCD1B || 0) + simNPSDelta));
     const newSec24b = Math.min(200000, Math.max(0, baselineData.section24b + simSec24bDelta));
     const newHRA = Math.max(0, baselineData.hraExemption + simRentDelta);
@@ -276,6 +278,10 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="whatif-simulator-title"
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -290,7 +296,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
               </div>
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
+                  <h2 id="whatif-simulator-title" className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
                     “What-If” Tax Simulator
                   </h2>
                   <span className="px-2 py-0.5 bg-purple-500/10 text-purple-600 dark:text-purple-400 text-[10px] font-bold uppercase tracking-wider rounded-md border border-purple-500/20 flex items-center gap-1">
@@ -314,6 +320,8 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                 <span>Reset</span>
               </button>
               <button
+                type="button"
+                aria-label="Close simulator"
                 onClick={onClose}
                 className="p-2 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 transition-colors cursor-pointer"
               >
@@ -329,6 +337,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                 <Sparkles className="w-4 h-4 animate-pulse" />
               </div>
               <input
+                aria-label="Ask a what-if question"
                 type="text"
                 value={promptInput}
                 onChange={(e) => setPromptInput(e.target.value)}
@@ -428,6 +437,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="Gross Salary Change"
                   type="range"
                   min={-300000}
                   max={1000000}
@@ -452,6 +462,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="Section 80C Additional Investment"
                   type="range"
                   min={0}
                   max={Math.max(0, 150000 - baselineData.deduction80C)}
@@ -475,9 +486,10 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="Section 80D Health Insurance"
                   type="range"
                   min={0}
-                  max={Math.max(0, 75000 - baselineData.deduction80D)}
+                  max={Math.max(0, limit80D(baselineData.ageGroup) - baselineData.deduction80D)}
                   step={5000}
                   value={sim80DDelta}
                   onChange={(e) => setSim80DDelta(Number(e.target.value))}
@@ -485,7 +497,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                 />
                 <div className="flex justify-between text-[10px] text-slate-400 font-mono">
                   <span>Current: {formatINR(baselineData.deduction80D)}</span>
-                  <span>Max Cap: ₹75,000</span>
+                  <span>Max Cap: {formatINR(limit80D(baselineData.ageGroup))}</span>
                 </div>
               </div>
 
@@ -498,6 +510,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="NPS Sec 80CCD(1B) Contribution"
                   type="range"
                   min={0}
                   max={Math.max(0, 50000 - (baselineData.deduction80CCD1B || 0))}
@@ -521,6 +534,7 @@ export const WhatIfSimulatorModal: React.FC<WhatIfSimulatorModalProps> = ({ isOp
                   </span>
                 </div>
                 <input
+                  aria-label="Home Loan Interest (Sec 24b)"
                   type="range"
                   min={0}
                   max={Math.max(0, 200000 - baselineData.section24b)}

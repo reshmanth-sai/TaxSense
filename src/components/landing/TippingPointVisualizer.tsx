@@ -1,50 +1,19 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { TrendingUp, Sparkles, CheckCircle2, ArrowRight, HelpCircle } from 'lucide-react';
 import { PremiumCard } from './helpers/PremiumCard';
+import { landingRegimeTax, regimeTippingPoint } from './helpers/landingTax';
 
 export const TippingPointVisualizer: React.FC = React.memo(() => {
   const [ctc, setCtc] = useState(1500000);
   const [claimedDeductions, setClaimedDeductions] = useState(250000); // 80C + 80D + HRA
 
-  // Standard deductions
-  const stdOld = 50000;
-  const stdNew = 75000;
-
-  const totalOldDeductions = stdOld + claimedDeductions;
-  const taxableOld = Math.max(0, ctc - totalOldDeductions);
-  const taxableNew = Math.max(0, ctc - stdNew);
-
-  // Simplified tax math
-  const calcOldTax = (taxable: number) => {
-    if (taxable <= 250000) return 0;
-    let tax = 0;
-    if (taxable > 250000) tax += Math.min(250000, taxable - 250000) * 0.05;
-    if (taxable > 500000) tax += Math.min(500000, taxable - 500000) * 0.20;
-    if (taxable > 1000000) tax += (taxable - 1000000) * 0.30;
-    return Math.round(tax * 1.04);
-  };
-
-  const calcNewTax = (taxable: number) => {
-    if (taxable <= 300000) return 0;
-    if (taxable <= 700000) return 0;
-    let tax = 0;
-    if (taxable > 300000) tax += Math.min(400000, taxable - 300000) * 0.05;
-    if (taxable > 700000) tax += Math.min(300000, taxable - 700000) * 0.10;
-    if (taxable > 1000000) tax += Math.min(200000, taxable - 1000000) * 0.15;
-    if (taxable > 1200000) tax += Math.min(300000, taxable - 1200000) * 0.20;
-    if (taxable > 1500000) tax += (taxable - 1500000) * 0.30;
-    return Math.round(tax * 1.04);
-  };
-
-  const oldTax = calcOldTax(taxableOld);
-  const newTax = calcNewTax(taxableNew);
+  // Pass the combined slider total via hra so calculateTax applies the full claimed amount without single-section caps.
+  const { oldTax, newTax } = landingRegimeTax(ctc, { hra: claimedDeductions });
   const diff = Math.abs(oldTax - newTax);
   const winner = newTax <= oldTax ? 'New Tax Regime' : 'Old Tax Regime';
 
-  // Tipping point calculation: Deductions threshold required to make Old Regime better than New Regime
-  // Approximately if deductions exceed ~₹3.75L to ₹4.25L depending on CTC slab
-  const requiredDeductionThreshold = Math.round(ctc * 0.22);
+  const tippingPoint = useMemo(() => regimeTippingPoint(ctc), [ctc]);
 
   return (
     <section className="py-24 md:py-28 px-6 max-w-5xl mx-auto space-y-16">
@@ -79,6 +48,7 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
               </span>
             </div>
             <input
+              aria-label="Annual Salary (CTC)"
               type="range"
               min="600000"
               max="3000000"
@@ -103,9 +73,10 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
               </span>
             </div>
             <input
+              aria-label="Claimed Exemptions (80C + 80D + HRA)"
               type="range"
               min="0"
-              max="600000"
+              max="1000000"
               step="25000"
               value={claimedDeductions}
               onChange={(e) => setClaimedDeductions(Number(e.target.value))}
@@ -113,8 +84,8 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
             />
             <div className="flex justify-between text-2xs font-mono text-slate-400">
               <span>₹0 (No Claims)</span>
-              <span>₹3 Lakhs</span>
-              <span>₹6 Lakhs (High Claims)</span>
+              <span>₹5 Lakhs</span>
+              <span>₹10 Lakhs (High Claims)</span>
             </div>
           </div>
         </div>
@@ -165,7 +136,11 @@ export const TippingPointVisualizer: React.FC = React.memo(() => {
           <div className="space-y-1">
             <span className="font-bold text-slate-900 dark:text-white block">Tipping Point Insight:</span>
             <p className="leading-relaxed">
-              At your CTC of <strong>₹{ctc.toLocaleString('en-IN')}</strong>, you need total tax deductions exceeding <strong>₹{requiredDeductionThreshold.toLocaleString('en-IN')}</strong> to make the Old Tax Regime cheaper than the New Regime.
+              {tippingPoint === null ? (
+                <>At your CTC of <strong>₹{ctc.toLocaleString('en-IN')}</strong>, no amount of deductions makes the Old Tax Regime cheaper than the New Regime.</>
+              ) : (
+                <>At your CTC of <strong>₹{ctc.toLocaleString('en-IN')}</strong>, you need total tax deductions of about <strong>₹{tippingPoint.toLocaleString('en-IN')}</strong> or more to make the Old Tax Regime cheaper than the New Regime.</>
+              )}
             </p>
           </div>
         </div>

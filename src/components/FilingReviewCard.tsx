@@ -1,20 +1,19 @@
 import React from 'react';
 import { 
-  Sparkles, 
   CheckCircle2, 
   ChevronRight, 
   ChevronDown, 
   Lock, 
   ArrowRight,
   X,
-  TrendingUp,
   FileCheck2,
   AlertCircle
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useTaxStore } from '../store/useTaxStore';
-import { calculateTax, formatINR } from '../utils/taxCalculator';
+import { buildTaxData, calculateTax, formatINR } from '../utils/taxCalculator';
 import RegimeComparison from './RegimeComparison';
+import { useDialog } from '../hooks/useDialog';
 
 // Animated Counter for dynamic savings figures
 const AnimatedCounter: React.FC<{ value: number }> = React.memo(({ value }) => {
@@ -54,6 +53,7 @@ interface ChecklistRowProps {
   explanation: string;
   isExpanded: boolean;
   onToggle: () => void;
+  isWarning?: boolean;
 }
 
 const ChecklistRow: React.FC<ChecklistRowProps> = React.memo(({ 
@@ -61,7 +61,8 @@ const ChecklistRow: React.FC<ChecklistRowProps> = React.memo(({
   valueText, 
   explanation, 
   isExpanded, 
-  onToggle 
+  onToggle,
+  isWarning = false
 }) => {
   return (
     <div className="border-b border-slate-200 dark:border-white/[0.03] last:border-b-0 py-3 text-left">
@@ -70,7 +71,11 @@ const ChecklistRow: React.FC<ChecklistRowProps> = React.memo(({
         className="w-full flex items-center justify-between py-2 text-xs md:text-sm font-semibold text-slate-800 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white transition-colors cursor-pointer select-none"
       >
         <div className="flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-450 shrink-0" />
+          {isWarning ? (
+            <AlertCircle className="h-4 w-4 text-amber-500 shrink-0" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-450 shrink-0" />
+          )}
           <span>{label}</span>
         </div>
         <div className="flex items-center gap-2">
@@ -89,7 +94,7 @@ const ChecklistRow: React.FC<ChecklistRowProps> = React.memo(({
             className="overflow-hidden"
           >
             <div className="mt-1 pb-3 pl-6 space-y-2">
-              <span className="text-[10px] text-emerald-600 dark:text-emerald-450 uppercase font-bold tracking-wider block">Why this recommendation?</span>
+              <span className="text-[10px] text-emerald-600 dark:text-emerald-450 uppercase font-bold tracking-wider block">Details</span>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed bg-slate-50 dark:bg-[#0E131B] border border-slate-200 dark:border-white/[0.02] p-4 rounded-xl">
                 {explanation}
               </p>
@@ -110,56 +115,51 @@ interface FilingReviewCardProps {
 export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ onContinue, onBack }) => {
   const [expandedRow, setExpandedRow] = React.useState<string | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = React.useState(false);
+  const closeDrawer = React.useCallback(() => setIsDrawerOpen(false), []);
+  const drawerRef = useDialog(isDrawerOpen, closeDrawer);
 
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
 
-  const taxDataForCalc = React.useMemo(() => ({
-    assessmentYear: '2026-27',
-    grossSalary: incomeProfile?.grossSalary || 0,
-    hraExemption: confirmedDeductions?.['HRA exemption'] || confirmedDeductions?.hraExemption || 0,
-    ltaExemption: 0,
-    standardDeductionOld: 50000,
-    standardDeductionNew: 75000,
-    otherIncome: incomeProfile?.otherIncome || 0,
-    deduction80C: confirmedDeductions?.['80C'] || 0,
-    deduction80D: confirmedDeductions?.['80D'] || 0,
-    deduction80TTA: confirmedDeductions?.['80TTA'] || 0,
-    deduction80G: confirmedDeductions?.['80G'] || 0,
-    section24b: confirmedDeductions?.['section24b'] || 0,
-    tdsDeducted: incomeProfile?.tdsDeducted || 0,
-    stcg: incomeProfile?.stcg || 0,
-    ltcg: incomeProfile?.ltcg || 0,
-    deduction80CCD1B: confirmedDeductions?.['80CCD(1B)'] || 0,
-    deduction80CCD2: confirmedDeductions?.['80CCD(2)'] || 0,
-    deduction80DD: confirmedDeductions?.['80DD'] || 0,
-    deduction80U: confirmedDeductions?.['80U'] || 0,
-    deduction80DDB: confirmedDeductions?.['80DDB'] || 0,
-    deduction80E: confirmedDeductions?.['80E'] || 0,
-    deduction80EEA: confirmedDeductions?.['80EEA'] || 0,
-    deduction80GG: confirmedDeductions?.['80GG'] || 0,
-    deduction80TTB: confirmedDeductions?.['80TTB'] || 0,
-    deduction80CCH: confirmedDeductions?.['80CCH'] || 0,
-    section24bLetOut: confirmedDeductions?.['section24bLetOut'] || 0,
-  }), [incomeProfile, confirmedDeductions]);
+  const taxDataForCalc = React.useMemo(
+    () => buildTaxData(incomeProfile, confirmedDeductions),
+    [incomeProfile, confirmedDeductions]
+  );
 
   const calculation = React.useMemo(() => {
     return calculateTax(taxDataForCalc);
   }, [taxDataForCalc]);
 
-  const recommendedRegime = calculation.recommendedRegime || 'NEW';
-  const savingsAmount = calculation.savings || 51480;
+  const recommendedRegime = calculation.recommendedRegime;
+  const savingsAmount = calculation.savings;
 
+  const hasPan = Boolean(incomeProfile?.pan?.trim());
+  const grossSalary = incomeProfile?.grossSalary || 0;
+  const standardDeduction = (recommendedRegime === 'NEW' ? calculation.newRegime : calculation.oldRegime).standardDeduction;
   const val80C = confirmedDeductions?.['80C'] || 0;
   const val80D = confirmedDeductions?.['80D'] || 0;
 
-  const rowExplations = {
-    personal: "AI verified your PAN profile status and residency declarations. Details perfectly match registered income profiles.",
-    salary: "Salary parameters matched to Section 17(1) of verified Form 16, cross-referenced with your employer matches.",
-    standard: `Standard Deduction is automatically applied to salaried employees to discount ₹75,000 off the taxable base under Section 16(ia).`,
-    c80: `Your EPF matching and additional savings deposits have been claimed to maximize your Section 80C exemption up to the ${formatINR(150000)} limit.`,
-    d80: `Medical premiums parsed from employer structures are claimed under Section 80D.`,
-    regime: `Comparative analysis suggests the ${recommendedRegime === 'NEW' ? 'New Slab Structure' : 'Old Slab Structure'} yields the lowest net liability at your bracket.`
+  const rowExplanations = {
+    personal: hasPan
+      ? 'PAN is entered in your profile. TaxSense does not verify PAN details with the Income Tax Department.'
+      : 'No PAN is entered in your profile yet. Add your PAN before filing on the Income Tax portal.',
+    salary:
+      grossSalary > 0
+        ? `Gross salary of ${formatINR(grossSalary)} from your entered or extracted figures is used to calculate both regimes.`
+        : `No gross salary has been entered yet (${formatINR(0)}).`,
+    standard: `Standard deduction of ${formatINR(standardDeduction)} is subtracted under the ${recommendedRegime === 'NEW' ? 'New' : 'Old'} Regime (up to ${formatINR(taxDataForCalc.standardDeductionNew)} in New Regime, ${formatINR(taxDataForCalc.standardDeductionOld)} in Old Regime).`,
+    c80:
+      val80C > 0
+        ? `Entered Section 80C amount is ${formatINR(val80C)} (capped at ${formatINR(150000)} in the Old Regime; not deducted in the New Regime).`
+        : `No Section 80C amount has been entered (${formatINR(0)}).`,
+    d80:
+      val80D > 0
+        ? `Entered Section 80D amount is ${formatINR(val80D)} (applied in the Old Regime; not deducted in the New Regime).`
+        : `No Section 80D amount has been entered (${formatINR(0)}).`,
+    regime:
+      savingsAmount === 0
+        ? `Both regimes give the same calculated tax (${formatINR(calculation.newRegime.totalTaxPayable)}).`
+        : `Based on the figures entered, the ${recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'} gives ${formatINR(savingsAmount)} lower calculated tax.`
   };
 
   const toggleRow = React.useCallback((row: string) => {
@@ -174,13 +174,13 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
         <div className="absolute -top-10 left-1/2 -translate-x-1/2 w-96 h-32 bg-gradient-radial from-blue-500/10 via-transparent to-transparent pointer-events-none blur-2xl" />
         
         <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 text-[10.5px] font-bold uppercase tracking-wider mb-1">
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>Filing Audited & Verified</span>
+          <FileCheck2 className="h-3.5 w-3.5" />
+          <span>Review your figures</span>
         </div>
         
-        <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">Everything looks ready.</h1>
+        <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">Check your figures before generating.</h1>
         <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 max-w-xl mx-auto leading-relaxed font-medium">
-          We've reviewed your salary, deductions, exemptions and filing profile. Everything has been verified against AY 2026–27 rules.
+          Review your income, deductions, and regime numbers below to make sure everything matches your records.
         </p>
 
         {/* Estimated Savings Inner Card */}
@@ -192,30 +192,8 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
             </span>
           </div>
           <span className="inline-block text-[10px] text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-0.5 rounded-full font-bold uppercase tracking-wider">
-            Compared to filing without optimization
+            Difference between the old and new regime
           </span>
-        </div>
-      </div>
-
-      {/* Verification Shield (Individual Chips in 3 columns) */}
-      <div className="bg-white/70 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-6 text-left space-y-4 backdrop-blur-xl shadow-md">
-        <span className="text-[10.5px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block border-b border-slate-200/60 dark:border-white/[0.04] pb-2.5">
-          Exemption Verification Shield
-        </span>
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-          {[
-            'Form 16 Verified',
-            'PAN Matched',
-            'Employer Verified',
-            'Income Cross Checked',
-            'Deductions Validated',
-            'AY 2026–27 Rules Applied'
-          ].map((chip) => (
-            <div key={chip} className="flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-wider bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-white/[0.04] px-3.5 py-2.5 rounded-xl text-slate-700 dark:text-slate-200 select-none">
-              <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-              <span>{chip}</span>
-            </div>
-          ))}
         </div>
       </div>
 
@@ -223,55 +201,47 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
       <div className="bg-white/70 dark:bg-[#060A10]/70 border border-slate-200/80 dark:border-white/[0.06] rounded-3xl p-6 space-y-1 backdrop-blur-xl shadow-md">
         <ChecklistRow 
           label="Personal Information" 
-          valueText="Verified" 
-          explanation={rowExplations.personal}
+          valueText={hasPan ? 'PAN entered' : 'PAN missing'} 
+          explanation={rowExplanations.personal}
           isExpanded={expandedRow === 'personal'}
           onToggle={() => toggleRow('personal')}
+          isWarning={!hasPan}
         />
         <ChecklistRow 
           label="Salary Details" 
-          valueText="Verified" 
-          explanation={rowExplations.salary}
+          valueText={formatINR(grossSalary)} 
+          explanation={rowExplanations.salary}
           isExpanded={expandedRow === 'salary'}
           onToggle={() => toggleRow('salary')}
         />
         <ChecklistRow 
           label="Standard Deduction" 
-          valueText={formatINR(75000)} 
-          explanation={rowExplations.standard}
+          valueText={formatINR(standardDeduction)} 
+          explanation={rowExplanations.standard}
           isExpanded={expandedRow === 'standard'}
           onToggle={() => toggleRow('standard')}
         />
         <ChecklistRow 
           label="Section 80C Exemption" 
           valueText={formatINR(val80C)} 
-          explanation={rowExplations.c80}
+          explanation={rowExplanations.c80}
           isExpanded={expandedRow === 'c80'}
           onToggle={() => toggleRow('c80')}
         />
         <ChecklistRow 
           label="Section 80D Exemption" 
           valueText={formatINR(val80D)} 
-          explanation={rowExplations.d80}
+          explanation={rowExplanations.d80}
           isExpanded={expandedRow === 'd80'}
           onToggle={() => toggleRow('d80')}
         />
         <ChecklistRow 
           label="Selected Tax Regime" 
-          valueText={recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'} 
-          explanation={rowExplations.regime}
+          valueText={savingsAmount === 0 ? 'Same tax in both' : recommendedRegime === 'NEW' ? 'New Regime' : 'Old Regime'} 
+          explanation={rowExplanations.regime}
           isExpanded={expandedRow === 'regime'}
           onToggle={() => toggleRow('regime')}
         />
-      </div>
-
-      {/* Compliance Success Banner */}
-      <div className="bg-emerald-500/10 dark:bg-emerald-500/[0.04] border border-emerald-500/20 dark:border-emerald-500/10 rounded-2xl p-4 flex items-start gap-3 text-left">
-        <CheckCircle2 className="h-5 w-5 text-emerald-500 shrink-0 mt-0.5" />
-        <div className="space-y-0.5 text-xs text-slate-600 dark:text-slate-300 font-semibold">
-          <p className="text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider text-[10px]">Filing Compliance Status</p>
-          <p className="leading-relaxed text-[11.5px] pt-0.5">Your filing complies with current Income Tax rules. No issues detected.</p>
-        </div>
       </div>
 
       {/* Manual Review Toggle Button */}
@@ -314,6 +284,10 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
               className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-50 transition-opacity"
             />
             <motion.div
+              ref={drawerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="filing-review-drawer-title"
               initial={{ x: '100%' }}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
@@ -324,7 +298,7 @@ export const FilingReviewCard: React.FC<FilingReviewCardProps> = React.memo(({ o
                 <div className="flex justify-between items-center pb-4 border-b border-slate-200 dark:border-white/[0.04]">
                   <div className="flex items-center gap-2">
                     <FileCheck2 className="h-5 w-5 text-blue-500 dark:text-blue-400" />
-                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">Verification Ledger Details</span>
+                    <span id="filing-review-drawer-title" className="text-sm font-bold text-slate-900 dark:text-slate-100">Calculation details</span>
                   </div>
                   <button
                     onClick={() => setIsDrawerOpen(false)}

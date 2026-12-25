@@ -1,7 +1,34 @@
 import { jsPDF } from 'jspdf';
-import { TaxData } from '../types';
-import { calculateTax } from '../utils/taxCalculator';
+import { TaxData, Schedule112AEntry } from '../types';
+import { calculateTax, limit80D } from '../utils/taxCalculator';
 import { TAX_CONFIG } from '../config';
+import { isReconciledWithSummary } from '../utils/capitalGains/fifoEngine';
+
+/**
+ * stcg/ltcg stay user-editable after a capital gains statement is uploaded
+ * (see plan.md decision 4), so by the time a filing payload is generated
+ * they may no longer match the scrip-wise schedule they were seeded from.
+ * Emitting the stale schedule alongside edited rollup numbers would produce
+ * a self-contradicting payload -- exactly the kind of internal
+ * inconsistency CPC's systems flag. Rather than silently emit either the
+ * array or nothing, an unreconciled statement is reported as such so the
+ * caller (and, in the JSON export, the taxpayer) can see why it's missing.
+ */
+function buildSchedule112ABlock(
+  taxData: TaxData
+): Schedule112AEntry[] | { status: 'unreconciled'; reason: string } | undefined {
+  const summary = taxData.capitalGainsSummary;
+  if (!summary) return undefined;
+
+  if (!isReconciledWithSummary(taxData.stcg || 0, taxData.ltcg || 0, summary)) {
+    return {
+      status: 'unreconciled',
+      reason:
+        'Short/long-term capital gains were edited after this statement was uploaded and no longer match its computed totals -- re-upload the statement or correct the totals before relying on this schedule.',
+    };
+  }
+  return summary.schedule112A;
+}
 
 export class ExportService {
   /**
@@ -11,9 +38,11 @@ export class ExportService {
     const calculation = calculateTax(taxData);
     const { oldRegime, newRegime, recommendedRegime } = calculation;
     const currentRegimeBreakdown = recommendedRegime === 'NEW' ? newRegime : oldRegime;
-    const currentStandardDeduction = recommendedRegime === 'NEW' ? TAX_CONFIG.standardDeductionNew : TAX_CONFIG.standardDeductionOld;
+    const currentStandardDeduction = currentRegimeBreakdown.standardDeduction;
     const currentHraExemption = recommendedRegime === 'NEW' ? 0 : taxData.hraExemption;
     const currentNetSalary = Math.max(0, taxData.grossSalary - currentStandardDeduction - currentHraExemption);
+
+    const isSenior = taxData.ageGroup === '60to79' || taxData.ageGroup === '80plus';
 
     return {
       assessmentYear: TAX_CONFIG.assessmentYear,
@@ -24,28 +53,34 @@ export class ExportService {
         standardDeduction: currentStandardDeduction,
         netSalary: currentNetSalary,
         otherIncome: taxData.otherIncome,
+        houseProperty: {
+          netRent: currentRegimeBreakdown.netRent,
+          loanInterestDeducted: currentRegimeBreakdown.homeLoanInterest,
+          earlierLossUsed: currentRegimeBreakdown.pastPropertyLossUsed,
+          lossCarriedForward: currentRegimeBreakdown.propertyLossCarriedForward,
+        },
         capitalGains: formType === 'ITR-2' ? {
           shortTerm: taxData.stcg || 0,
           longTerm: taxData.ltcg || 0,
-          taxableLongTermAfterExemption: Math.max(0, (taxData.ltcg || 0) - 125000)
+          taxableLongTermAfterExemption: Math.max(0, currentRegimeBreakdown.netLtcg - TAX_CONFIG.ltcgExemption112A),
+          shortTermLossCarriedForward: calculation.capitalGains.shortTermLossCarriedForward,
+          longTermLossCarriedForward: calculation.capitalGains.longTermLossCarriedForward,
+          schedule112A: buildSchedule112ABlock(taxData)
         } : undefined
       },
       deductionsChapterVIA: recommendedRegime === 'NEW' ? {
-        section80CCD2: taxData.deduction80CCD2 || 0
+        section80CCD2: currentRegimeBreakdown.employerNps
       } : {
         section80C: Math.min(150000, taxData.deduction80C),
-        section80D: Math.min(75000, taxData.deduction80D),
+        section80D: Math.min(limit80D(taxData.ageGroup), taxData.deduction80D),
         sectionHRA: currentHraExemption,
         section80CCD1B: Math.min(50000, taxData.deduction80CCD1B || 0),
-        section80CCD2: Math.min(
-          Math.round((taxData.basicSalary || taxData.grossSalary * 0.4) * 0.14),
-          taxData.deduction80CCD2 || 0
-        ),
+        section80CCD2: currentRegimeBreakdown.employerNps,
         section80GG: Math.min(60000, taxData.deduction80GG || 0),
         section80E: taxData.deduction80E || 0,
         section80EEA: Math.min(150000, taxData.deduction80EEA || 0),
-        section80TTA: taxData.deduction80TTA || 0,
-        section80TTB: taxData.deduction80TTB || 0,
+        section80TTA: isSenior ? 0 : currentRegimeBreakdown.depositInterest,
+        section80TTB: isSenior ? currentRegimeBreakdown.depositInterest : 0,
         section80DD: Math.min(125000, taxData.deduction80DD || 0),
         section80U: Math.min(125000, taxData.deduction80U || 0),
         section80DDB: Math.min(100000, taxData.deduction80DDB || 0),
@@ -55,6 +90,7 @@ export class ExportService {
         totalTaxableIncome: currentRegimeBreakdown.taxableIncome,
         tdsDeducted: taxData.tdsDeducted,
         baseTax: currentRegimeBreakdown.baseTax,
+        surcharge: currentRegimeBreakdown.surcharge,
         healthAndEducationCess: currentRegimeBreakdown.cess,
         section87ARebate: currentRegimeBreakdown.rebate87A,
         totalTaxPayable: currentRegimeBreakdown.totalTaxPayable,
@@ -96,7 +132,7 @@ export class ExportService {
       const calculation = calculateTax(taxData);
       const { oldRegime, newRegime, recommendedRegime, savings } = calculation;
       const currentRegimeBreakdown = recommendedRegime === 'NEW' ? newRegime : oldRegime;
-      const currentStandardDeduction = recommendedRegime === 'NEW' ? TAX_CONFIG.standardDeductionNew : TAX_CONFIG.standardDeductionOld;
+      const currentStandardDeduction = currentRegimeBreakdown.standardDeduction;
       const currentHraExemption = recommendedRegime === 'NEW' ? 0 : taxData.hraExemption;
       const currentNetSalary = Math.max(0, taxData.grossSalary - currentStandardDeduction - currentHraExemption);
 
@@ -171,6 +207,18 @@ export class ExportService {
         ['Net Salary Income', formatVal(currentNetSalary)],
         ['Other Sources Income', formatVal(taxData.otherIncome)],
       ];
+      if (currentRegimeBreakdown.netRent > 0) {
+        items.push(['Rent After 30% Deduction', formatVal(currentRegimeBreakdown.netRent)]);
+      }
+      if (currentRegimeBreakdown.homeLoanInterest > 0) {
+        items.push(['Home Loan Interest Deducted (Sec 24b)', formatVal(currentRegimeBreakdown.homeLoanInterest)]);
+      }
+      if (currentRegimeBreakdown.pastPropertyLossUsed > 0) {
+        items.push(['House-Property Loss From Earlier Years', formatVal(currentRegimeBreakdown.pastPropertyLossUsed)]);
+      }
+      if (currentRegimeBreakdown.propertyLossCarriedForward > 0) {
+        items.push(['House-Property Loss Carried Forward', formatVal(currentRegimeBreakdown.propertyLossCarriedForward)]);
+      }
 
       if (formType === 'ITR-2') {
         items.push(['Short-Term Cap Gains (STCG)', formatVal(taxData.stcg || 0)]);
@@ -242,6 +290,7 @@ export class ExportService {
         ['Total Taxable Income', formatVal(currentRegimeBreakdown.taxableIncome)],
         ['Calculated Base Tax', formatVal(currentRegimeBreakdown.baseTax)],
         ['Section 87A Rebate', formatVal(currentRegimeBreakdown.rebate87A)],
+        ['Surcharge', formatVal(currentRegimeBreakdown.surcharge)],
         ['Health & Cess (4%)', formatVal(currentRegimeBreakdown.cess)],
         ['Total Tax Liability', formatVal(currentRegimeBreakdown.totalTaxPayable)],
         ['TDS Deposited / Paid', formatVal(taxData.tdsDeducted)],

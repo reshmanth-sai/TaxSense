@@ -19,7 +19,7 @@ export const SecuritySection: React.FC = React.memo(() => {
           <span>How your data is handled</span>
         </div>
         <h2 className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
-          No account. No database.
+          No account needed.
         </h2>
         <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
           Here is exactly what happens to your Form 16 — including the part most tax tools leave out.
@@ -63,11 +63,11 @@ export const SecuritySection: React.FC = React.memo(() => {
               <Shield className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Nothing stored on our servers</h3>
-              <span className="text-2xs font-mono text-emerald-600 dark:text-[#16E27A] font-bold uppercase tracking-wider block">No database writes</span>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Guest mode stores nothing on our servers</h3>
+              <span className="text-2xs font-mono text-emerald-600 dark:text-[#16E27A] font-bold uppercase tracking-wider block">Guest: no database writes</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              We write no Form 16, no PAN, and no salary figure to a database. Your working session is kept in this browser's own storage and clears after 30 minutes of inactivity.
+              In Guest mode we write no Form 16, PAN or salary figure to a database; your session stays in this tab and clears on tab close or after 30 minutes idle. If you sign in, your workspace is saved on our servers (never raw files or Form 16 text) until you delete it in Settings.
             </p>
           </PremiumCard>
         </CardSpotlight>
@@ -85,11 +85,11 @@ export const SecuritySection: React.FC = React.memo(() => {
               <Cpu className="w-5 h-5" />
             </div>
             <div className="space-y-1">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Read by Google Gemini</h3>
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Read on your device first</h3>
               <span className="text-2xs font-mono text-purple-600 dark:text-purple-400 font-bold uppercase tracking-wider block">Third-party processor</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              To read your PDF, we send it over TLS to Google's Gemini API and discard it once the text comes back. This is the one point where your document leaves your device — we would rather you knew.
+              A digital Form 16 PDF is read on your device. For a photo, a scan or a layout we can't read, we ask first, then send it over TLS to Google's Gemini API and discard it once the text comes back. That is the one point where your document can leave your device — we would rather you knew.
             </p>
           </PremiumCard>
         </CardSpotlight>
@@ -121,7 +121,7 @@ export const SecuritySection: React.FC = React.memo(() => {
       <div className="p-5 bg-slate-50 dark:bg-[#0E131B]/60 border border-slate-200/80 dark:border-white/[0.04] rounded-2xl grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs text-slate-600 dark:text-slate-400">
         <span className="flex items-start gap-2 leading-relaxed"><CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-px" /> We never ask for a login, an OTP, or your e-filing portal password.</span>
         <span className="flex items-start gap-2 leading-relaxed"><CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-px" /> We never write your tax figures to a server-side database.</span>
-        <span className="flex items-start gap-2 leading-relaxed"><CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-px" /> Your PDF is sent to Google Gemini to be read, then dropped.</span>
+        <span className="flex items-start gap-2 leading-relaxed"><CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-px" /> Your PDF is read on your device; it goes to Google Gemini only if you agree.</span>
       </div>
     </section>
   );

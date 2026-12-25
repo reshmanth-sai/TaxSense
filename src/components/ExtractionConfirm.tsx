@@ -2,6 +2,11 @@ import React from 'react';
 import { useTaxStore } from '../store/useTaxStore';
 import { TaxData } from '../types';
 import { formatINR } from '../utils/taxCalculator';
+import {
+  initialConfirmValues,
+  applyConfirmedValues,
+  type ExtractionConfirmValues,
+} from './extractionConfirmValues';
 import { 
   AlertCircle, 
   CheckCircle2, 
@@ -10,20 +15,39 @@ import {
   Building, 
   Coins, 
   Receipt, 
-  ShieldCheck, 
+  ShieldCheck,
   TrendingUp,
-  HelpCircle
+  HelpCircle,
+  LineChart
 } from 'lucide-react';
 
 interface ExtractionConfirmProps {
-  extractedData: Partial<TaxData> | null;
   onConfirm: (confirmedData: TaxData) => void;
   onCancel: () => void;
   isProcessing: boolean;
 }
 
+/** What the document said, beside the box the user can correct. Hidden when no reading is held, e.g. after a refresh. */
+function Form16Reading({ value }: { value: string | number | undefined }) {
+  if (value === undefined) return null;
+  return (
+    <div className="flex items-center gap-1.5 mt-1">
+      <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">In Form 16:</span>
+      <span
+        data-testid="form16-reading"
+        className={`text-[9px] px-2 py-0.5 rounded border ${
+          value
+            ? 'font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/5 border-emerald-500/10'
+            : 'font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] border-slate-200 dark:border-white/[0.04]'
+        }`}
+      >
+        {!value ? 'Not detected' : typeof value === 'number' ? formatINR(value) : `"${value}"`}
+      </span>
+    </div>
+  );
+}
+
 export default function ExtractionConfirm({
-  extractedData,
   onConfirm,
   onCancel,
   isProcessing,
@@ -31,62 +55,39 @@ export default function ExtractionConfirm({
   // Grab state and setters from our Zustand store
   const storeIncomeProfile = useTaxStore((state) => state.incomeProfile);
   const storeConfirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
-  const setIncomeProfile = useTaxStore((state) => state.setIncomeProfile);
-  const updateDeduction = useTaxStore((state) => state.updateDeduction);
   const setStep = useTaxStore((state) => state.setStep);
 
-  // Initialize interactive local state with parsed data falling back to store values
-  const [employerName, setEmployerName] = React.useState<string>(
-    extractedData?.employerName || storeIncomeProfile.employerName || ''
+  const reading = useTaxStore((state) => state.form16Reading);
+
+  // The profile already holds the reading plus any later correction, so the boxes start from it alone.
+  const initialValues = initialConfirmValues(
+    null,
+    storeIncomeProfile,
+    storeConfirmedDeductions
   );
-  const [grossSalary, setGrossSalary] = React.useState<number>(
-    extractedData?.grossSalary ?? storeIncomeProfile.grossSalary ?? 0
-  );
-  const [tdsDeducted, setTdsDeducted] = React.useState<number>(
-    extractedData?.tdsDeducted ?? storeIncomeProfile.tdsDeducted ?? 0
-  );
-  const [pfContribution, setPfContribution] = React.useState<number>(
-    extractedData?.pfContribution ?? storeIncomeProfile.pfContribution ?? 0
-  );
-  const [hraReceived, setHraReceived] = React.useState<number>(
-    extractedData?.hraExemption ?? storeIncomeProfile.hraReceived ?? 0
-  );
+  const [employerName, setEmployerName] = React.useState<string>(initialValues.employerName);
+  const [grossSalary, setGrossSalary] = React.useState<number>(initialValues.grossSalary);
+  const [tdsDeducted, setTdsDeducted] = React.useState<number>(initialValues.tdsDeducted);
+  const [pfContribution, setPfContribution] = React.useState<number>(initialValues.pfContribution);
+  const [hraExemption, setHraExemption] = React.useState<number>(initialValues.hraExemption);
 
   // Optional secondary fields for high User Agency
-  const [otherIncome, setOtherIncome] = React.useState<number>(
-    extractedData?.otherIncome ?? storeIncomeProfile.otherIncome ?? 0
-  );
-  const [deduction80C, setDeduction80C] = React.useState<number>(
-    extractedData?.deduction80C ?? storeConfirmedDeductions['80C'] ?? 0
-  );
-  const [deduction80D, setDeduction80D] = React.useState<number>(
-    extractedData?.deduction80D ?? storeConfirmedDeductions['80D'] ?? 0
-  );
-  const [deduction80CCD1B, setDeduction80CCD1B] = React.useState<number>(
-    extractedData?.deduction80CCD1B ?? storeConfirmedDeductions['80CCD(1B)'] ?? 0
-  );
-  const [deduction80E, setDeduction80E] = React.useState<number>(
-    extractedData?.deduction80E ?? storeConfirmedDeductions['80E'] ?? 0
-  );
-  const [deduction80G, setDeduction80G] = React.useState<number>(
-    extractedData?.deduction80G ?? storeConfirmedDeductions['80G'] ?? 0
-  );
-  const [deduction80TTA, setDeduction80TTA] = React.useState<number>(
-    extractedData?.deduction80TTA ?? storeConfirmedDeductions['80TTA'] ?? 0
-  );
-  const [section24b, setSection24b] = React.useState<number>(
-    extractedData?.section24b ?? storeConfirmedDeductions['section24b'] ?? 0
-  );
-  const [basicSalary, setBasicSalary] = React.useState<number>(
-    extractedData?.basicSalary ?? storeIncomeProfile.basicSalary ?? Math.round(grossSalary * 0.4)
-  );
+  const [otherIncome, setOtherIncome] = React.useState<number>(initialValues.otherIncome);
+  const [deduction80C, setDeduction80C] = React.useState<number>(initialValues.deduction80C);
+  const [deduction80D, setDeduction80D] = React.useState<number>(initialValues.deduction80D);
+  const [deduction80CCD1B, setDeduction80CCD1B] = React.useState<number>(initialValues.deduction80CCD1B);
+  const [deduction80E, setDeduction80E] = React.useState<number>(initialValues.deduction80E);
+  const [deduction80G, setDeduction80G] = React.useState<number>(initialValues.deduction80G);
+  const [deduction80TTA, setDeduction80TTA] = React.useState<number>(initialValues.deduction80TTA);
+  const [section24b, setSection24b] = React.useState<number>(initialValues.section24b);
+  const [basicSalary, setBasicSalary] = React.useState<number>(initialValues.basicSalary);
 
   // Validation Flags for Smart Error & Missing Data Highlighting
   const isGrossSalaryEmpty = grossSalary === null || grossSalary === undefined || grossSalary === 0;
   const isTdsDeductedEmpty = tdsDeducted === null || tdsDeducted === undefined || tdsDeducted === 0;
   const isEmployerNameEmpty = !employerName || employerName.trim() === '';
   const isPfContributionEmpty = pfContribution === null || pfContribution === undefined || pfContribution === 0;
-  const isHraReceivedEmpty = hraReceived === null || hraReceived === undefined || hraReceived === 0;
+  const isHraExemptionEmpty = hraExemption === null || hraExemption === undefined || hraExemption === 0;
 
   // Let the user know if critical fields are zero or blank
   const hasCriticalWarning = isGrossSalaryEmpty || isTdsDeductedEmpty;
@@ -102,23 +103,40 @@ export default function ExtractionConfirm({
 
   const handleApply = () => {
     // Numeric validation routine
-    if (isNaN(grossSalary) || isNaN(tdsDeducted) || isNaN(pfContribution) || isNaN(hraReceived) || isNaN(otherIncome)) {
+    if (isNaN(grossSalary) || isNaN(tdsDeducted) || isNaN(pfContribution) || isNaN(hraExemption) || isNaN(otherIncome)) {
       alert('Please fill in valid numerical values before finalizing.');
       return;
     }
 
+    const values: ExtractionConfirmValues = {
+      employerName,
+      grossSalary,
+      tdsDeducted,
+      pfContribution,
+      hraExemption,
+      otherIncome,
+      deduction80C,
+      deduction80D,
+      deduction80CCD1B,
+      deduction80E,
+      deduction80G,
+      deduction80TTA,
+      section24b,
+      basicSalary,
+    };
+
     // Build the confirmed complete TaxData structure
     const confirmedData: TaxData = {
-      assessmentYear: extractedData?.assessmentYear || '2026-27',
+      assessmentYear: '2026-27',
       grossSalary,
-      hraExemption: hraReceived,
-      ltaExemption: extractedData?.ltaExemption || 0,
+      hraExemption,
+      ltaExemption: 0,
       standardDeductionOld: 50000,
       standardDeductionNew: 75000,
       otherIncome,
       deduction80C: deduction80C > 0 ? deduction80C : pfContribution, // fallback to PF if 80C not explicitly filled
       deduction80D,
-      deduction80TTA: deduction80TTA > 0 ? deduction80TTA : Math.min(10000, otherIncome),
+      deduction80TTA,
       deduction80CCD1B,
       deduction80E,
       deduction80G,
@@ -128,37 +146,19 @@ export default function ExtractionConfirm({
       pfContribution
     };
 
-    // 1. Commit values to Zustand store's incomeProfile
-    setIncomeProfile({
-      grossSalary,
-      tdsDeducted,
-      basicSalary,
-      hraReceived,
-      otherIncome,
-      employerName: employerName || 'Not Declared',
-      pfContribution
-    });
+    // 1. Commit edited values to Zustand store
+    applyConfirmedValues(values);
 
-    // 2. Commit core deductions to keep entire app synchronous
-    updateDeduction('80C', deduction80C > 0 ? deduction80C : pfContribution);
-    updateDeduction('80D', deduction80D);
-    updateDeduction('HRA exemption', hraReceived);
-    updateDeduction('80CCD(1B)', deduction80CCD1B);
-    updateDeduction('80E', deduction80E);
-    updateDeduction('80G', deduction80G);
-    updateDeduction('80TTA', deduction80TTA > 0 ? deduction80TTA : Math.min(10000, otherIncome));
-    updateDeduction('section24b', section24b);
-
-    // 3. Advance Step State to conversant copilot mode
+    // 2. Advance Step State to conversant copilot mode
     setStep('CHAT_QA');
 
-    // 4. Trigger parent callback to process UI actions and greeting
+    // 3. Trigger parent callback to process UI actions and greeting
     onConfirm(confirmedData);
   };
 
   // Live Math calculation for Snapshot card
-  const standardDeductionOld = 50000;
-  const standardDeductionNew = 75000;
+  const standardDeductionOld = Math.min(50000, grossSalary || 0);
+  const standardDeductionNew = Math.min(75000, grossSalary || 0);
   const netTaxableSalaryOld = Math.max(0, grossSalary - standardDeductionOld);
   const netTaxableSalaryNew = Math.max(0, grossSalary - standardDeductionNew);
 
@@ -168,7 +168,7 @@ export default function ExtractionConfirm({
         <RefreshCw className="h-10 w-10 text-emerald-600 dark:text-emerald-400 animate-spin mb-4" />
         <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">Analyzing Form 16 Structure</h3>
         <p className="text-xs text-slate-600 dark:text-slate-450 max-w-sm font-medium leading-relaxed">
-          Gemini is parsing the salary structure, standard deductions, Section 80C investments, and TDS details from your document...
+          Reading the salary structure, standard deductions, Section 80C investments and TDS details from your document...
         </p>
       </div>
     );
@@ -183,14 +183,14 @@ export default function ExtractionConfirm({
             <FileText className="h-6 w-6" />
           </div>
           <div className="space-y-0.5 text-left">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Form 16 Extraction Verification</h3>
+            <h3 className="text-base font-bold text-slate-900 dark:text-white">Check Your Form 16 Figures</h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium mt-0.5">
-              Verify values extracted by Gemini AI. Keep editing any fields to correct errors before starting.
+              Check every value. Edit any field to correct it before starting.
             </p>
           </div>
         </div>
         <span className="text-xs font-mono px-3.5 py-1 bg-slate-100 dark:bg-white/[0.03] border border-slate-200 dark:border-white/[0.08] text-slate-700 dark:text-slate-300 font-bold rounded-full">
-          AY {extractedData?.assessmentYear || '2026-27'}
+          AY 2026-27
         </span>
       </div>
 
@@ -201,7 +201,7 @@ export default function ExtractionConfirm({
           <div className="space-y-1">
             <h5 className="text-xs font-bold text-amber-900 dark:text-amber-200">Manual verification required</h5>
             <p className="text-[11px] leading-relaxed font-semibold">
-              Our Form 16 AI extractor identified some missing, unreadable, or zero fields in your document. Please verify and manually input your correct <strong>Gross Salary</strong> and <strong>TDS</strong> values in the highlighted fields below.
+              <strong>Gross Salary</strong> or <strong>TDS</strong> is missing or zero. Please check your Form 16 and fill in the highlighted fields below.
             </p>
           </div>
         </div>
@@ -210,7 +210,7 @@ export default function ExtractionConfirm({
       {/* Main Form Rows */}
       <div className="space-y-5">
         <h4 className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest border-b border-slate-200 dark:border-white/[0.04] pb-1.5 mb-2 text-left">
-          AI Extracted Parameters vs Manual Corrections
+          Form 16 figures and your corrections
         </h4>
 
         {/* 1. Employer Name Row */}
@@ -221,21 +221,11 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Employer Name</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Company name listed on your Form 16 Annexure</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.employerName ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10">
-                  "{extractedData.employerName}"
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.income.employerName} />
           </div>
           <div className="md:col-span-7">
             <input
+              aria-label="Employer name"
               type="text"
               value={employerName}
               onChange={(e) => setEmployerName(e.target.value)}
@@ -260,23 +250,13 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Gross Salary (Section 17)</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Annual base pay inclusive of allowances and taxable perks</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.grossSalary ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-450 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-mono">
-                  {formatINR(extractedData.grossSalary)}
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.income.grossSalary} />
           </div>
           <div className="md:col-span-7">
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-slate-500 text-xs font-semibold">₹</span>
               <input
+                aria-label="Gross salary"
                 type="text"
                 inputMode="numeric"
                 value={grossSalary || ''}
@@ -303,23 +283,13 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">TDS Deducted (Sec 192)</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Total income tax deposited on your behalf by your employer</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.tdsDeducted ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-500 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-mono">
-                  {formatINR(extractedData.tdsDeducted)}
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.income.tdsDeducted} />
           </div>
           <div className="md:col-span-7">
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-slate-500 text-xs font-semibold">₹</span>
               <input
+                aria-label="Tax deducted at source (TDS)"
                 type="text"
                 inputMode="numeric"
                 value={tdsDeducted || ''}
@@ -346,23 +316,13 @@ export default function ExtractionConfirm({
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">PF Contribution (80C Eligible)</span>
             </div>
             <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Employee Provident Fund deducted from your base pay (annualized)</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.deduction80C ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-500 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-mono">
-                  {formatINR(extractedData.deduction80C)}
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <Form16Reading value={reading?.income.pfContribution} />
           </div>
           <div className="md:col-span-7">
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-slate-500 text-xs font-semibold">₹</span>
               <input
+                aria-label="Provident fund"
                 type="text"
                 inputMode="numeric"
                 value={pfContribution || ''}
@@ -373,48 +333,38 @@ export default function ExtractionConfirm({
             </div>
             {isPfContributionEmpty && (
               <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-slate-600 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02] border border-slate-200 dark:border-white/[0.04] px-2 py-0.5 rounded mt-1.5">
-                ⚠️ Action Required: Please fill manually
+                Leave blank if it does not apply
               </span>
             )}
           </div>
         </div>
 
-        {/* 5. HRA Received Row */}
+        {/* 5. HRA Exemption Row */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center border-b border-slate-200 dark:border-white/[0.04] pb-4">
           <div className="md:col-span-5 space-y-1 text-left">
             <div className="flex items-center gap-2">
               <Building className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">HRA Received (Section 10(13A))</span>
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">HRA Exemption (Section 10(13A))</span>
             </div>
-            <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">House Rent Allowance component specified in salary breakdown</p>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-[9px] font-semibold text-slate-550 dark:text-slate-400 uppercase tracking-wider">AI Extracted:</span>
-              {extractedData?.hraExemption ? (
-                <span className="text-[9px] font-bold text-emerald-700 dark:text-emerald-500 bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-mono">
-                  {formatINR(extractedData.hraExemption)}
-                </span>
-              ) : (
-                <span className="text-[9px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-white/[0.02] px-2 py-0.5 rounded border border-slate-200 dark:border-white/[0.04]">
-                  Not detected
-                </span>
-              )}
-            </div>
+            <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">Exempt part of House Rent Allowance under Section 10(13A), as used in the tax calculation</p>
+            <Form16Reading value={reading?.deductions['HRA exemption']} />
           </div>
           <div className="md:col-span-7">
             <div className="relative">
               <span className="absolute left-3.5 top-2.5 text-slate-500 text-xs font-semibold">₹</span>
               <input
+                aria-label="HRA exemption"
                 type="text"
                 inputMode="numeric"
-                value={hraReceived || ''}
-                onChange={(e) => handleNumericStateChange(setHraReceived, e.target.value)}
+                value={hraExemption || ''}
+                onChange={(e) => handleNumericStateChange(setHraExemption, e.target.value)}
                 className="w-full bg-slate-100 dark:bg-slate-900/60 border border-slate-300 dark:border-white/[0.08] focus:border-emerald-500/50 dark:focus:bg-slate-950 rounded-xl py-2 pl-8 pr-3.5 text-sm text-slate-900 dark:text-white font-mono transition-all"
-                placeholder="Enter HRA received from employer"
+                placeholder="Enter HRA exemption"
               />
             </div>
-            {isHraReceivedEmpty && (
+            {isHraExemptionEmpty && (
               <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-slate-600 dark:text-slate-500 bg-slate-100 dark:bg-white/[0.02] border border-slate-200 dark:border-white/[0.04] px-2 py-0.5 rounded mt-1.5">
-                ⚠️ Action Required: Please fill manually
+                Leave blank if it does not apply
               </span>
             )}
           </div>
@@ -429,6 +379,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Other Income"
                   type="text"
                   inputMode="numeric"
                   value={otherIncome || ''}
@@ -443,6 +394,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Deduction 80C"
                   type="text"
                   inputMode="numeric"
                   value={deduction80C || ''}
@@ -457,6 +409,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Deduction 80D"
                   type="text"
                   inputMode="numeric"
                   value={deduction80D || ''}
@@ -471,6 +424,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Basic Salary"
                   type="text"
                   inputMode="numeric"
                   value={basicSalary || ''}
@@ -485,6 +439,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="NPS (80CCD(1B))"
                   type="text"
                   inputMode="numeric"
                   value={deduction80CCD1B || ''}
@@ -499,6 +454,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Edu Loan (80E)"
                   type="text"
                   inputMode="numeric"
                   value={deduction80E || ''}
@@ -513,6 +469,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Donations (80G)"
                   type="text"
                   inputMode="numeric"
                   value={deduction80G || ''}
@@ -527,6 +484,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Savings Int (80TTA)"
                   type="text"
                   inputMode="numeric"
                   value={deduction80TTA || ''}
@@ -541,6 +499,7 @@ export default function ExtractionConfirm({
               <div className="relative">
                 <span className="absolute left-3 top-2 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">₹</span>
                 <input
+                  aria-label="Home Loan Int (24b)"
                   type="text"
                   inputMode="numeric"
                   value={section24b || ''}
@@ -554,11 +513,11 @@ export default function ExtractionConfirm({
         </div>
       </div>
 
-      {/* Live Mathematical Verification Preview */}
+      {/* Live calculation preview */}
       <div className="bg-slate-50 dark:bg-slate-950/40 text-slate-900 dark:text-white rounded-2xl p-5 border border-slate-200 dark:border-white/[0.06] shadow-md mt-6 text-left">
         <div className="flex items-center gap-2 mb-3">
           <TrendingUp className="h-4.5 w-4.5 text-emerald-600 dark:text-emerald-450" />
-          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 font-mono">Live Mathematical Verification Snapshot</h4>
+          <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 font-mono">Live Calculation Preview</h4>
         </div>
         
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -595,6 +554,66 @@ export default function ExtractionConfirm({
           Net Taxable Salary = Gross Salary - Standard Deduction. Adjusting the inputs above will immediately update these values.
         </p>
       </div>
+
+      {/* Capital Gains -- Schedule 112A, read-only here. Populated from
+          CapitalGainsUpload's sub-panel in the Document Vault step; this
+          screen never edits it, only surfaces it for a final sanity check
+          before the user moves on. See plan.md Section 5. */}
+      {storeIncomeProfile.capitalGainsSummary && (
+        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-white/[0.06] text-left">
+          <div className="flex items-center gap-2 mb-3">
+            <LineChart className="h-4.5 w-4.5 text-blue-600 dark:text-blue-400" />
+            <h4 className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 font-mono">
+              Capital Gains &mdash; Schedule 112A ({storeIncomeProfile.capitalGainsSummary.sourceBroker || 'uploaded statement'})
+            </h4>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 mb-3">
+            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/[0.04] rounded-xl p-3">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Short-term (STCG)</span>
+              <div className="text-sm font-black text-slate-900 dark:text-white mt-1 font-mono">{formatINR(storeIncomeProfile.stcg || 0)}</div>
+            </div>
+            <div className="bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-white/[0.04] rounded-xl p-3">
+              <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Long-term (LTCG)</span>
+              <div className="text-sm font-black text-slate-900 dark:text-white mt-1 font-mono">{formatINR(storeIncomeProfile.ltcg || 0)}</div>
+            </div>
+          </div>
+
+          {storeIncomeProfile.capitalGainsSummary.schedule112A.length > 0 ? (
+            <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-white/[0.06]">
+              <table className="w-full text-[10px] text-left">
+                <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <tr>
+                    <th className="px-3 py-2 font-bold">Scrip</th>
+                    <th className="px-3 py-2 font-bold text-right">Qty</th>
+                    <th className="px-3 py-2 font-bold text-right">Sale Value</th>
+                    <th className="px-3 py-2 font-bold text-right">Cost (Grandfathered)</th>
+                    <th className="px-3 py-2 font-bold text-right">LTCG</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {storeIncomeProfile.capitalGainsSummary.schedule112A.map((entry) => (
+                    <tr key={entry.isin} className="border-t border-slate-200 dark:border-white/[0.04]">
+                      <td className="px-3 py-2 font-semibold text-slate-800 dark:text-slate-200">{entry.scripName}</td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-600 dark:text-slate-400">{entry.quantitySold}</td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-600 dark:text-slate-400">{formatINR(entry.saleValue)}</td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-600 dark:text-slate-400">{formatINR(entry.costOfAcquisitionForLTCG)}</td>
+                      <td className="px-3 py-2 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400">{formatINR(entry.ltcgAmount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-[10px] text-slate-500 dark:text-slate-400">
+              No long-term equity gains to disclose on Schedule 112A from this statement.
+            </p>
+          )}
+          <p className="text-[9px] text-slate-550 dark:text-slate-400 mt-2 leading-normal">
+            Read-only here &mdash; to change it, go back to the Document Vault step and replace or remove the statement.
+          </p>
+        </div>
+      )}
 
       {/* Action Footer */}
       <div className="flex flex-col sm:flex-row items-center justify-end gap-3 border-t border-slate-200 dark:border-white/[0.06] pt-5 mt-6">

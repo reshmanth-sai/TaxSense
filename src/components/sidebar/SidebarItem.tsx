@@ -40,11 +40,6 @@ export const SidebarItem: React.FC<SidebarItemProps> = React.memo(({
     onClick();
   };
 
-  const handleFavoriteClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    toggleFavorite(label);
-  };
-
   // Keyboard navigation
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' || e.key === ' ') {
@@ -63,7 +58,7 @@ export const SidebarItem: React.FC<SidebarItemProps> = React.memo(({
       transition={{ type: 'spring', stiffness: 220, damping: 26 }}
       className={`group/btn relative flex items-center transition-all duration-200 cursor-pointer select-none border focus:outline-none focus:ring-1 focus:ring-blue-500/50 dark:focus:ring-emerald-500/50 ${
         isExpanded 
-          ? 'w-full h-9 px-3 gap-3 justify-start rounded-xl text-[11.5px] font-medium'
+          ? `w-full h-9 pl-3 ${showFavoriteOption ? 'pr-9' : 'pr-3'} gap-3 justify-start rounded-xl text-[11.5px] font-medium`
           : 'w-9 h-9 mx-auto justify-center rounded-xl text-[11.5px]'
       } ${
         isActive 
@@ -118,18 +113,6 @@ export const SidebarItem: React.FC<SidebarItemProps> = React.memo(({
               ₹{(savings / 1000).toFixed(0)}K
             </span>
           )}
-          
-          {showFavoriteOption && (
-            <button
-              onClick={handleFavoriteClick}
-              className={`p-0.5 rounded hover:bg-slate-900/5 dark:hover:bg-white/5 opacity-0 group-hover/btn:opacity-100 transition-opacity duration-150 shrink-0 ${
-                isFavorited ? 'text-amber-500 opacity-100' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-              }`}
-              title={isFavorited ? "Remove from Favorites" : "Add to Favorites"}
-            >
-              <Star className="w-3.5 h-3.5 fill-current" />
-            </button>
-          )}
         </motion.div>
       )}
     </motion.button>
@@ -143,6 +126,19 @@ export const SidebarItem: React.FC<SidebarItemProps> = React.memo(({
       savings={savings}
     >
       {content}
+      {/* Beside the page button, not inside it: a button inside a button cannot be reached by keyboard or screen reader. */}
+      {isExpanded && showFavoriteOption && (
+        <button
+          onClick={() => toggleFavorite(label)}
+          aria-label={isFavorited ? `Remove ${label} from favorites` : `Add ${label} to favorites`}
+          title={isFavorited ? 'Remove from Favorites' : 'Add to Favorites'}
+          className={`absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-slate-900/5 dark:hover:bg-white/5 group-hover/tooltip:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 cursor-pointer ${
+            isFavorited ? 'text-amber-500 opacity-100' : 'opacity-0 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
+          }`}
+        >
+          <Star className="w-3.5 h-3.5 fill-current" />
+        </button>
+      )}
     </Tooltip>
   );
 });

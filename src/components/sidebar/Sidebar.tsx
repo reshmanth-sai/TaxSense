@@ -22,6 +22,7 @@ import { UserProfile } from './UserProfile';
 import { SearchModal } from './SearchModal';
 import { FamilyProfileSwitcher } from '../profile/FamilyProfileSwitcher';
 import { useIsMobile } from '../../hooks/useIsMobile';
+import { useDialog } from '../../hooks/useDialog';
 
 interface SidebarProps {
   activeStep: number;
@@ -72,6 +73,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const setTheme = useSidebarStore((state) => state.setTheme);
 
   const isMobile = useIsMobile();
+  const isMobileDrawerOpen = isMobile && isMobileOpen;
+  const closeMobileDrawer = React.useCallback(() => setMobileOpen(false), [setMobileOpen]);
+  const mobileDrawerRef = useDialog<HTMLElement>(isMobileDrawerOpen, closeMobileDrawer);
 
   // Debounced hover state
   const [isHoverActive, setIsHoverActive] = useState(false);
@@ -81,51 +85,62 @@ export const Sidebar: React.FC<SidebarProps> = ({
   // Reset hover state when behavior changes
   useEffect(() => {
     setIsHoverActive(false);
-    if (enterTimer.current) clearTimeout(enterTimer.current);
-    if (leaveTimer.current) clearTimeout(leaveTimer.current);
   }, [sidebarBehavior]);
 
-  // Clean timers on unmount
+  // React's leave event is lost when the node under the pointer is redrawn as it leaves, so we track where the pointer is instead.
   useEffect(() => {
-    return () => {
-      if (enterTimer.current) clearTimeout(enterTimer.current);
-      if (leaveTimer.current) clearTimeout(leaveTimer.current);
+    if (sidebarBehavior !== 'auto_hover') return;
+
+    const clearTimer = (timerRef: typeof enterTimer) => {
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
     };
-  }, []);
 
-  const handleMouseEnter = () => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
-    if (sidebarBehavior !== 'auto_hover') return;
+    const scheduleLeave = () => {
+      clearTimer(enterTimer);
+      if (!leaveTimer.current) {
+        leaveTimer.current = setTimeout(() => {
+          setIsHoverActive(false);
+          leaveTimer.current = null;
+        }, 400);
+      }
+    };
 
-    if (leaveTimer.current) {
-      clearTimeout(leaveTimer.current);
-      leaveTimer.current = null;
-    }
+    const handlePointerOver = (event: PointerEvent) => {
+      if (window.innerWidth < 1024) return;
+      const isInside = mobileDrawerRef.current?.contains(event.target as Node);
+      if (isInside) {
+        clearTimer(leaveTimer);
+        if (!enterTimer.current) {
+          enterTimer.current = setTimeout(() => {
+            setIsHoverActive(true);
+            enterTimer.current = null;
+          }, 200);
+        }
+      } else {
+        scheduleLeave();
+      }
+    };
 
-    if (!isHoverActive && !enterTimer.current) {
-      enterTimer.current = setTimeout(() => {
-        setIsHoverActive(true);
-        enterTimer.current = null;
-      }, 200); // 150-250 ms delay
-    }
-  };
+    const handlePointerOut = (event: PointerEvent) => {
+      if (window.innerWidth < 1024) return;
+      if (event.relatedTarget === null) {
+        scheduleLeave();
+      }
+    };
 
-  const handleMouseLeave = () => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1024) return;
-    if (sidebarBehavior !== 'auto_hover') return;
+    document.addEventListener('pointerover', handlePointerOver);
+    document.addEventListener('pointerout', handlePointerOut);
 
-    if (enterTimer.current) {
-      clearTimeout(enterTimer.current);
-      enterTimer.current = null;
-    }
-
-    if (isHoverActive && !leaveTimer.current) {
-      leaveTimer.current = setTimeout(() => {
-        setIsHoverActive(false);
-        leaveTimer.current = null;
-      }, 400); // 300-500 ms delay
-    }
-  };
+    return () => {
+      document.removeEventListener('pointerover', handlePointerOver);
+      document.removeEventListener('pointerout', handlePointerOut);
+      clearTimer(enterTimer);
+      clearTimer(leaveTimer);
+    };
+  }, [sidebarBehavior]);
 
   // Responsive layout tracking (runs on window resize only)
   useEffect(() => {
@@ -150,23 +165,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, [setCollapsed, setMobileOpen, sidebarBehavior]);
 
-  // Global key listener for Ctrl+B and Esc
+  // Global key listener for Ctrl+B
   useEffect(() => {
     const handleGlobalKeys = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         toggleCollapsed();
       }
-
-      if (e.key === 'Escape' && isMobile && isMobileOpen) {
-        e.preventDefault();
-        setMobileOpen(false);
-      }
     };
 
     window.addEventListener('keydown', handleGlobalKeys);
     return () => window.removeEventListener('keydown', handleGlobalKeys);
-  }, [isMobile, isMobileOpen, toggleCollapsed, setMobileOpen]);
+  }, [toggleCollapsed]);
 
   // Menu Keyboard navigation (Up/Down arrow key focus)
   const handleNavKeyDown = (e: React.KeyboardEvent) => {
@@ -240,6 +250,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* Main Sidebar Panel */}
       <motion.aside
+        ref={mobileDrawerRef}
+        inert={isMobile && !isMobileOpen}
+        role={isMobileDrawerOpen ? 'dialog' : undefined}
+        aria-modal={isMobileDrawerOpen ? true : undefined}
+        aria-label={isMobileDrawerOpen ? 'Navigation' : undefined}
         initial={false}
         animate={isMobile ? {
           width: 280,
@@ -249,8 +264,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           x: 0
         }}
         transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
         className={`glass-sidebar-blur flex flex-col justify-between shrink-0 font-sans z-50 overflow-hidden ${
           isMobile
             ? 'fixed top-0 bottom-0 left-0 h-screen w-[280px] rounded-r-3xl shadow-2xl border-r border-slate-200/80 dark:border-white/[0.08] bg-white/95 dark:bg-[#0c121e]/95 backdrop-blur-2xl'
@@ -389,6 +402,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="relative group/guest-item flex justify-center">
                 <button
                   onClick={() => handleItemAction(onGoogleSignIn)}
+                  aria-label="Guest session: click to sign in"
                   className="w-9 h-9 flex items-center justify-center bg-amber-500/10 dark:bg-amber-500/15 border border-amber-500/25 hover:bg-amber-500/20 rounded-xl text-amber-600 dark:text-amber-400 transition-all cursor-pointer focus:outline-none focus:ring-1 focus:ring-amber-500/50 shadow-xs"
                 >
                   <AlertCircle className="w-4 h-4 text-amber-500 animate-pulse" />

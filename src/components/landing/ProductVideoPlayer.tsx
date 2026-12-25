@@ -4,6 +4,7 @@ import {
   FileText, Sparkles, Check, Cpu, Lock, ArrowRight, ShieldCheck, CheckCircle2, Sliders, X, FileCheck, ScanLine, Activity, Award
 } from 'lucide-react';
 import { audioPool } from '../../utils/audioPool';
+import { landingRegimeTax } from './helpers/landingTax';
 
 const SPRING_HEAVY = { type: 'spring' as const, stiffness: 220, damping: 24 };
 const SPRING_BOUNCE = { type: 'spring' as const, stiffness: 350, damping: 20 };
@@ -127,31 +128,31 @@ const AIReasoningTicker = ({ activeStep, currentTimeMs }: { activeStep: number; 
     currentTimeMs < 1800 
       ? "Reading Form 16 PDF Structure..."
       : currentTimeMs < 2300 
-      ? "Uploading over TLS to Gemini for text extraction..."
-      : "Form 16 verified • Zero permanent storage",
+      ? "Reading the text on your device..."
+      : "Form 16 read • Guest data is not saved on our servers",
     // Phase 1
     currentTimeMs < 5000 
       ? "Parsing Section 17(1) Gross Salary (₹14,50,000)..."
       : currentTimeMs < 6200
       ? "Parsing Section 10(13A) HRA Exemption (₹1,20,000)..."
-      : "Cross-referencing Form 26AS TDS records • OCR Accuracy: 99.8%",
+      : "Reading tax deducted by your employer (₹1,94,350)...",
     // Phase 2
     currentTimeMs < 9200
-      ? "Evaluating 47 Indian tax rules against AY 2026-27 slabs..."
-      : "Simulating Old vs New Regime • Recommendation Confidence: 98%",
+      ? "Applying AY 2026-27 slabs to both regimes..."
+      : "New Regime is ₹67,860 lower for these figures",
     // Phase 3
     currentTimeMs < 13600
-      ? "Auditing AIS/TIS data for unclaimed deductions..."
-      : "Detected unclaimed Medical Sec 80D • Verified Optimization +₹7,800",
+      ? "Looking for deductions you have not entered..."
+      : "Adding Sec 80D lowers Old Regime tax by ₹7,800",
     // Phase 4
-    "Filing Workspace Built • All calculations & compliance verified"
+    "Comparison ready • Check the figures before you file"
   ];
 
   return (
     <div className="w-full bg-slate-100/80 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-white/[0.04] px-5 py-2 flex items-center justify-between font-mono text-2xs select-none backdrop-blur-md">
       <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400 font-bold truncate">
         <Sparkles className="w-3.5 h-3.5 animate-spin animate-duration-3000 shrink-0 text-purple-600 dark:text-purple-400" />
-        <span className="uppercase tracking-widest text-2xs text-slate-500 font-extrabold shrink-0">AI REASONING:</span>
+        <span className="uppercase tracking-widest text-2xs text-slate-500 font-extrabold shrink-0">SAMPLE DEMO:</span>
         <AnimatePresence mode="wait">
           <motion.span
             key={reasoningTexts[activeStep]}
@@ -168,7 +169,7 @@ const AIReasoningTicker = ({ activeStep, currentTimeMs }: { activeStep: number; 
 
       <div className="hidden sm:flex items-center gap-2 text-2xs font-extrabold shrink-0">
         <span className="text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 inline-flex items-center gap-1">
-          <Check className="w-3 h-3" aria-hidden="true" /> CONFIDENCE 98%
+          EXAMPLE FIGURES
         </span>
       </div>
     </div>
@@ -314,29 +315,12 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
 
   // Calculate live sandbox savings
   const calculateSandboxSavings = () => {
-    let oldTaxable = Math.max(0, customSalary - 75000);
-    if (claim80C) oldTaxable = Math.max(0, oldTaxable - 150000);
-    if (claim80D) oldTaxable = Math.max(0, oldTaxable - 25000);
-    if (claimNPS) oldTaxable = Math.max(0, oldTaxable - 50000);
-
-    let oldTax = 0;
-    if (oldTaxable > 250000) oldTax += Math.min(250000, oldTaxable - 250000) * 0.05;
-    if (oldTaxable > 500000) oldTax += Math.min(500000, oldTaxable - 500000) * 0.20;
-    if (oldTaxable > 1000000) oldTax += (oldTaxable - 1000000) * 0.30;
-    oldTax = Math.round(oldTax * 1.04);
-
-    let newTaxable = Math.max(0, customSalary - 75000);
-    let newTax = 0;
-    if (newTaxable > 1200000) {
-      if (newTaxable > 400000) newTax += Math.min(400000, newTaxable - 400000) * 0.05;
-      if (newTaxable > 800000) newTax += Math.min(400000, newTaxable - 800000) * 0.10;
-      if (newTaxable > 1200000) newTax += Math.min(400000, newTaxable - 1200000) * 0.15;
-      if (newTaxable > 1600000) newTax += Math.min(400000, newTaxable - 1600000) * 0.20;
-      if (newTaxable > 2000000) newTax += (newTaxable - 2000000) * 0.30;
-      newTax = Math.round(newTax * 1.04);
-    }
-
-    return { oldTax, newTax, savings: Math.max(0, oldTax - newTax) };
+    const { oldTax, newTax } = landingRegimeTax(customSalary, {
+      d80C: claim80C ? 150000 : 0,
+      d80D: claim80D ? 25000 : 0,
+      nps80CCD1B: claimNPS ? 50000 : 0,
+    });
+    return { oldTax, newTax, savings: Math.abs(oldTax - newTax) };
   };
 
   const sandboxResults = calculateSandboxSavings();
@@ -365,7 +349,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
             <span className="w-3 h-3 rounded-full bg-amber-500/80 inline-block" />
             <span className="w-3 h-3 rounded-full bg-emerald-500/80 inline-block" />
             <span className="ml-3 text-xs font-mono text-slate-600 dark:text-slate-400 flex items-center gap-1.5 font-medium">
-              <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> taxsense-copilot.vercel.app / demo
+              <Lock className="w-3 h-3 text-emerald-600 dark:text-emerald-400" /> taxsenseindia.vercel.app / demo
             </span>
           </div>
 
@@ -375,7 +359,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
               { id: 0, label: "Upload" },
               { id: 1, label: "Extraction" },
               { id: 2, label: "Regime Compare" },
-              { id: 3, label: "AI Audit" },
+              { id: 3, label: "Deductions" },
               { id: 4, label: "Payoff" }
             ].map((s) => (
               <button
@@ -460,6 +444,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                     <span className="font-bold text-emerald-600 dark:text-emerald-400 text-sm">₹{customSalary.toLocaleString('en-IN')}</span>
                   </div>
                   <input
+                    aria-label="Gross Annual CTC Income"
                     type="range"
                     min="600000"
                     max="3000000"
@@ -509,7 +494,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400 uppercase font-bold">Calculated Tax Savings</div>
+                  <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400 uppercase font-bold">Old vs New Difference</div>
                   <div className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
                     ₹{sandboxResults.savings.toLocaleString('en-IN')}
                   </div>
@@ -561,15 +546,15 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
 
                     <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">
                       {currentTimeMs >= 2200
-                        ? 'Form 16 Verified & Parsed'
+                        ? 'Form 16 Read'
                         : currentTimeMs >= 1800
                         ? 'Parsing Form 16 Structure...'
                         : 'Drag & Drop Form 16 PDF'}
                     </h3>
                     <p className="text-xs text-slate-600 dark:text-slate-400 mb-6 max-w-sm font-medium leading-relaxed">
                       {currentTimeMs >= 2200 
-                        ? 'Form 16 successfully verified. No inconsistencies detected.'
-                        : 'Supports PDF, JPG and PNG • Read by Google Gemini, then discarded.'}
+                        ? 'Next, you check each figure against your document.'
+                        : 'Supports PDF, JPG and PNG • PDFs are read on your device; photos and scans go to Gemini only if you agree.'}
                     </p>
 
                     <div
@@ -582,7 +567,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                       {currentTimeMs >= 2200 ? (
                         <>
                           <CheckCircle2 className="w-4 h-4" />
-                          <span>Document Verified</span>
+                          <span>Document Read</span>
                         </>
                       ) : (
                         <>
@@ -614,10 +599,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                     <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800 pb-4">
                       <div className="flex items-center gap-2.5">
                         <Cpu className="w-5 h-5 text-cyan-600 dark:text-cyan-400 animate-pulse" />
-                        <span className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">AI Optical Extraction Stream</span>
+                        <span className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">Figures Read From Form 16</span>
                       </div>
                       <span className="text-xs font-mono text-cyan-700 dark:text-cyan-400 bg-cyan-500/10 px-2.5 py-0.5 rounded border border-cyan-500/30 font-bold">
-                        99.8% OCR ACCURACY
+                        SAMPLE DATA
                       </span>
                     </div>
 
@@ -664,7 +649,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                         transition={{ delay: 0.4 }}
                         className="p-4 rounded-2xl border bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 hover:border-blue-500/40 transition-all shadow-xs"
                       >
-                        <div className="text-2xs text-slate-500 dark:text-slate-400 uppercase font-bold mb-1">TDS Deducted (Form 26AS)</div>
+                        <div className="text-2xs text-slate-500 dark:text-slate-400 uppercase font-bold mb-1">TDS Deducted (Form 16)</div>
                         <div className="text-base font-bold text-blue-600 dark:text-blue-400">
                           <RollingCounter value={194350} prefix="₹" />
                         </div>
@@ -689,15 +674,15 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                         <span className="text-base font-bold text-slate-900 dark:text-white uppercase tracking-wider">Dual Tax Regime Benchmark</span>
                       </div>
                       <span className="text-xs font-mono text-amber-700 dark:text-amber-400 bg-amber-500/10 px-3 py-1 rounded-full border border-amber-500/30 font-bold">
-                        98% CONFIDENCE
+                        SAMPLE DATA
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-center space-y-1">
                         <div className="text-xs font-mono text-slate-500 dark:text-slate-400 uppercase font-bold">Old Tax Regime</div>
-                        <div className="text-2xl font-black font-mono text-slate-400 line-through">₹1,63,800</div>
-                        <div className="text-2xs text-slate-500 font-medium pt-1">Old Deductions: 80C + 80D + HRA</div>
+                        <div className="text-2xl font-black font-mono text-slate-400 line-through">₹1,57,560</div>
+                        <div className="text-2xs text-slate-500 font-medium pt-1">Old Deductions: 80C + HRA</div>
                       </div>
 
                       <motion.div 
@@ -711,7 +696,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                       >
                         <div className="text-xs font-mono text-emerald-700 dark:text-emerald-400 uppercase font-bold">New Tax Regime</div>
                         <div className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-                          {currentTimeMs >= 9200 ? <RollingCounter value={145600} prefix="₹" /> : '₹1,45,600'}
+                          {currentTimeMs >= 9200 ? <RollingCounter value={89700} prefix="₹" /> : '₹89,700'}
                         </div>
                         <div className="text-2xs text-emerald-700 dark:text-emerald-400 font-bold uppercase tracking-wider pt-1">
                           RECOMMENDED REGIME
@@ -720,9 +705,9 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                     </div>
 
                     <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-blue-500/20 flex items-center justify-between shadow-xs">
-                      <span className="text-xs font-mono text-slate-600 dark:text-slate-400 font-semibold">Optimization Delta</span>
+                      <span className="text-xs font-mono text-slate-600 dark:text-slate-400 font-semibold">Difference</span>
                       <span className="text-base font-black font-mono text-emerald-600 dark:text-emerald-400">
-                        +₹18,200 Net Tax Saved
+                        ₹67,860 less tax
                       </span>
                     </div>
                   </motion.div>
@@ -741,10 +726,10 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                     <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800 pb-4">
                       <div className="flex items-center gap-2">
                         <Sparkles className="w-5 h-5 text-purple-600 dark:text-purple-400 animate-spin animate-duration-3000" />
-                        <span className="text-base font-bold text-slate-900 dark:text-white uppercase tracking-wider">AI Tax Optimization Suite</span>
+                        <span className="text-base font-bold text-slate-900 dark:text-white uppercase tracking-wider">Deductions</span>
                       </div>
                       <span className="text-xs font-mono text-purple-700 dark:text-purple-400 bg-purple-500/10 px-3 py-1 rounded-full border border-purple-500/30 font-bold">
-                        DEDUCTION AUDIT
+                        SAMPLE DATA
                       </span>
                     </div>
 
@@ -757,7 +742,7 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                         <span className="text-xs font-mono text-slate-600 dark:text-slate-300 font-bold">₹1,50,000 Claimed</span>
                       </div>
 
-                      {/* Floating Checkbox Action Card with AIS Reason */}
+                      {/* Floating Checkbox Action Card */}
                       <motion.div 
                         animate={{ scale: currentTimeMs >= 13600 ? 1.02 : 1 }}
                         transition={SPRING_BOUNCE}
@@ -775,17 +760,17 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                           </div>
                           <div>
                             <span className="text-xs font-bold text-slate-900 dark:text-white block">Medical Insurance Sec 80D</span>
-                            <span className="text-2xs text-purple-600 dark:text-purple-300 font-semibold">Premium detected in AIS records • 98% Confidence</span>
+                            <span className="text-2xs text-purple-600 dark:text-purple-300 font-semibold">₹25,000 premium added</span>
                           </div>
                         </div>
-                        <span className="text-xs font-mono font-bold text-purple-600 dark:text-purple-400">+₹7,800 Saved</span>
+                        <span className="text-xs font-mono font-bold text-purple-600 dark:text-purple-400">−₹7,800 Old Regime</span>
                       </motion.div>
                     </div>
 
                     <div className="bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-purple-500/30 flex items-center justify-between shadow-xs">
-                      <span className="text-xs font-mono text-slate-600 dark:text-slate-400 font-semibold">Total Verified Savings</span>
+                      <span className="text-xs font-mono text-slate-600 dark:text-slate-400 font-semibold">New Regime is still lower by</span>
                       <span className="text-xl font-black font-mono text-purple-600 dark:text-purple-400">
-                        {currentTimeMs >= 13600 ? <RollingCounter value={51480} prefix="₹" /> : '₹18,200'}
+                        {currentTimeMs >= 13600 ? <RollingCounter value={60060} prefix="₹" /> : '₹67,860'}
                       </span>
                     </div>
                   </motion.div>
@@ -814,22 +799,22 @@ export const ProductVideoPlayer: React.FC<ProductVideoPlayerProps> = ({ onStartF
                     </motion.div>
 
                     <div className="space-y-2 relative z-10">
-                      <h3 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Your Filing Workspace is Ready</h3>
+                      <h3 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Your Comparison is Ready</h3>
                       <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto font-medium leading-relaxed">
-                        All calculations and compliance checks have been completed successfully.
+                        Check the figures, then file on the income tax portal.
                       </p>
                     </div>
 
-                    {/* Verification Badges Grid */}
+                    {/* Summary badges */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full max-w-md text-2xs font-mono font-bold text-slate-700 dark:text-slate-300 relative z-10">
                       <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center inline-flex items-center justify-center gap-1">
-                        <Check className="w-3 h-3" aria-hidden="true" /> Docs Verified
+                        <Check className="w-3 h-3" aria-hidden="true" /> Form 16 read
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center inline-flex items-center justify-center gap-1">
                         <Check className="w-3 h-3" aria-hidden="true" /> New Regime
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center text-emerald-600 dark:text-emerald-400">
-                        ₹51,480 Saved
+                        ₹1,04,650 refund
                       </div>
                       <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-center inline-flex items-center justify-center gap-1">
                         <Check className="w-3 h-3" aria-hidden="true" /> No account

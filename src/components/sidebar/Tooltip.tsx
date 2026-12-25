@@ -17,14 +17,13 @@ export const Tooltip: React.FC<TooltipProps> = ({
   children,
   visible = true
 }) => {
-  if (!visible) return <>{children}</>;
-
+  // Same wrapper whether or not the tooltip shows: changing it would rebuild the button under the pointer.
   return (
     <div className="relative group/tooltip w-full">
       {children}
       
       {/* Tooltip Content box */}
-      <div className="absolute left-full ml-3.5 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-white/90 dark:bg-slate-950/90 border border-slate-200 dark:border-white/[0.08] backdrop-blur-xl text-slate-900 dark:text-slate-100 text-[10px] font-bold rounded-lg shadow-2xl opacity-0 scale-95 translate-x-[-4px] group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 group-hover/tooltip:translate-x-0 group-focus-within/tooltip:opacity-100 group-focus-within/tooltip:scale-100 group-focus-within/tooltip:translate-x-0 transition-all duration-180 ease-out pointer-events-none whitespace-nowrap z-50 flex items-center gap-2">
+      {visible && <div className="absolute left-full ml-3.5 top-1/2 -translate-y-1/2 px-2.5 py-1.5 bg-white/90 dark:bg-slate-950/90 border border-slate-200 dark:border-white/[0.08] backdrop-blur-xl text-slate-900 dark:text-slate-100 text-[10px] font-bold rounded-lg shadow-2xl opacity-0 scale-95 translate-x-[-4px] group-hover/tooltip:opacity-100 group-hover/tooltip:scale-100 group-hover/tooltip:translate-x-0 group-focus-within/tooltip:opacity-100 group-focus-within/tooltip:scale-100 group-focus-within/tooltip:translate-x-0 transition-all duration-180 ease-out pointer-events-none whitespace-nowrap z-50 flex items-center gap-2">
         <span className="font-semibold">{content}</span>
         
         {badge && (
@@ -44,7 +43,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
             {shortcut}
           </span>
         )}
-      </div>
+      </div>}
     </div>
   );
 };

@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Search, LayoutDashboard, Award, ListTodo, FileUp, BrainCircuit, History, Settings, CornerDownLeft } from 'lucide-react';
 import { useSidebarStore } from './useSidebarStore';
+import { useDialog } from '../../hooks/useDialog';
 
 interface SearchModalProps {
   activeStep: number;
@@ -19,6 +20,8 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const handleClose = useCallback(() => setSearchOpen(false), [setSearchOpen]);
+  const dialogRef = useDialog(isOpen, handleClose);
 
   const searchItems = [
     { label: 'Dashboard', stepNum: 11, icon: LayoutDashboard, category: 'Main' },
@@ -35,21 +38,11 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     item.category.toLowerCase().includes(query.toLowerCase())
   );
 
-  // Key event listeners for Cmd+K / Ctrl+K and arrow keys
+  // Key event listeners for arrow keys and Enter while open (Escape is handled by useDialog)
   useEffect(() => {
+    if (!isOpen) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setSearchOpen(!isOpen);
-      }
-      
-      if (!isOpen) return;
-
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setSearchOpen(false);
-      }
-
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedIndex(prev => (prev + 1) % Math.max(1, filteredItems.length));
@@ -57,10 +50,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
       if (e.key === 'ArrowUp') {
         e.preventDefault();
-        setSelectedIndex(prev => (prev - 1 + filteredItems.length) % Math.max(1, filteredItems.length));
+        setSelectedIndex(prev => (prev - 1 + Math.max(1, filteredItems.length)) % Math.max(1, filteredItems.length));
       }
 
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && inputRef.current !== null && e.target === inputRef.current) {
         e.preventDefault();
         if (filteredItems[selectedIndex]) {
           handleSelect(filteredItems[selectedIndex]);
@@ -77,11 +70,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     setSelectedIndex(0);
   }, [query]);
 
-  // Auto-focus input when opened
+  // Reset query when opened (focus is moved by useDialog)
   useEffect(() => {
     if (isOpen) {
       setQuery('');
-      setTimeout(() => inputRef.current?.focus(), 50);
     }
   }, [isOpen]);
 
@@ -109,22 +101,30 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
           {/* Modal Container */}
           <motion.div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="search-modal-title"
             initial={{ opacity: 0, scale: 0.95, y: -20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -20 }}
             transition={{ type: 'spring', stiffness: 380, damping: 30 }}
             className="bg-slate-900 border border-white/[0.08] w-full max-w-lg rounded-2xl overflow-hidden shadow-2xl relative z-10 flex flex-col max-h-[350px] font-sans"
           >
+            <h2 id="search-modal-title" className="sr-only">
+              Search pages, commands, or settings
+            </h2>
             {/* Input Row */}
             <div className="flex items-center gap-3 px-4 py-3.5 border-b border-white/[0.04]">
               <Search className="w-4 h-4 text-slate-500 shrink-0" />
               <input
+                aria-label="Search pages, commands, or settings"
                 ref={inputRef}
                 type="text"
                 placeholder="Search pages, commands, or settings..."
                 value={query}
                 onChange={e => setQuery(e.target.value)}
-                className="bg-transparent border-none outline-none text-white text-xs w-full placeholder-slate-500 font-sans"
+                className="bg-transparent border-none outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md text-white text-xs w-full placeholder-slate-500 font-sans"
               />
               <span className="text-[9px] bg-white/5 border border-white/[0.04] text-slate-400 px-1.5 py-0.5 rounded font-mono select-none">ESC</span>
             </div>

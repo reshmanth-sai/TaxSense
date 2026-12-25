@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Users, 
@@ -13,8 +13,9 @@ import {
   Sparkles,
   Award
 } from 'lucide-react';
-import { useTaxStore, TaxProfile } from '../../store/useTaxStore';
+import { emptyProfileData, useTaxStore, TaxProfile } from '../../store/useTaxStore';
 import { formatINR } from '../../utils/taxCalculator';
+import { useDialog } from '../../hooks/useDialog';
 
 interface FamilyProfileSwitcherProps {
   compact?: boolean;
@@ -32,11 +33,13 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
 
   const [isOpen, setIsOpen] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const closeAddModal = useCallback(() => setShowAddModal(false), []);
+  const addModalRef = useDialog(showAddModal, closeAddModal);
 
   // Form State for Add Member
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberRelation, setNewMemberRelation] = useState<'Self' | 'Spouse' | 'Parent' | 'Dependent'>('Spouse');
-  const [newMemberSalary, setNewMemberSalary] = useState<number>(850000);
+  const [newMemberSalary, setNewMemberSalary] = useState('');
   const [newMemberPan, setNewMemberPan] = useState('');
 
   const activeProfile = taxProfiles.find((p) => p.id === activeProfileId) || taxProfiles[0];
@@ -46,37 +49,26 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
     if (!newMemberName.trim()) return;
 
     const newId = `profile-${Date.now()}`;
+    const empty = emptyProfileData();
     const newProfileObj: TaxProfile = {
+      ...empty,
       id: newId,
       name: newMemberName,
       relation: newMemberRelation,
-      pan: newMemberPan || 'AB*****12X',
+      pan: newMemberPan,
       incomeProfile: {
-        grossSalary: newMemberSalary,
-        basicSalary: Math.round(newMemberSalary * 0.4),
-        hraReceived: 0,
-        standardDeduction: 75000,
-        otherIncome: 0,
+        ...empty.incomeProfile,
+        grossSalary: Number(newMemberSalary) || 0,
         employeeName: newMemberName,
-        employerName: 'Family Workspace Profile',
-        pan: newMemberPan || 'AB*****12X',
-        pfContribution: 0,
-        tdsDeducted: 0
+        pan: newMemberPan,
       },
-      confirmedDeductions: {
-        '80C': 0,
-        '80D': 0,
-        'HRA exemption': 0,
-        '80CCD(1B)': 0,
-        '80CCD(2)': 0,
-        'section24b': 0
-      },
-      uploadedFiles: []
     };
 
     addTaxProfile(newProfileObj);
     setShowAddModal(false);
     setNewMemberName('');
+    setNewMemberRelation('Spouse');
+    setNewMemberSalary('');
     setNewMemberPan('');
   };
 
@@ -248,6 +240,10 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
             />
 
             <motion.div
+              ref={addModalRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-family-profile-title"
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -259,7 +255,7 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
                     <Users className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    <h3 id="add-family-profile-title" className="text-sm font-bold text-slate-900 dark:text-white">
                       Add Family Member Profile
                     </h3>
                     <p className="text-[11px] text-slate-500">
@@ -268,6 +264,8 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
                   </div>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close modal"
                   onClick={() => setShowAddModal(false)}
                   className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-lg cursor-pointer"
                 >
@@ -279,6 +277,7 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700 dark:text-slate-300">Full Name</label>
                   <input
+                    aria-label="Full Name"
                     type="text"
                     required
                     placeholder="e.g. Priya Sharma"
@@ -291,6 +290,7 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700 dark:text-slate-300">Relationship</label>
                   <select
+                    aria-label="Relationship"
                     value={newMemberRelation}
                     onChange={(e) => setNewMemberRelation(e.target.value as any)}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500/40"
@@ -303,12 +303,15 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="font-bold text-slate-700 dark:text-slate-300">Estimated Gross Salary (₹)</label>
+                  <label htmlFor="new-member-salary" className="font-bold text-slate-700 dark:text-slate-300">Estimated Gross Salary (₹, Optional)</label>
                   <input
+                    id="new-member-salary"
                     type="number"
-                    step={25000}
+                    min={0}
+                    step="any"
+                    placeholder="Leave blank to fill in later"
                     value={newMemberSalary}
-                    onChange={(e) => setNewMemberSalary(Number(e.target.value))}
+                    onChange={(e) => setNewMemberSalary(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white font-mono focus:outline-none focus:ring-2 focus:ring-purple-500/40"
                   />
                 </div>
@@ -316,6 +319,7 @@ export const FamilyProfileSwitcher: React.FC<FamilyProfileSwitcherProps> = ({
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700 dark:text-slate-300">PAN Number (Optional)</label>
                   <input
+                    aria-label="PAN Number (Optional)"
                     type="text"
                     placeholder="e.g. PS*****88A"
                     value={newMemberPan}

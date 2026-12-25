@@ -14,6 +14,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useTaxStore } from '../store/useTaxStore';
+import { useDialog } from '../hooks/useDialog';
 
 interface FilingGuideProps {
   isOpen: boolean;
@@ -280,6 +281,7 @@ const ITR2_CATEGORIES: ChecklistCategory[] = [
 ];
 
 export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
+  const dialogRef = useDialog(isOpen, onClose);
   const [completedItems, setCompletedItems] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<string>('all');
   
@@ -287,11 +289,16 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
   const formType = useTaxStore((state) => state.formType);
   const [selectedItr, setSelectedItr] = useState<'itr1' | 'itr2'>('itr1');
 
-  // Load state from sessionStorage on mount (with legacy localStorage migration)
+  // Each person has their own checklist. The first one keeps the original key.
+  const activeProfileId = useTaxStore((state) => state.activeProfileId);
+  const progressKey = `taxsense_filing_guide_progress${activeProfileId === 'self' ? '' : `:${activeProfileId}`}`;
+
+  // Load state from sessionStorage (with legacy localStorage migration)
   useEffect(() => {
     try {
-      let stored = sessionStorage.getItem('taxsense_filing_guide_progress');
-      if (!stored) {
+      setCompletedItems([]);
+      let stored = sessionStorage.getItem(progressKey);
+      if (!stored && activeProfileId === 'self') {
         const legacyStored = localStorage.getItem('taxsense_filing_guide_progress');
         if (legacyStored) {
           sessionStorage.setItem('taxsense_filing_guide_progress', legacyStored);
@@ -305,7 +312,7 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
     } catch (e) {
       console.error('Failed to load filing guide progress:', e);
     }
-  }, []);
+  }, [progressKey, activeProfileId]);
 
   // Sync state when global formType recommendation changes
   useEffect(() => {
@@ -323,7 +330,7 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
         ? prev.filter(item => item !== id)
         : [...prev, id];
       try {
-        sessionStorage.setItem('taxsense_filing_guide_progress', JSON.stringify(updated));
+        sessionStorage.setItem(progressKey, JSON.stringify(updated));
         localStorage.removeItem('taxsense_filing_guide_progress');
       } catch {}
       return updated;
@@ -334,7 +341,7 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
     if (window.confirm('Are you sure you want to reset your checklist progress?')) {
       setCompletedItems([]);
       try {
-        sessionStorage.removeItem('taxsense_filing_guide_progress');
+        sessionStorage.removeItem(progressKey);
         localStorage.removeItem('taxsense_filing_guide_progress');
       } catch {}
     }
@@ -378,6 +385,10 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
           />
 
           <motion.div 
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="filing-guide-title"
             id="filing-guide-modal"
             initial={{ scale: 0.95, y: 15, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
@@ -392,7 +403,7 @@ export default function FilingGuide({ isOpen, onClose }: FilingGuideProps) {
                     <BookOpen className="h-5 w-5" />
                   </div>
                   <div>
-                    <h2 className="text-base font-bold text-slate-100">ITR Online Filing Checklists</h2>
+                    <h2 id="filing-guide-title" className="text-base font-bold text-slate-100">ITR Online Filing Checklists</h2>
                     <p className="text-xs text-slate-400">Step-by-step guidance mapped against official Income Tax Department procedures</p>
                   </div>
                 </div>

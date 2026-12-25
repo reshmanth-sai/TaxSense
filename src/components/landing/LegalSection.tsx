@@ -58,14 +58,22 @@ const LegalCard: React.FC<LegalCardProps> = ({ icon, title, tone, delay = 0, chi
 
 const linkClass = 'text-blue-600 dark:text-blue-400 hover:underline';
 
-export const LegalSection: React.FC = React.memo(() => {
-  const lastUpdated = new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' });
+// Change this only when the policy text below changes.
+const LAST_UPDATED = '23 December 2026';
+
+interface LegalSectionProps {
+  /** Show one document as its own page (/privacy, /terms) instead of both. */
+  only?: 'privacy' | 'terms';
+}
+
+export const LegalSection: React.FC<LegalSectionProps> = React.memo(({ only }) => {
+  const Heading = only ? 'h1' : 'h2';
 
   return (
     <section className="py-24 md:py-28 px-6 max-w-5xl mx-auto space-y-24">
 
       {/* ---------------- Privacy Policy ---------------- */}
-      <div id="privacy-policy" className="scroll-mt-28 space-y-12">
+      {only !== 'terms' && <div id="privacy-policy" className="scroll-mt-28 space-y-12">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -77,39 +85,39 @@ export const LegalSection: React.FC = React.memo(() => {
             <Lock className="w-3.5 h-3.5" />
             <span>Privacy Policy</span>
           </div>
-          <h2 className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
+          <Heading className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
             What we do with your data
-          </h2>
+          </Heading>
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
             Six things, in plain English. Nothing here is a summary of a longer document — this is the whole policy.
           </p>
-          <p className="text-2xs font-mono uppercase tracking-widest text-slate-500 dark:text-slate-500">Last updated {lastUpdated}</p>
+          <p className="text-2xs font-mono uppercase tracking-widest text-slate-500 dark:text-slate-500">Last updated {LAST_UPDATED}</p>
         </motion.div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
           <LegalCard icon={<Upload className="w-5 h-5" />} title="What you give us" tone="blue" delay={0.05}>
-            Whatever you type into the calculator, or a Form 16 PDF if you choose to upload one. You never need to give a name, email, or phone number to use TaxSense -- guest sessions work without any of that.
+            Tax figures you type, AI copilot messages, or an optional Form 16 (PDF or image) or Zerodha broker CSV. Guest sessions need no name, email, or phone number.
           </LegalCard>
           <LegalCard icon={<CloudOff className="w-5 h-5" />} title="What happens to a Form 16 you upload" tone="purple" delay={0.1}>
-            It's sent over TLS to Google's Gemini API, which reads it and returns the extracted text. We discard the file at that point -- Google's own <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className={linkClass}>privacy policy</a> governs how they handle it during that request. This is the one point where your document leaves your device.
+            A digital Form 16 PDF is read in your browser and not uploaded. A photo, a scan, or a layout the browser can't read goes over TLS to Google's Gemini API only if you agree, and is then discarded. Broker CSVs parse in your browser. AI copilot also sends chat, screen figures, names, and up to 1,500 Form 16 chars (PAN removed) to Gemini under Google's <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" className={linkClass}>privacy policy</a>.
           </LegalCard>
           <LegalCard icon={<HardDrive className="w-5 h-5" />} title="Where your figures live" tone="emerald" delay={0.15}>
-            In your browser's own storage, not a server-side database. We write no Form 16, no PAN, and no salary figure to a database. A guest session clears after 30 minutes of inactivity.
+            Guest sessions stay in sessionStorage only and clear after 30 min idle or tab close. Signed-in workspaces save in Postgres (Neon) for other devices, without raw files or Form 16 text.
           </LegalCard>
           <LegalCard icon={<UserCheck className="w-5 h-5" />} title="If you sign in with Google" tone="blue" delay={0.2}>
-            Signing in is optional and only keeps the same workspace data described above saved in this browser (instead of clearing it after 30 minutes) -- it does not add any new category of data collection, and nothing is uploaded to our servers. We never access your Drive or Gmail, and your data is never used to train an AI model.
+            Optional. Saves your income profile (name, employer, masked PAN), deductions, newest 100 chat messages (30 for each other family member), saved returns, file names/sizes, and parsed broker trades on our servers (never raw files or Form 16 text). You are signed out after 30 min idle, or after 7 days at most. No Drive/Gmail access. Settings → Delete my saved data removes your tax data and signs you out. Delete my account also removes your name, email and all sign-ins. We keep encrypted database backups for about 30 days, so deleted data leaves them later.
           </LegalCard>
           <LegalCard icon={<EyeOff className="w-5 h-5" />} title="What we don't do" tone="emerald" delay={0.25}>
-            We run no advertising trackers and set no cookies. The only measurement is Vercel's cookieless page-view counter, which records that a page was visited — never who visited, what you typed, or any figure from your return. We don't sell or share your data with anyone beyond the Gemini extraction request above, and we never ask for your e-filing portal login or OTP.
+            We set only the cookies that sign-in and security need (a session cookie and an anti-forgery cookie), and no advertising trackers. Vercel's cookieless tools count page views and measure how fast pages load. If the app breaks, a short technical report (type of error, place in our code, time) goes to Sentry, without your name, PAN, figures or chat. We never sell your data or ask for your e-filing login or OTP. Your data leaves your browser only for Google's Gemini API (Form 16s you choose to send, and the copilot), our database when you sign in, and those page counts, loading times and error reports.
           </LegalCard>
           <LegalCard icon={<Github className="w-5 h-5" />} title="Questions" tone="purple" delay={0.3}>
-            TaxSense is open source. Read the code or open an issue at <a href="https://github.com/reshmanth-sai/TaxSense" target="_blank" rel="noopener noreferrer" className={linkClass}>github.com/reshmanth-sai/TaxSense</a>.
+            TaxSense's code is public. Read it or open an issue at <a href="https://github.com/reshmanth-sai/TaxSense" target="_blank" rel="noopener noreferrer" className={linkClass}>github.com/reshmanth-sai/TaxSense</a>.
           </LegalCard>
         </div>
-      </div>
+      </div>}
 
       {/* ---------------- Terms of Service ---------------- */}
-      <div id="terms-of-service" className="scroll-mt-28 space-y-12">
+      {only !== 'privacy' && <div id="terms-of-service" className="scroll-mt-28 space-y-12">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
@@ -121,9 +129,9 @@ export const LegalSection: React.FC = React.memo(() => {
             <FileCheck className="w-3.5 h-3.5" />
             <span>Terms of Service</span>
           </div>
-          <h2 className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
+          <Heading className="text-3xl md:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight leading-none">
             What TaxSense is, and isn't
-          </h2>
+          </Heading>
           <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-lg mx-auto leading-relaxed">
             Four commitments, and the one thing we need you to do before you file.
           </p>
@@ -143,7 +151,7 @@ export const LegalSection: React.FC = React.memo(() => {
             These terms are governed by the laws of India.
           </LegalCard>
         </div>
-      </div>
+      </div>}
 
     </section>
   );

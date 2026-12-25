@@ -3,6 +3,14 @@ export const TAX_CONFIG = {
   financialYear: '2025-26',
   standardDeductionOld: 50000,
   standardDeductionNew: 75000,
+  /**
+   * Section 112A annual exemption on Long Term Capital Gains from listed
+   * equity/equity MFs (Union Budget 2024, effective FY 2024-25 onward).
+   * Single source of truth -- taxCalculator.ts and ExportService.ts both
+   * read this rather than hardcoding the figure, since it is a statutory
+   * amount that moves with the Budget, not a constant.
+   */
+  ltcgExemption112A: 125000,
 } as const;
 
 /**

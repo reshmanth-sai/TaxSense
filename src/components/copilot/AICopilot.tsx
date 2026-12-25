@@ -6,6 +6,7 @@ import { useTaxStore } from '../../store/useTaxStore';
 import { ContextService } from '../../services/ai/ContextService';
 import { StreamingService } from '../../services/ai/StreamingService';
 import { ConversationMemory } from '../../services/ai/ConversationMemory';
+import { useDialog } from '../../hooks/useDialog';
 
 interface AICopilotProps {
   isOpen: boolean;
@@ -14,12 +15,14 @@ interface AICopilotProps {
 
 export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
   const [query, setQuery] = useState('');
-  const { chatHistory, addChatMessage, isChatLoading, setIsChatLoading } = useTaxStore();
+  const { chatHistory, addChatMessage, isChatLoading, setIsChatLoading, activeProfileId } = useTaxStore();
   const chatEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useDialog(isOpen, onClose);
   
   // Streaming state
   const [streamingMessage, setStreamingMessage] = useState('');
+  const [askedByProfileId, setAskedByProfileId] = useState<string | null>(null);
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const isSubmittingRef = useRef(false);
   
@@ -29,12 +32,6 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
     "Explain my current deductions",
     "How much can I invest in NPS?"
   ];
-
-  useEffect(() => {
-    if (isOpen && inputRef.current) {
-      setTimeout(() => inputRef.current?.focus(), 100);
-    }
-  }, [isOpen]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -53,7 +50,8 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
     isSubmittingRef.current = true;
     setQuery('');
     
-    const historySnapshot = useTaxStore.getState().chatHistory || [];
+    const { chatHistory: historySnapshot = [], activeProfileId: askedBy } = useTaxStore.getState();
+    setAskedByProfileId(askedBy);
     
     addChatMessage({ role: 'user', content: userMsg });
     setIsChatLoading(true);
@@ -74,7 +72,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
           setStreamingMessage(chunk);
         },
         (finalText) => {
-          addChatMessage({ role: 'assistant', content: finalText || "No response received from model." });
+          addChatMessage({ role: 'assistant', content: finalText || "No response received from model." }, askedBy);
           setStreamingMessage('');
           setIsChatLoading(false);
         },
@@ -84,7 +82,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
           addChatMessage({ 
             role: 'assistant', 
             content: `⚠️ **Service Error**: ${errorMsg}` 
-          });
+          }, askedBy);
           setIsChatLoading(false);
           setStreamingMessage('');
         }
@@ -94,7 +92,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
       addChatMessage({ 
         role: 'assistant', 
         content: `⚠️ **Error**: ${err?.message || 'An unexpected error occurred. Please try again.'}` 
-      });
+      }, askedBy);
       setIsChatLoading(false);
     } finally {
       isSubmittingRef.current = false;
@@ -119,6 +117,12 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
         )}
       </AnimatePresence>
       <div 
+        ref={dialogRef}
+        role="dialog"
+        aria-modal={isOpen ? true : undefined}
+        aria-labelledby="ai-copilot-title"
+        aria-hidden={!isOpen ? true : undefined}
+        inert={!isOpen ? true : undefined}
         className={`fixed top-0 right-0 h-screen bg-white/95 dark:bg-[#06080A]/95 backdrop-blur-2xl border-l border-slate-200 dark:border-white/[0.05] flex flex-col z-50 transition-all duration-300 ease-in-out shadow-2xl ${
           isOpen ? 'w-full sm:w-[460px] translate-x-0' : 'w-full sm:w-[460px] translate-x-full opacity-0 pointer-events-none'
         }`}
@@ -133,7 +137,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
             <Sparkles className="w-4 h-4 text-purple-600 dark:text-[#A78BFA]" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <h2 id="ai-copilot-title" className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
               TaxSense Copilot
               <span className="bg-purple-500/10 text-purple-600 dark:text-[#A78BFA] text-[9px] px-1.5 py-0.5 rounded-md uppercase tracking-wider font-extrabold border border-purple-500/20">Beta</span>
             </h2>
@@ -144,16 +148,20 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
         <div className="flex items-center gap-1 z-10">
           {chatHistory.length > 0 && (
             <button 
+              type="button"
               onClick={() => useTaxStore.setState({ chatHistory: [] })}
               title="Clear chat history"
+              aria-label="Clear chat history"
               className="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 text-slate-400 hover:text-purple-600 dark:hover:text-purple-400 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
             </button>
           )}
           <button 
+            type="button"
             onClick={onClose}
             title="Close copilot"
+            aria-label="Close copilot"
             className="p-1.5 rounded-lg hover:bg-slate-200/60 dark:hover:bg-slate-800 transition-colors text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -237,7 +245,7 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
 
             {/* Streaming Indicator */}
             <AnimatePresence>
-              {(isChatLoading || streamingMessage) && (
+              {(isChatLoading || streamingMessage) && askedByProfileId === activeProfileId && (
                 <motion.div 
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -272,7 +280,9 @@ export const AICopilot: React.FC<AICopilotProps> = ({ isOpen, onClose }) => {
       <div className="p-4 bg-slate-50/80 dark:bg-[#040608]/90 border-t border-slate-200 dark:border-white/[0.05]">
         <div className="relative flex items-center">
           <input
+            aria-label="Your question"
             ref={inputRef}
+            data-autofocus
             type="text"
             maxLength={4000}
             value={query}

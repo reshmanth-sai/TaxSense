@@ -4,6 +4,8 @@ import { ArrowRight, Sparkles, Sliders, CheckCircle2, ShieldCheck, Share2 } from
 import { PremiumCard } from './helpers/PremiumCard';
 import { CountUp } from './helpers/CountUp';
 import { ShareSavingsModal } from './ShareSavingsModal';
+import { TAX_CONFIG } from '../../config';
+import { landingRegimeTax } from './helpers/landingTax';
 
 export const InteractiveShowcaseSection: React.FC = React.memo(() => {
   const [salary, setSalary] = useState(1850000);
@@ -14,37 +16,24 @@ export const InteractiveShowcaseSection: React.FC = React.memo(() => {
   const [shareModalOpen, setShareModalOpen] = useState(false);
 
   // Dynamic Indian Tax Calculation (AY 2026-27 rules)
-  const stdDedNew = 75000;
-  const stdDedOld = 50000;
+  const d80C = claim80C ? 150000 : 0;
+  const d80D = claim80D ? 25000 : 0;
+  const hra = claimHRA ? 120000 : 0;
+  const nps80CCD1B = claimNPS ? 50000 : 0;
 
-  const deductionsOld = stdDedOld + (claim80C ? 150000 : 0) + (claim80D ? 25000 : 0) + (claimHRA ? 120000 : 0) + (claimNPS ? 50000 : 0);
-  const taxableOld = Math.max(0, salary - deductionsOld);
-  const taxableNew = Math.max(0, salary - stdDedNew);
+  const taxableOld = Math.max(
+    0,
+    salary - (TAX_CONFIG.standardDeductionOld + d80C + d80D + hra + nps80CCD1B)
+  );
+  const taxableNew = Math.max(0, salary - TAX_CONFIG.standardDeductionNew);
 
-  const calculateOldTax = (taxable: number) => {
-    if (taxable <= 250000) return 0;
-    let tax = 0;
-    if (taxable > 250000) tax += Math.min(250000, taxable - 250000) * 0.05;
-    if (taxable > 500000) tax += Math.min(500000, taxable - 500000) * 0.20;
-    if (taxable > 1000000) tax += (taxable - 1000000) * 0.30;
-    return Math.round(tax * 1.04);
-  };
-
-  const calculateNewTax = (taxable: number) => {
-    if (taxable <= 300000) return 0;
-    if (taxable <= 700000) return 0;
-    let tax = 0;
-    if (taxable > 300000) tax += Math.min(400000, taxable - 300000) * 0.05;
-    if (taxable > 700000) tax += Math.min(300000, taxable - 700000) * 0.10;
-    if (taxable > 1000000) tax += Math.min(200000, taxable - 1000000) * 0.15;
-    if (taxable > 1200000) tax += Math.min(300000, taxable - 1200000) * 0.20;
-    if (taxable > 1500000) tax += (taxable - 1500000) * 0.30;
-    return Math.round(tax * 1.04);
-  };
-
-  const oldTax = calculateOldTax(taxableOld);
-  const newTax = calculateNewTax(taxableNew);
-  const savings = Math.max(0, oldTax - newTax);
+  const { oldTax, newTax } = landingRegimeTax(salary, {
+    d80C,
+    d80D,
+    hra,
+    nps80CCD1B,
+  });
+  const savings = Math.abs(oldTax - newTax);
   const recommendedRegime = newTax <= oldTax ? 'New Tax Regime' : 'Old Tax Regime';
 
   return (
@@ -88,6 +77,7 @@ export const InteractiveShowcaseSection: React.FC = React.memo(() => {
               </span>
             </div>
             <input
+              aria-label="Gross Annual CTC"
               type="range"
               min="600000"
               max="3000000"

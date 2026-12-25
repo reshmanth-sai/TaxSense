@@ -13,7 +13,8 @@ import {
   UserCheck
 } from 'lucide-react';
 import { useTaxStore } from '../../store/useTaxStore';
-import { calculateTax, formatINR, buildTaxData } from '../../utils/taxCalculator';
+import { calculateTax, formatINR, buildTaxData, limit80D } from '../../utils/taxCalculator';
+import { useDialog } from '../../hooks/useDialog';
 
 interface PDFComputationExporterProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ interface PDFComputationExporterProps {
 
 export const PDFComputationExporter: React.FC<PDFComputationExporterProps> = ({ isOpen, onClose }) => {
   const [copied, setCopied] = useState(false);
+  const dialogRef = useDialog(isOpen, onClose);
   const incomeProfile = useTaxStore((state) => state.incomeProfile);
   const confirmedDeductions = useTaxStore((state) => state.confirmedDeductions);
   const taxProfiles = useTaxStore((state) => state.taxProfiles) || [];
@@ -62,6 +64,8 @@ Net Taxable Income: ${formatINR(regimeDetails.taxableIncome)}
 
 TAX LIABILITY & REFUND
 Base Tax Payable: ${formatINR(regimeDetails.baseTax)}
+Rebate (Sec 87A): ${formatINR(regimeDetails.rebate87A)}
+Surcharge: ${formatINR(regimeDetails.surcharge)}
 Health & Education Cess (4%): ${formatINR(regimeDetails.cess)}
 Net Tax Payable: ${formatINR(regimeDetails.totalTaxPayable)}
 TDS Deducted: ${formatINR(taxData.tdsDeducted)}
@@ -91,6 +95,10 @@ Generated via TaxSense AI Copilot Workspace
 
         {/* Modal Container */}
         <motion.div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pdf-exporter-title"
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -103,7 +111,7 @@ Generated via TaxSense AI Copilot Workspace
                 <FileText className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-base md:text-lg font-black text-slate-900 dark:text-white tracking-tight uppercase">
+                <h2 id="pdf-exporter-title" className="text-base md:text-lg font-black text-slate-900 dark:text-white tracking-tight uppercase">
                   Tax Computation Statement
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-mono">
@@ -130,6 +138,8 @@ Generated via TaxSense AI Copilot Workspace
               </button>
 
               <button
+                type="button"
+                aria-label="Close statement"
                 onClick={onClose}
                 className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white rounded-xl cursor-pointer"
               >
@@ -176,6 +186,12 @@ Generated via TaxSense AI Copilot Workspace
                   <span className="text-slate-600 dark:text-slate-400">Income from Other Sources / Savings Interest</span>
                   <span>{formatINR(taxData.otherIncome)}</span>
                 </div>
+                {regimeDetails.netRent > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Rent After 30% Deduction (Sec 24(a))</span>
+                    <span>{formatINR(regimeDetails.netRent)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2 font-bold text-slate-900 dark:text-white">
                   <span>Gross Total Income (A)</span>
                   <span>{formatINR(regimeDetails.grossTotalIncome)}</span>
@@ -192,7 +208,7 @@ Generated via TaxSense AI Copilot Workspace
               <div className="p-4 space-y-2 font-mono divide-y divide-slate-100 dark:divide-white/[0.03]">
                 <div className="flex justify-between pt-1">
                   <span className="text-slate-600 dark:text-slate-400">Standard Deduction (Sec 16(ia))</span>
-                  <span>{formatINR(activeRegime === 'NEW' ? 75000 : 50000)}</span>
+                  <span>{formatINR(regimeDetails.standardDeduction)}</span>
                 </div>
                 {activeRegime === 'OLD' && (
                   <>
@@ -206,13 +222,31 @@ Generated via TaxSense AI Copilot Workspace
                     </div>
                     <div className="flex justify-between pt-2">
                       <span className="text-slate-600 dark:text-slate-400">Section 80D Health Insurance</span>
-                      <span>{formatINR(taxData.deduction80D)}</span>
+                      <span>{formatINR(Math.min(limit80D(taxData.ageGroup), taxData.deduction80D))}</span>
                     </div>
                     <div className="flex justify-between pt-2">
                       <span className="text-slate-600 dark:text-slate-400">Section 80CCD(1B) NPS Contribution</span>
                       <span>{formatINR(taxData.deduction80CCD1B)}</span>
                     </div>
                   </>
+                )}
+                {regimeDetails.homeLoanInterest > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Home Loan Interest (Sec 24(b))</span>
+                    <span>{formatINR(regimeDetails.homeLoanInterest)}</span>
+                  </div>
+                )}
+                {regimeDetails.pastPropertyLossUsed > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">House-Property Loss From Earlier Years</span>
+                    <span>{formatINR(regimeDetails.pastPropertyLossUsed)}</span>
+                  </div>
+                )}
+                {regimeDetails.employerNps > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Employer NPS (Sec 80CCD(2))</span>
+                    <span>{formatINR(regimeDetails.employerNps)}</span>
+                  </div>
                 )}
                 <div className="flex justify-between pt-2 font-bold text-emerald-600 dark:text-emerald-400">
                   <span>Total Deductions & Exemptions (B)</span>
@@ -236,6 +270,18 @@ Generated via TaxSense AI Copilot Workspace
                   <span className="text-slate-600 dark:text-slate-400">Base Tax on Slab Rates</span>
                   <span>{formatINR(regimeDetails.baseTax)}</span>
                 </div>
+                {regimeDetails.rebate87A > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Rebate (Sec 87A)</span>
+                    <span>-{formatINR(regimeDetails.rebate87A)}</span>
+                  </div>
+                )}
+                {regimeDetails.surcharge > 0 && (
+                  <div className="flex justify-between pt-2">
+                    <span className="text-slate-600 dark:text-slate-400">Surcharge</span>
+                    <span>{formatINR(regimeDetails.surcharge)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between pt-2">
                   <span className="text-slate-600 dark:text-slate-400">Health & Education Cess (4%)</span>
                   <span>{formatINR(regimeDetails.cess)}</span>

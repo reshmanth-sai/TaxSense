@@ -1,20 +1,16 @@
-import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense, useRef } from 'react';
-import CountUp from './components/CountUp';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense, useRef, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { TaxData } from './types';
 import { TAX_CONFIG } from './config';
-import { calculateTax, formatINR } from './utils/taxCalculator';
+import { buildTaxData, calculateTax, formatINR } from './utils/taxCalculator';
 const DeductionCard = lazy(() => import('./components/DeductionCard'));
 const RegimeComparison = lazy(() => import('./components/RegimeComparison'));
 const ExtractionConfirm = lazy(() => import('./components/ExtractionConfirm'));
 const FilingGuide = lazy(() => import('./components/FilingGuide'));
 const DocumentVault = lazy(() => import('./components/DocumentVault'));
+const CapitalGainsUpload = lazy(() => import('./components/CapitalGainsUpload'));
 const AICopilot = lazy(() => import('./components/copilot/AICopilot').then(m => ({ default: m.AICopilot })));
 const HistoryArchive = lazy(() => import('./components/HistoryArchive'));
-// SmartDocumentChecklist, VisualTaxBreakdown, CTCEfficiencyScorecard,
-// FamilyProfileSwitcher and FilingDeadlineBar were imported here but never
-// referenced anywhere in this file -- removed rather than lazy-loaded.
-//
 // The rest are lazy: this file's very first render, when currentStep === 'HOME',
 // returns <LandingPage/> and nothing else (see the early return below). Every
 // component here only ever mounts after that branch, but a static import still
@@ -26,10 +22,12 @@ const DashboardCommandCenter = lazy(() => import('./components/dashboard/Dashboa
 const PDFComputationExporter = lazy(() => import('./components/export/PDFComputationExporter').then(m => ({ default: m.PDFComputationExporter })));
 const CommandPalette = lazy(() => import('./components/CommandPalette').then(m => ({ default: m.CommandPalette })));
 import { useTaxStore, useTaxStoreHydrated, UserProfile } from './store/useTaxStore';
-import { useSessionTimeout } from './hooks/useSessionTimeout';
+import { useIdleTimeout } from './hooks/useIdleTimeout';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { pathForStep, stepForPath, HOME_PATH } from './routes/stepRoutes';
 import { NotFoundPage } from './components/NotFoundPage';
+import { usePageMeta } from './hooks/usePageMeta';
+const LegalPage = lazy(() => import('./components/LegalPage'));
 import {
   DashboardCard,
   SectionHeader,
@@ -42,8 +40,7 @@ import {
   LedgerRow,
   PrimaryButton,
   SecondaryButton,
-  DocumentPreviewModal,
-  CopilotDetailsDrawer
+  DocumentPreviewModal
 } from './components/dashboard/DashboardComponents';
 import LandingPage from './components/LandingPage';
 // WorkspaceSelection and Sidebar are the first two screens after the
@@ -53,10 +50,23 @@ import LandingPage from './components/LandingPage';
 const WorkspaceSelection = lazy(() => import('./components/WorkspaceSelection'));
 const Sidebar = lazy(() => import('./components/sidebar/Sidebar').then(m => ({ default: m.Sidebar })));
 import { GoogleAuthService } from './services/GoogleAuthService';
+import { LOGOUT_TIMEOUT_MS, SESSION_EXPIRED_MESSAGE, SessionService, type CloudWorkspaceResponse } from './services/SessionService';
+import {
+  type CloudSyncStatus,
+  createDebouncedCloudAutosaveController,
+  deleteSavedWorkspace,
+  hasWork,
+  syncAuthenticatedCloudWorkspace,
+  workspaceSnapshot,
+} from './services/CloudWorkspaceSync';
+import { SignInConflictDialog } from './components/SignInConflictDialog';
+import { SignOutPendingDialog } from './components/SignOutPendingDialog';
+import { getLogoutStatus, isLogoutUnresolved, setLogoutStatus, subscribeLogoutStatus } from './services/logoutState';
 const AuditPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.AuditPanel })));
 const RecommendationsPanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.RecommendationsPanel })));
 const FilingWorkspacePanel = lazy(() => import('./components/vault/VaultComponents').then(m => ({ default: m.FilingWorkspacePanel })));
 import { useSidebarStore } from './components/sidebar/useSidebarStore';
+import { useDialog, shouldHandleStageKey } from './hooks/useDialog';
 
 import {
   Lock,
@@ -158,6 +168,7 @@ export default function App() {
 
   const navigate = useNavigate();
   const location = useLocation();
+  usePageMeta(location.pathname);
   const isNotFound = location.pathname !== HOME_PATH && stepForPath(location.pathname) === null;
 
   // Single choke point for every "go to step N" call in the app. Most real
@@ -185,19 +196,16 @@ export default function App() {
   const sidebarBehavior = useSidebarStore((state) => state.sidebarBehavior);
   const setSidebarBehavior = useSidebarStore((state) => state.setSidebarBehavior);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<'data' | 'account' | null>(null);
+  const [isDeletingSavedData, setIsDeletingSavedData] = useState(false);
   const [isWhatIfOpen, setIsWhatIfOpen] = useState(false);
   const [isPdfModalOpen, setIsPdfModalOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
 
-  // Clear the working session after 30 minutes of inactivity. The privacy copy
-  // on the landing page states this happens, so the hook has to be mounted for
-  // that claim to hold.
-  useSessionTimeout(30 * 60 * 1000);
-
   // Global ⌘K / Ctrl+K keyboard shortcut listener
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsCommandPaletteOpen((prev) => !prev);
       }
@@ -205,9 +213,6 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
-  const [aiModel, setAiModel] = useState(() => localStorage.getItem('taxsense_ai_model') || 'Gemini 1.5 Pro');
-  const [aiTemperature, setAiTemperature] = useState(() => Number(localStorage.getItem('taxsense_ai_temp')) || 0.7);
-  const [complianceYear, setComplianceYear] = useState(() => localStorage.getItem('taxsense_compliance_year') || 'AY 2026-27 (New regime focus)');
 
   const handleLoadPreset = (profileType: 'developer' | 'freelancer' | 'executive') => {
     if (profileType === 'developer') {
@@ -275,7 +280,6 @@ export default function App() {
   const [sessionTimeLeft, setSessionTimeLeft] = useState(900);
 
   // Form 16 extraction UI state
-  const [extractedData, setExtractedData] = useState<Partial<TaxData> | null>(null);
   const [isExtracting, setIsExtracting] = useState(false);
   const [showConfirmScreen, setShowConfirmScreen] = useState(false);
 
@@ -283,6 +287,21 @@ export default function App() {
   const [showPasteArea, setShowPasteArea] = useState(false);
   const [manualRawText, setManualRawText] = useState('');
   const [isPasteProcessing, setIsPasteProcessing] = useState(false);
+
+  const closeSettings = useCallback(() => setIsSettingsOpen(false), []);
+  const settingsDialogRef = useDialog(isSettingsOpen, closeSettings);
+
+  const closeConfirmScreen = useCallback(() => {
+    setShowConfirmScreen(false);
+  }, []);
+  // Escape must not discard an AI extraction the user has not reviewed; Cancel still does.
+  const confirmDialogRef = useDialog(showConfirmScreen, () => {});
+
+  const closeCelebration = useCallback(() => setShowCelebration(false), []);
+  const celebrationDialogRef = useDialog(showCelebration, closeCelebration);
+
+  const closeSaveProgressModal = useCallback(() => setShowSaveProgressModal(false), []);
+  const saveProgressDialogRef = useDialog(showSaveProgressModal, closeSaveProgressModal);
 
   // Zustand Store variables
   const filingHistory = useTaxStore((state) => state.filingHistory) || [];
@@ -295,10 +314,33 @@ export default function App() {
   const addChatMessage = useTaxStore((state) => state.addChatMessage);
   const setIsStoreExtracting = useTaxStore((state) => state.setIsExtracting);
   const clearSession = useTaxStore((state) => state.clearSession);
+  const purgeSession = useTaxStore((state) => state.purgeSession);
   const user = useTaxStore((state) => state.user);
   const authMode = useTaxStore((state) => state.authMode);
   const setUser = useTaxStore((state) => state.setUser);
   const setAuthMode = useTaxStore((state) => state.setAuthMode);
+  const logoutStatus = useSyncExternalStore(subscribeLogoutStatus, getLogoutStatus);
+  const [isSigningOut, setIsSigningOut] = useState(false);
+
+  const hydrateCloudWorkspace = useTaxStore((state) => state.hydrateCloudWorkspace);
+  const startGuestWorkspace = useTaxStore((state) => state.startGuestWorkspace);
+  const [sessionChecked, setSessionChecked] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('idle');
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+  const [autosaveError, setAutosaveError] = useState<string | null>(null);
+  const [cloudConflict, setCloudConflict] = useState<CloudWorkspaceResponse | null>(null);
+  const [isConflictDialogOpen, setIsConflictDialogOpen] = useState(false);
+  const syncRunRef = useRef(0);
+  const cloudSyncStatusRef = useRef<CloudSyncStatus>('idle');
+
+  const updateCloudSyncStatus = useCallback((next: CloudSyncStatus) => {
+    cloudSyncStatusRef.current = next;
+    setCloudSyncStatus(next);
+  }, []);
+  const chatHistory = useTaxStore((state) => state.chatHistory);
+  const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
+  const taxProfiles = useTaxStore((state) => state.taxProfiles);
+  const activeProfileId = useTaxStore((state) => state.activeProfileId);
   const isBackgroundProcessing = useTaxStore((state) => state.isBackgroundProcessing);
   const backgroundProgress = useTaxStore((state) => state.backgroundProgress);
   const backgroundStatusMessage = useTaxStore((state) => state.backgroundStatusMessage);
@@ -333,7 +375,7 @@ export default function App() {
   // navigate() for the path it's reacting to, so there's no navigation
   // loop risk.
   useEffect(() => {
-    if (!hydrated) return; // wait for the persisted store to rehydrate first
+    if (!hydrated || !sessionChecked || logoutStatus !== 'idle') return; // wait for storage, the server session check and any unfinished sign-out
     if (location.pathname === HOME_PATH) {
       setActiveStep(2);
       setStep('HOME');
@@ -341,30 +383,15 @@ export default function App() {
     }
     const match = stepForPath(location.pathname);
     if (!match) {
-      // Unknown path: rendered as a real not-found screen (see `isNotFound`
-      // in the render) instead of silently bouncing to the landing page.
       return;
     }
     if (match.activeStep >= 3 && authMode === null) {
-      // An unauthenticated deep link straight into the app shell --
-      // previously unreachable (activeStep only crossed 3 via in-app UI
-      // after authMode was already set). Send them through the entry
-      // screen first, preserving where they were headed via ?redirect=
-      // (consumed by the post-login/guest-launch redirect logic) so they
-      // land back here afterward.
       navigate(`/start?redirect=${encodeURIComponent(location.pathname)}`, { replace: true });
       return;
     }
-    // Unconditional: stepForPath's currentStep values and useTaxStore's
-    // internal stepMap are consistent with each other (both map
-    // 2/3->LANDING, 4->CONFIRM_EXTRACTION, 5->CHAT_QA, 6/10->FINAL_EXPORT,
-    // 11->LANDING), so setActiveStep(match.activeStep) alone repairs both
-    // fields even when activeStep already matches but currentStep is
-    // stale (e.g. left at 'HOME' by a prior bad state).
     setActiveStep(match.activeStep);
-  }, [location.pathname, hydrated]);
+  }, [location.pathname, hydrated, sessionChecked, authMode, logoutStatus]);
   const ingestionState = useTaxStore((state) => state.ingestionState);
-  const uploadedFiles = useTaxStore((state) => state.uploadedFiles) || [];
 
   const [showStickyContinue, setShowStickyContinue] = useState(false);
   const mainContentRef = useRef<HTMLDivElement>(null);
@@ -498,20 +525,264 @@ export default function App() {
     setShowStickyContinue(false);
   }, [activeStep]);
 
-  const handleGoogleLoginSuccess = (profile: UserProfile) => {
+  const runCloudSync = useCallback(async (account: UserProfile, choice?: 'local' | 'account') => {
+    const run = ++syncRunRef.current;
+    setAutosaveError(null);
+    setIsConflictDialogOpen(false);
+    const outcome = await syncAuthenticatedCloudWorkspace(account, TAX_CONFIG.assessmentYear, {
+      getLocalState: useTaxStore.getState,
+      hydrateCloudWorkspace,
+      setUser,
+      setAuthMode,
+      setCloudSyncStatus: updateCloudSyncStatus,
+      setCloudSyncError,
+      onConflict: (cloud) => {
+        setCloudConflict(cloud);
+        setIsConflictDialogOpen(true);
+      },
+      isActive: () => run === syncRunRef.current,
+    }, choice);
+    if (outcome === 'saved') {
+      showToast(`Your work from this session is now saved to ${account.email}.`, 'success');
+    }
+    return outcome;
+  }, [hydrateCloudWorkspace, setUser, setAuthMode, updateCloudSyncStatus]);
+  // The autosave controller is created once; it reaches the current runCloudSync through this ref.
+  const runCloudSyncRef = useRef(runCloudSync);
+  runCloudSyncRef.current = runCloudSync;
+
+  const handleGoogleCredential = useCallback(async (credential: string) => {
     setIsAuthenticating(true);
-    setTimeout(() => {
-      setIsAuthenticating(false);
-      setUser(profile);
-      setAuthMode('GOOGLE');
+    setGoogleGsiState('loading');
+    // The session cookie may switch accounts below, so autosave must not run meanwhile.
+    const wasReady = cloudSyncStatusRef.current === 'ready';
+    if (wasReady) updateCloudSyncStatus('loading');
+    try {
+      const sessionState = await SessionService.authenticateWithGoogle(credential);
+      if (!sessionState.user) {
+        throw new Error('Verified Google user profile missing from server response.');
+      }
+      await runCloudSync(sessionState.user);
+      setGoogleGsiState('success');
 
       const redirectPath = new URLSearchParams(window.location.search).get('redirect');
       const redirectStep = redirectPath ? stepForPath(redirectPath)?.activeStep ?? 11 : 11;
       navigateToStep(redirectStep);
-    }, 600);
+    } catch (err: any) {
+      console.error('[GIS] Server credential verification failed:', err?.message || err);
+      if (wasReady) updateCloudSyncStatus('ready');
+      setGoogleGsiState('ready');
+      const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
+      if (clientId) {
+        GoogleAuthService.refreshChallenge(clientId).catch(() => {});
+      }
+      showToast(err?.message || 'Unable to verify Google Sign-In. Please try again.', 'error');
+    } finally {
+      setIsAuthenticating(false);
+    }
+  }, [navigateToStep, runCloudSync, updateCloudSyncStatus]);
+
+  const retryCloudWorkspaceSync = useCallback(async () => {
+    if (!user) return;
+    const outcome = await runCloudSync(user);
+    if (outcome === 'loaded') {
+      showToast('Cloud tax workspace restored.', 'success');
+    } else if (outcome === 'error') {
+      showToast('Still not synced. Auto-save stays paused.', 'error');
+    }
+  }, [user, runCloudSync]);
+
+  // Never rejects: a failure shows through logoutStatus. Resolves to whether the server confirmed.
+  const signOut = useCallback(async () => {
+    setIsSigningOut(true);
+    try {
+      await SessionService.logoutSession();
+      return true;
+    } catch (err: any) {
+      console.warn('Sign-out not confirmed by the server:', err?.message || err);
+      return false;
+    } finally {
+      setIsSigningOut(false);
+    }
+  }, []);
+
+  // The one place that reacts to a sign-out, whichever tab, timer or button started it.
+  const prevLogoutStatusRef = useRef(logoutStatus);
+  useEffect(() => {
+    const wasUnresolved = prevLogoutStatusRef.current !== 'idle';
+    prevLogoutStatusRef.current = logoutStatus;
+    if (logoutStatus === 'idle') {
+      if (!wasUnresolved) return;
+      GoogleAuthService.revokeSession();
+      purgeSession();
+      setGoogleGsiState('ready');
+      const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
+      if (clientId) {
+        GoogleAuthService.refreshChallenge(clientId).catch(() => {});
+      }
+      navigateToStep(2);
+      return;
+    }
+    autosaveControllerRef.current?.cancel();
+    syncRunRef.current++;
+    setAutosaveError(null);
+    setIsConflictDialogOpen(false);
+    updateCloudSyncStatus('idle');
+    setCloudSyncError(null);
+    if (logoutStatus === 'failed') {
+      purgeSession();
+      return;
+    }
+    // The tab that started this may have been closed: never stay pending without a retry button.
+    const timer = setTimeout(() => {
+      if (getLogoutStatus() === 'pending') setLogoutStatus('failed');
+    }, LOGOUT_TIMEOUT_MS + 1000);
+    return () => clearTimeout(timer);
+  }, [logoutStatus, purgeSession, navigateToStep, updateCloudSyncStatus]);
+
+  // Verify server-side session cookie on app bootstrap (authoritative identity source)
+  useEffect(() => {
+    let active = true;
+    const run = syncRunRef.current;
+    // A sign-in, sign-out or guest start that happened meanwhile wins over this check.
+    const superseded = () => !active || run !== syncRunRef.current;
+    if (isLogoutUnresolved()) {
+      // A sign-out the server never confirmed: finish it, do not restore the account.
+      setLogoutStatus('failed');
+      setSessionChecked(true);
+      signOut();
+      return;
+    }
+    SessionService.fetchSession()
+      .then(async (sessionState) => {
+        if (superseded()) return;
+        if (sessionState.authenticated && sessionState.authMode === 'GOOGLE' && sessionState.user) {
+          await runCloudSync(sessionState.user);
+        } else if (sessionState.authMode === 'GUEST') {
+          updateCloudSyncStatus('idle');
+          setCloudSyncError(null);
+          setAuthMode('GUEST');
+        } else {
+          updateCloudSyncStatus('idle');
+          setCloudSyncError(null);
+          if (hasWork(workspaceSnapshot(useTaxStore.getState()))) {
+            // The session ended with work unsaved: keep it as guest work. Inactivity expiry still applies.
+            await SessionService.startGuestSession().catch(() => {});
+            if (!superseded()) setAuthMode('GUEST');
+          } else {
+            clearSession();
+          }
+        }
+      })
+      .catch(() => {
+        if (superseded()) return;
+        updateCloudSyncStatus('idle');
+        setCloudSyncError(null);
+        // Server unreachable: that must not delete unsaved work.
+        if (hasWork(workspaceSnapshot(useTaxStore.getState()))) setAuthMode('GUEST');
+        else clearSession();
+      })
+      .finally(() => {
+        if (active) setSessionChecked(true);
+      });
+
+    return () => {
+      active = false;
+      syncRunRef.current++;
+    };
+  }, []);
+
+  const autosaveControllerRef = useRef<ReturnType<typeof createDebouncedCloudAutosaveController> | null>(null);
+  if (!autosaveControllerRef.current) {
+    autosaveControllerRef.current = createDebouncedCloudAutosaveController({
+      delayMs: 1000,
+      assessmentYear: TAX_CONFIG.assessmentYear,
+      getAuthMode: () => useTaxStore.getState().authMode,
+      getCloudSyncStatus: () => cloudSyncStatusRef.current,
+      getPayload: () => workspaceSnapshot(useTaxStore.getState()),
+      onSaveError: (msg) => {
+        console.warn('Cloud workspace auto-save deferred:', msg);
+        setAutosaveError(msg);
+      },
+      onSaveSuccess: () => setAutosaveError(null),
+      // Another tab or device saved first: reload and, if both sides have work, ask which to keep.
+      onConflict: () => {
+        const account = useTaxStore.getState().user;
+        if (account) void runCloudSyncRef.current(account);
+      },
+    });
+  }
+
+  useEffect(() => {
+    const flush = () => autosaveControllerRef.current?.flush();
+    const flushWhenHidden = () => document.visibilityState === 'hidden' && flush();
+    // Phones often skip pagehide, so hiding the tab counts as closing it.
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flushWhenHidden);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+      // Not dispose(): StrictMode re-runs effects on the same ref, which would kill autosave for good.
+      autosaveControllerRef.current?.cancel();
+    };
+  }, []);
+
+  // Debounced cloud sync ONLY when authenticated Google session has successfully hydrated
+  useEffect(() => {
+    if (authMode !== 'GOOGLE' || cloudSyncStatus !== 'ready') {
+      autosaveControllerRef.current?.cancel();
+      return;
+    }
+    autosaveControllerRef.current?.schedule();
+  }, [
+    authMode,
+    cloudSyncStatus,
+    incomeProfile,
+    confirmedDeductions,
+    chatHistory,
+    formType,
+    multiHouse,
+    foreignAssets,
+    filingHistory,
+    uploadedFiles,
+    taxProfiles,
+    activeProfileId,
+  ]);
+
+  const handleDeleteSavedData = async () => {
+    if (isDeletingSavedData || !deleteTarget) return;
+    const deleted = deleteTarget === 'account' ? 'Your account was deleted' : 'Your saved tax data was deleted';
+    setIsDeletingSavedData(true);
+    try {
+      const result = await deleteSavedWorkspace({
+        pauseAutosave: () => {
+          updateCloudSyncStatus('loading');
+          autosaveControllerRef.current?.cancel();
+        },
+        resumeAutosave: () => updateCloudSyncStatus('ready'),
+        waitForAutosave: () => autosaveControllerRef.current?.idle() ?? Promise.resolve(),
+        deleteRemote: () =>
+          deleteTarget === 'account'
+            ? SessionService.deleteAccount()
+            : SessionService.deleteCloudWorkspace(TAX_CONFIG.assessmentYear),
+        signOut,
+      });
+      setDeleteTarget(null);
+      setIsSettingsOpen(false);
+      showToast(
+        result === 'deleted'
+          ? `${deleted} from our servers.`
+          : `${deleted}, but sign-out is not finished yet.`,
+        result === 'deleted' ? 'success' : 'info'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Could not delete your saved data. Nothing was changed.', 'error');
+    } finally {
+      setIsDeletingSavedData(false);
+    }
   };
 
-  // Google GSI script loader and pre-initialization on mount
+  // Google GIS script loader and ID client initialization on mount
   useEffect(() => {
     let active = true;
 
@@ -521,15 +792,23 @@ export default function App() {
 
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
     if (!clientId) {
-      console.error("[GIS] Google Client ID missing. Set VITE_GOOGLE_CLIENT_ID in Vercel environment variables.");
       setGoogleGsiState('failed');
       return;
     }
 
-    GoogleAuthService.loadScript()
+    GoogleAuthService.initializeIdClient(
+      clientId,
+      (credential) => {
+        handleGoogleCredential(credential);
+      },
+      (err) => {
+        if (!active) return;
+        console.error('[GIS] Identity credential error:', err?.message || err);
+        setGoogleGsiState('ready');
+      }
+    )
       .then(() => {
         if (!active) return;
-        console.log('[GIS] Google Script Loaded & Ready');
         setGoogleGsiState('ready');
       })
       .catch((err) => {
@@ -541,146 +820,101 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [handleGoogleCredential]);
 
-  // Programmatic custom login click handler
+  const signInExpired = [cloudSyncError, autosaveError].some((msg) => msg?.includes(SESSION_EXPIRED_MESSAGE));
+
+  // Trigger GIS prompt from secondary Sign-In surfaces (Sidebar / mobile header)
   const handleGoogleSignIn = async () => {
-    if (googleGsiState === 'loading' || googleGsiState === 'success') {
+    if (googleGsiState === 'loading' || (googleGsiState === 'success' && authMode === 'GOOGLE' && !signInExpired)) {
       return;
     }
 
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || import.meta.env.GOOGLE_CLIENT_ID;
     if (!clientId) {
-      console.error("[GIS] Google Client ID missing");
-      showToast("Google OAuth is not configured yet. Please set VITE_GOOGLE_CLIENT_ID in Vercel environment variables.", 'error');
+      showToast("Google OAuth is not configured yet. Set VITE_GOOGLE_CLIENT_ID in environment variables.", 'error');
       return;
     }
 
-    setGoogleGsiState('loading');
-
     try {
-      console.log('[GIS] Launching programmatic OAuth 2.0 flow');
-      const profile = await GoogleAuthService.signIn(clientId);
-      console.log('[GIS] Google Sign-In Success:', profile);
-
-      setGoogleGsiState('success');
-
-      // Delay briefly for Signed In checkmark animation before entering workspace
-      setTimeout(() => {
-        handleGoogleLoginSuccess(profile);
-      }, 950);
-    } catch (err: any) {
-      console.error('[GIS] Sign-In Failed:', err);
-      setGoogleGsiState('ready'); // reset button state to ready so they can retry
-
-      // Human-friendly error translation for the toast
-      let userMessage = "Authentication cancelled. Please try again.";
-      if (err.message && err.message.includes("popup_closed_by_user")) {
-        userMessage = "Authentication cancelled.";
-      } else if (err.message && err.message.includes("network")) {
-        userMessage = "Network error. Unable to reach Google.";
-      } else if (err.message && err.message.includes("access_denied")) {
-        userMessage = "Access denied. Please grant required permissions.";
+      if (googleGsiState === 'success') {
+        // The earlier sign-in used up its single-use nonce.
+        await GoogleAuthService.refreshChallenge(clientId);
+        setGoogleGsiState('ready');
       }
-
-      showToast(userMessage, 'error');
+      await GoogleAuthService.promptSignIn(clientId);
+    } catch (err: any) {
+      if (err?.message === 'USE_SIGNIN_SCREEN') {
+        const currentPath = window.location.pathname;
+        if (currentPath !== '/start') {
+          navigate(`/start?redirect=${encodeURIComponent(currentPath)}`);
+        }
+        showToast("Click 'Continue with Google' on the sign-in card to authenticate.", 'info');
+        return;
+      }
+      setGoogleGsiState('ready');
+      showToast("Unable to launch Google Sign-In prompt. Try the sign-in card.", 'error');
     }
   };
 
-  // Auto-forward logged-in users past the login screen. Gated on the URL
-  // (not activeStep === 2 -- that value is now also the sync effect's
-  // HOME-branch reset default, so it fires on "/" too and would otherwise
-  // create a back-button trap: Back to "/" -> bounced forward to
-  // /dashboard via push -> Back does nothing, repeatedly). A replace here
-  // (not a push) also means landing on /start authenticated doesn't leave
-  // a dead history entry to bounce through on the way back out.
-  // The ?redirect= guard is load-bearing (found via live testing, not code
-  // review): onLaunchSandbox/handleGoogleLoginSuccess set authMode and then
-  // synchronously navigateToStep(redirectStep) themselves. authMode lands
-  // before location does, so without this guard the effect fires in the gap,
-  // wins the race via replace:true, and silently discards the redirect target
-  // (e.g. /start?redirect=%2Fvault landed on /dashboard instead of /vault).
   useEffect(() => {
     if (
       hydrated &&
+      sessionChecked &&
       location.pathname === '/start' &&
       authMode !== null &&
       !new URLSearchParams(location.search).get('redirect')
     ) {
       navigate(pathForStep(11), { replace: true });
     }
-  }, [hydrated, location.pathname, location.search, authMode, navigate]);
+  }, [hydrated, sessionChecked, location.pathname, location.search, authMode, navigate]);
 
-  // Active Tax Session Inactivity Expiry (15 minutes)
-  useEffect(() => {
-    if (authMode) {
-      const maxInactiveMs = 15 * 60 * 1000; // 15 minutes of inactivity
-
-      const checkExpiry = () => {
-        try {
-          const lastActiveStr = sessionStorage.getItem('taxsense_last_active') || localStorage.getItem('taxsense_last_active');
-          if (lastActiveStr) {
-            const inactiveMs = Date.now() - parseInt(lastActiveStr, 10);
-            if (inactiveMs > maxInactiveMs) {
-              clearSession();
-              sessionStorage.removeItem('taxsense_last_active');
-              localStorage.removeItem('taxsense_last_active');
-              navigateToStep(2);
-              alert("Your tax session has expired after 15 minutes of inactivity for privacy and security.");
-            }
-          }
-        } catch {}
-      };
-
-      // Check immediately on mount/re-focus
-      checkExpiry();
-
-      // Set initial activity in sessionStorage
-      const now = Date.now();
-      try {
-        sessionStorage.setItem('taxsense_last_active', now.toString());
-        localStorage.removeItem('taxsense_last_active');
-      } catch {}
-
-      // Setup interval to check inactivity
-      const interval = setInterval(checkExpiry, 30000); // Check every 30 seconds
-
-      // Listen to user interaction events to refresh inactivity timer (throttled to once per 5s)
-      let lastWrite = now;
-      const refreshActivity = () => {
-        const current = Date.now();
-        if (current - lastWrite > 5000) {
-          try {
-            sessionStorage.setItem('taxsense_last_active', current.toString());
-          } catch {}
-          lastWrite = current;
-        }
-      };
-
-      window.addEventListener('mousemove', refreshActivity);
-      window.addEventListener('keydown', refreshActivity);
-      window.addEventListener('click', refreshActivity);
-
-      return () => {
-        clearInterval(interval);
-        window.removeEventListener('mousemove', refreshActivity);
-        window.removeEventListener('keydown', refreshActivity);
-        window.removeEventListener('click', refreshActivity);
-      };
+  // Never expire work that is not saved yet: a signed-in user still in GUEST mode, or a save that failed.
+  const allSaved = authMode === 'GOOGLE' ? cloudSyncStatus === 'ready' && !autosaveError : !user;
+  useIdleTimeout(authMode !== null, allSaved, () => {
+    if (authMode === 'GOOGLE') {
+      // The sign-out effect above clears the screen once the server has confirmed.
+      autosaveControllerRef.current?.flush();
+      void autosaveControllerRef.current
+        ?.idle()
+        .then(signOut)
+        .then((confirmed) => {
+          if (confirmed) alert('You were signed out after 30 minutes of inactivity. Your work is saved in your account.');
+        });
+      return;
     }
-  }, [authMode]);
+    signOut().then((confirmed) => {
+      if (confirmed) alert("Your guest tax session has expired after 30 minutes of inactivity for privacy and security.");
+    });
+    purgeSession();
+    navigateToStep(2);
+  });
 
   // Global keyboard shortcut listeners
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Toggle sidebar: Cmd/Ctrl + B
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault();
-        useSidebarStore.getState().toggleCollapsed();
-      }
-
-      // Stage jumps: only when activeStep >= 3 and not typing in input
-      if (activeStep >= 3 && document.activeElement?.tagName !== 'INPUT' && document.activeElement?.tagName !== 'TEXTAREA') {
+      // Stage jumps: only when activeStep >= 3, no modal open, no modifiers, and not typing in an editable element
+      const dialogOpen = Boolean(
+        document.querySelector(
+          '[role="dialog"][aria-modal="true"]:not([inert]):not([aria-hidden="true"]), [role="alertdialog"][aria-modal="true"]:not([inert]):not([aria-hidden="true"])'
+        )
+      );
+      const effectiveTarget =
+        e.target && typeof (e.target as HTMLElement).tagName === 'string'
+          ? e.target
+          : document.activeElement;
+      if (
+        activeStep >= 3 &&
+        shouldHandleStageKey(
+          {
+            metaKey: e.metaKey,
+            ctrlKey: e.ctrlKey,
+            altKey: e.altKey,
+            target: effectiveTarget,
+          },
+          dialogOpen
+        )
+      ) {
         switch (e.key) {
           case '1':
             navigateToStep(11); // Dashboard Hub
@@ -708,56 +942,19 @@ export default function App() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeStep]);
+  }, [activeStep, navigateToStep]);
 
   // Derive taxData state from Zustand store for calculations and reviews
-  const taxData: TaxData = useMemo(() => ({
-    assessmentYear: TAX_CONFIG.assessmentYear,
-    grossSalary: incomeProfile?.grossSalary || 0,
-    hraExemption: confirmedDeductions?.['HRA exemption'] || confirmedDeductions?.hraExemption || 0,
-    ltaExemption: 0,
-    standardDeductionOld: TAX_CONFIG.standardDeductionOld,
-    standardDeductionNew: TAX_CONFIG.standardDeductionNew,
-    otherIncome: incomeProfile?.otherIncome || 0,
-    deduction80C: confirmedDeductions?.['80C'] || 0,
-    deduction80D: confirmedDeductions?.['80D'] || 0,
-    deduction80TTA: confirmedDeductions?.['80TTA'] || 0,
-    deduction80G: confirmedDeductions?.['80G'] || 0,
-    section24b: confirmedDeductions?.['section24b'] || 0,
-    tdsDeducted: incomeProfile?.tdsDeducted || 0,
-    stcg: incomeProfile?.stcg || 0,
-    ltcg: incomeProfile?.ltcg || 0,
-    deduction80CCD1B: confirmedDeductions?.['80CCD(1B)'] || 0,
-    deduction80CCD2: confirmedDeductions?.['80CCD(2)'] || 0,
-    deduction80DD: confirmedDeductions?.['80DD'] || 0,
-    deduction80U: confirmedDeductions?.['80U'] || 0,
-    deduction80DDB: confirmedDeductions?.['80DDB'] || 0,
-    deduction80E: confirmedDeductions?.['80E'] || 0,
-    deduction80EEA: confirmedDeductions?.['80EEA'] || 0,
-    deduction80GG: confirmedDeductions?.['80GG'] || 0,
-    deduction80TTB: confirmedDeductions?.['80TTB'] || 0,
-  }), [incomeProfile, confirmedDeductions]);
+  const taxData: TaxData = useMemo(
+    () => buildTaxData(incomeProfile, confirmedDeductions),
+    [incomeProfile, confirmedDeductions]
+  );
 
   // Memoize tax calculation result to avoid redundant evaluations
   const taxCalculationResult = useMemo(() => {
     return calculateTax(taxData);
   }, [taxData]);
-  const acceptExtractedData = (confirmedData: TaxData) => {
-    setIncomeProfile({
-      grossSalary: confirmedData.grossSalary || 0,
-      otherIncome: confirmedData.otherIncome || 0,
-      tdsDeducted: confirmedData.tdsDeducted || 0,
-      employerName: confirmedData.employerName || '',
-      pfContribution: confirmedData.pfContribution || 0,
-      basicSalary: confirmedData.basicSalary || 0,
-      stcg: confirmedData.stcg || 0,
-      ltcg: confirmedData.ltcg || 0,
-    });
-    updateDeduction('80C', confirmedData.deduction80C || 0);
-    updateDeduction('80D', confirmedData.deduction80D || 0);
-    updateDeduction('HRA exemption', confirmedData.hraExemption || 0);
-    updateDeduction('section24b', confirmedData.section24b || 0);
-
+  const acceptExtractedData = (_confirmedData: TaxData) => {
     setShowConfirmScreen(false);
     navigateToStep(4); // Route to Copilot diagnosis stage
   };
@@ -770,14 +967,12 @@ export default function App() {
   const executeFilingSubmission = () => {
     // Collect active values and push into log history
     const taxSummary = taxCalculationResult;
-    const optimalTax = taxSummary.recommendedRegime === 'NEW'
-      ? taxSummary.newRegime.totalTaxPayable
-      : taxSummary.oldRegime.totalTaxPayable;
-    const netTax = Math.max(0, optimalTax - taxData.tdsDeducted);
+    const optimal = taxSummary.recommendedRegime === 'NEW' ? taxSummary.newRegime : taxSummary.oldRegime;
+    const netTax = Math.max(0, optimal.refundOrOwed);
     const randomId = `TXS-${Math.floor(100000 + Math.random() * 900000)}`;
     const curDate = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
-    addFilingHistory({
+    const saved = addFilingHistory({
       id: randomId,
       date: curDate,
       grossSalary: taxData.grossSalary,
@@ -787,6 +982,14 @@ export default function App() {
       formType: formType,
       taxData: { ...taxData }
     });
+
+    if (!saved) {
+      showToast(
+        'You already have 50 saved returns, the most TaxSense keeps. Clear the archive history in Settings before saving another.',
+        'error'
+      );
+      return;
+    }
 
     setShowCelebration(true);
   };
@@ -807,6 +1010,20 @@ export default function App() {
     if (hours < 18) return `Good Afternoon${suffix}`;
     return `Good Evening${suffix}`;
   };
+
+  // Replaces the whole app, so nothing behind it can be read or used.
+  if (logoutStatus === 'failed') {
+    return <SignOutPendingDialog isRetrying={isSigningOut} onRetry={signOut} />;
+  }
+
+  // Before the HOME check: the back button can return here while currentStep is still 'HOME'.
+  if (location.pathname === '/privacy' || location.pathname === '/terms') {
+    return (
+      <Suspense fallback={null}>
+        <LegalPage document={location.pathname === '/privacy' ? 'privacy' : 'terms'} />
+      </Suspense>
+    );
+  }
 
   // Prevent any unhydrated flash or flicker by deferring until state is resolved
   if (!hydrated) {
@@ -936,16 +1153,20 @@ export default function App() {
           <WorkspaceSelection
             googleGsiState={googleGsiState}
             isAuthenticating={isAuthenticating}
-            onLaunchSandbox={() => {
+            onLaunchSandbox={async () => {
               setIsAuthenticating(true);
-              setTimeout(() => {
-                setIsAuthenticating(false);
-                setAuthMode('GUEST');
-                setUser(null);
+              try {
+                await SessionService.startGuestSession();
+                syncRunRef.current++;
+                startGuestWorkspace();
                 const redirectPath = new URLSearchParams(window.location.search).get('redirect');
                 const redirectStep = redirectPath ? stepForPath(redirectPath)?.activeStep ?? 11 : 11;
                 navigateToStep(redirectStep);
-              }, 600);
+              } catch (err: any) {
+                showToast(err?.message || 'Unable to initialize secure guest session.', 'error');
+              } finally {
+                setIsAuthenticating(false);
+              }
             }}
             onGoogleSignIn={handleGoogleSignIn}
             onBackToHome={() => { setStep('HOME'); navigate(HOME_PATH); }}
@@ -972,12 +1193,7 @@ export default function App() {
                 onOpenWhatIf={() => setIsWhatIfOpen(true)}
                 onOpenFilingGuide={() => setIsFilingGuideOpen(true)}
                 onGoogleSignIn={handleGoogleSignIn}
-                onLogout={() => {
-                  GoogleAuthService.revokeSession();
-                  clearSession();
-                  setGoogleGsiState('ready');
-                  navigateToStep(2);
-                }}
+                onLogout={signOut}
               />
 
               {/* Viewport Core Workspace Area */}
@@ -996,7 +1212,7 @@ export default function App() {
                     </button>
                     <div className="flex items-center gap-2">
                       <span className="font-extrabold text-sm tracking-tight text-slate-900 dark:text-white">TaxSense</span>
-                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-md border border-blue-500/20">AY 2025-26</span>
+                      <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-md border border-blue-500/20">AY 2026-27</span>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1017,24 +1233,24 @@ export default function App() {
 
                 {/* Mobile Horizontal Tax Status Ribbon (Scrollable horizontally, pinned under mobile header) */}
                 {activeStep >= 3 && activeStep <= 9 && (
-                  <div className="md:hidden flex items-center gap-2 overflow-x-auto scrollbar-none px-3.5 py-2 bg-slate-50/90 dark:bg-[#060a12]/90 border-b border-slate-200/60 dark:border-white/[0.04] shrink-0 z-20 select-none text-[10px]">
+                  <div tabIndex={0} role="group" aria-label="Your figures" className="md:hidden flex items-center gap-2 overflow-x-auto scrollbar-none px-3.5 py-2 bg-slate-50/90 dark:bg-[#060a12]/90 border-b border-slate-200/60 dark:border-white/[0.04] shrink-0 z-20 select-none text-[10px]">
                     <span className="font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[8px] shrink-0 mr-0.5">Status:</span>
 
                     {/* Salary */}
                     <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 rounded-md font-medium border border-slate-200 dark:border-white/[0.04] shrink-0">
-                      <span className="opacity-70 text-[8px] uppercase tracking-wider font-bold">Salary</span>
+                      <span className="text-[8px] uppercase tracking-wider font-bold">Salary</span>
                       <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{formatINR(taxData.grossSalary)}</span>
                     </div>
 
                     {/* ITR */}
                     <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 rounded-md font-medium border border-slate-200 dark:border-white/[0.04] shrink-0">
-                      <span className="opacity-70 text-[8px] uppercase tracking-wider font-bold">ITR</span>
+                      <span className="text-[8px] uppercase tracking-wider font-bold">ITR</span>
                       <span className="font-bold text-slate-900 dark:text-slate-100">{formType}</span>
                     </div>
 
                     {/* Claimed */}
                     <div className="flex items-center gap-1.5 px-2 py-0.5 bg-slate-100 dark:bg-slate-800/90 text-slate-700 dark:text-slate-300 rounded-md font-medium border border-slate-200 dark:border-white/[0.04] shrink-0">
-                      <span className="opacity-70 text-[8px] uppercase tracking-wider font-bold">Claimed</span>
+                      <span className="text-[8px] uppercase tracking-wider font-bold">Claimed</span>
                       <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                         {formatINR(
                           taxData.deduction80C +
@@ -1068,19 +1284,19 @@ export default function App() {
 
                         {/* Salary */}
                         <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 rounded-lg font-medium border border-slate-200 dark:border-white/[0.02]">
-                          <span className="opacity-70 text-[9px] uppercase tracking-wider font-bold">Salary</span>
+                          <span className="text-[9px] uppercase tracking-wider font-bold">Salary</span>
                           <span className="font-mono font-bold text-slate-900 dark:text-slate-200">{formatINR(taxData.grossSalary)}</span>
                         </div>
 
                         {/* ITR */}
                         <div className={`flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 rounded-lg font-medium border border-slate-200 dark:border-white/[0.02] ${showStickyContinue && activeStep === 5 ? 'hidden md:flex' : 'flex'}`}>
-                          <span className="opacity-70 text-[9px] uppercase tracking-wider font-bold">ITR</span>
+                          <span className="text-[9px] uppercase tracking-wider font-bold">ITR</span>
                           <span className="font-bold text-slate-900 dark:text-slate-200">{formType}</span>
                         </div>
 
                         {/* Claimed */}
                         <div className={`flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 rounded-lg font-medium border border-slate-200 dark:border-white/[0.02] ${showStickyContinue && activeStep === 5 ? 'hidden md:flex' : 'flex'}`}>
-                          <span className="opacity-70 text-[9px] uppercase tracking-wider font-bold">Claimed</span>
+                          <span className="text-[9px] uppercase tracking-wider font-bold">Claimed</span>
                           <span className="font-mono font-bold text-slate-900 dark:text-slate-200">
                             {formatINR(
                               taxData.deduction80C +
@@ -1127,6 +1343,69 @@ export default function App() {
                 >
                   <main className={`flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 md:p-8 pb-28 md:pb-28 space-y-8 ${isPrivacyBlurred ? 'privacy-blur-active' : ''}`}>
 
+                    {(cloudSyncStatus === 'error' || cloudSyncStatus === 'loading' || cloudSyncStatus === 'conflict' || autosaveError) && (
+                      <div
+                        role="alert"
+                        className="rounded-2xl border border-amber-500/30 bg-amber-500/10 backdrop-blur-md px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-slate-900 dark:text-slate-100"
+                      >
+                        <div className="flex items-start gap-3">
+                          <AlertCircle className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
+                          <div className="space-y-0.5 text-sm">
+                            <p className="font-semibold">
+                              {cloudSyncStatus === 'loading'
+                                ? 'Syncing with your account...'
+                                : cloudSyncStatus === 'conflict'
+                                  ? "This session's work is not saved"
+                                  : cloudSyncStatus === 'error'
+                                    ? 'Not synced with your account'
+                                    : 'Your latest changes are not saved'}
+                            </p>
+                            <p className="text-xs text-slate-600 dark:text-slate-300">
+                              {cloudSyncStatus === 'loading'
+                                ? 'Auto-save starts once this finishes.'
+                                : cloudSyncStatus === 'conflict'
+                                  ? 'Your account already has different tax data. Choose which to keep.'
+                                  : cloudSyncError || autosaveError}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={cloudSyncStatus === 'loading'}
+                          onClick={() => {
+                            if (cloudSyncStatus === 'conflict') setIsConflictDialogOpen(true);
+                            else if (signInExpired) handleGoogleSignIn();
+                            else if (cloudSyncStatus === 'error') retryCloudWorkspaceSync();
+                            else autosaveControllerRef.current?.schedule();
+                          }}
+                          className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 text-slate-100 text-xs font-semibold border border-slate-700/80 transition-colors cursor-pointer shrink-0"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${cloudSyncStatus === 'loading' ? 'animate-spin' : ''}`} />
+                          <span>
+                            {cloudSyncStatus === 'loading'
+                              ? 'Syncing...'
+                              : cloudSyncStatus === 'conflict'
+                                ? 'Choose'
+                                : signInExpired
+                                  ? 'Sign in again'
+                                  : 'Retry'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+
+                    {isConflictDialogOpen && cloudConflict && user && (
+                      <SignInConflictDialog
+                        local={workspaceSnapshot(useTaxStore.getState())}
+                        cloud={cloudConflict.workspace}
+                        cloudUpdatedAt={cloudConflict.updatedAt}
+                        accountEmail={user.email}
+                        onUseLocal={() => runCloudSync(user, 'local')}
+                        onUseAccount={() => runCloudSync(user, 'account')}
+                        onClose={() => setIsConflictDialogOpen(false)}
+                      />
+                    )}
+
                     {/* Dialog Trigger: Extraction Confirmation */}
                     <AnimatePresence>
                       {showConfirmScreen && (
@@ -1138,20 +1417,23 @@ export default function App() {
                           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
                         >
                           <motion.div
+                            ref={confirmDialogRef}
+                            role="dialog"
+                            aria-modal="true"
+                            aria-labelledby="extraction-confirm-dialog-title"
                             initial={{ opacity: 0, scale: 0.95, y: 15 }}
                             animate={{ opacity: 1, scale: 1, y: 0 }}
                             exit={{ opacity: 0, scale: 0.95, y: 15 }}
                             transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                             className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl relative z-50 space-y-6"
                           >
+                            <h2 id="extraction-confirm-dialog-title" className="sr-only">
+                              Confirm Extracted Tax Fields
+                            </h2>
                             <Suspense fallback={<div className="h-96 bg-slate-900/10 animate-pulse rounded-2xl" />}>
                               <ExtractionConfirm
-                                extractedData={extractedData}
                                 onConfirm={acceptExtractedData}
-                                onCancel={() => {
-                                  setShowConfirmScreen(false);
-                                  setExtractedData(null);
-                                }}
+                                onCancel={closeConfirmScreen}
                                 isProcessing={isExtracting}
                               />
                             </Suspense>
@@ -1198,6 +1480,15 @@ export default function App() {
                               onViewExtractedFields={() => setShowConfirmScreen(true)}
                             />
                           </Suspense>
+
+                          {/* Capital gains sub-panel -- decision 3 in
+                              .ijfw/memory/plan.md: lives inside /vault
+                              rather than as its own wizard step. */}
+                          <div className="max-w-6xl mx-auto">
+                            <Suspense fallback={<div className="h-64 bg-slate-900/10 animate-pulse rounded-3xl" />}>
+                              <CapitalGainsUpload />
+                            </Suspense>
+                          </div>
                         </motion.div>
                       )}
 
@@ -1216,9 +1507,9 @@ export default function App() {
                               <div className="w-16 h-16 bg-slate-100/80 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-full flex items-center justify-center mb-4 shadow-sm">
                                 <Sparkles className="w-8 h-8 text-slate-500 dark:text-slate-400 animate-pulse" />
                               </div>
-                              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 tracking-tight">AI Audit Standby</h3>
+                              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 tracking-tight">No documents yet</h3>
                               <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-2 max-w-sm mx-auto">
-                                The TaxSense AI engine requires a Form 16 document to perform compliance validations. Upload a file in the Document Vault to begin the audit.
+                                Upload a Form 16 in the Document Vault to see your deductions and tax figures here.
                               </p>
                             </div>
                           ) : (
@@ -1245,7 +1536,7 @@ export default function App() {
                           transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
                           className="space-y-6 font-sans"
                         >
-                          {taxData.grossSalary === 0 ? (
+                          {taxCalculationResult.oldRegime.grossTotalIncome === 0 && taxData.grossSalary === 0 ? (
                             <div className="flex flex-col items-center justify-center py-20 px-4 text-center bg-white/75 dark:bg-slate-900/40 border-2 border-dashed border-slate-200/60 dark:border-slate-800/50 rounded-3xl backdrop-blur-md max-w-2xl mx-auto shadow-xs">
                               <div className="w-16 h-16 bg-slate-100/80 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-full flex items-center justify-center mb-4 shadow-sm">
                                 <Cpu className="w-8 h-8 text-slate-500 dark:text-slate-400" />
@@ -1344,15 +1635,9 @@ export default function App() {
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     exit={{ opacity: 0, scale: 0.8, y: 10 }}
                     transition={{ duration: 0.2 }}
-                    onClick={() => {
-                      if (activeStep === 10) {
-                        setIsPdfModalOpen(true);
-                      } else {
-                        setIsFloatingAIChatOpen(true);
-                      }
-                    }}
+                    onClick={() => setIsFloatingAIChatOpen(true)}
                     title="Open TaxSense AI Copilot"
-                    className="fixed right-4 bottom-4 sm:right-6 sm:bottom-6 z-40 px-4 py-2.5 bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs rounded-full shadow-[0_4px_20px_rgba(139,92,246,0.4)] dark:shadow-[0_6px_25px_rgba(139,92,246,0.6)] cursor-pointer transition-all hover:scale-105 active:scale-95 flex items-center gap-2 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 border border-purple-400/30 ring-2 ring-purple-500/20 font-sans"
+                    className="fixed right-4 bottom-4 sm:right-6 sm:bottom-6 z-30 px-4 py-2.5 bg-gradient-to-r from-purple-600 via-violet-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-bold text-xs rounded-full shadow-[0_4px_20px_rgba(139,92,246,0.4)] dark:shadow-[0_6px_25px_rgba(139,92,246,0.6)] cursor-pointer transition-all hover:scale-105 active:scale-95 flex items-center gap-2 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500 border border-purple-400/30 ring-2 ring-purple-500/20 font-sans"
                   >
                     <Sparkles className="w-4 h-4 text-purple-200 animate-pulse shrink-0 group-hover:rotate-12 transition-transform duration-300" />
                     <span className="hidden sm:inline">
@@ -1377,6 +1662,10 @@ export default function App() {
                     className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
                   >
                     <motion.div
+                      ref={settingsDialogRef}
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="settings-dialog-title"
                       initial={{ opacity: 0, scale: 0.95, y: 15 }}
                       animate={{ opacity: 1, scale: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -1386,9 +1675,11 @@ export default function App() {
                       <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
                         <div className="flex items-center gap-2">
                           <Settings className="w-4.5 h-4.5 text-slate-500 dark:text-slate-400" />
-                          <span className="font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wider text-[11px]">Filing Preferences & Sandbox Settings</span>
+                          <span id="settings-dialog-title" className="font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wider text-[11px]">Filing Preferences & Sandbox Settings</span>
                         </div>
                         <button
+                          type="button"
+                          aria-label="Close settings"
                           onClick={() => setIsSettingsOpen(false)}
                           className="p-1 hover:bg-slate-100 dark:hover:bg-white/[0.04] rounded text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
                         >
@@ -1418,24 +1709,7 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Slab compliance selection */}
-                        <div className="grid grid-cols-2 gap-4 pt-2 border-t border-slate-200 dark:border-slate-800/80">
-                          <div className="space-y-1.5">
-                            <span className="font-bold text-slate-900 dark:text-slate-200 block">Assessment Compliance Year</span>
-                            <select
-                              value={complianceYear}
-                              onChange={(e) => {
-                                setComplianceYear(e.target.value);
-                                localStorage.setItem('taxsense_compliance_year', e.target.value);
-                                showToast(`Switched compliance rules to ${e.target.value}`, 'info');
-                              }}
-                              className="w-full bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-xl p-2.5 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer font-medium"
-                            >
-                              <option value="AY 2026-27 (New regime focus)">AY 2026-27 (New slab rules)</option>
-                              <option value="AY 2025-26 (Standard slabs)">AY 2025-26 (Standard old slabs)</option>
-                            </select>
-                          </div>
-
+                        <div className="pt-2 border-t border-slate-200 dark:border-slate-800/80">
                           <div className="space-y-1.5">
                             <span className="font-bold text-slate-900 dark:text-slate-200 block">ITR Filing Rules</span>
                             <div className="grid grid-cols-2 gap-2">
@@ -1457,52 +1731,6 @@ export default function App() {
                                 />
                                 <span className="font-semibold text-slate-600 dark:text-slate-400 text-[10px]">Multi House</span>
                               </label>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* AI Engine & Temperature */}
-                        <div className="grid grid-cols-2 gap-4 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-                          <div className="space-y-1.5">
-                            <span className="font-bold text-slate-900 dark:text-slate-200 block">AI Copilot Brain</span>
-                            <select
-                              value={aiModel}
-                              onChange={(e) => {
-                                setAiModel(e.target.value);
-                                localStorage.setItem('taxsense_ai_model', e.target.value);
-                                showToast(`AI Copilot engine upgraded to ${e.target.value}`, 'success');
-                              }}
-                              className="w-full bg-slate-50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 rounded-xl p-2.5 focus:outline-none focus:ring-1 focus:ring-blue-500 cursor-pointer font-medium"
-                            >
-                              <option value="Gemini 1.5 Pro">Gemini 1.5 Pro (Default)</option>
-                              <option value="Gemini 1.5 Flash">Gemini 1.5 Flash (Ultra Fast)</option>
-                              <option value="Gemini 2.0 Flash (Experimental)">Gemini 2.0 Flash (Advanced)</option>
-                            </select>
-                          </div>
-
-                          <div className="space-y-1.5">
-                            <div className="flex justify-between items-center">
-                              <span className="font-bold text-slate-900 dark:text-slate-200">AI Temperature</span>
-                              <span className="font-mono text-[10px] text-blue-600 dark:text-blue-400 font-bold">{aiTemperature}</span>
-                            </div>
-                            <div className="flex items-center gap-2 pt-2">
-                              <input
-                                type="range"
-                                min="0.1"
-                                max="1.0"
-                                step="0.1"
-                                value={aiTemperature}
-                                onChange={(e) => {
-                                  const temp = parseFloat(e.target.value);
-                                  setAiTemperature(temp);
-                                  localStorage.setItem('taxsense_ai_temp', temp.toString());
-                                }}
-                                className="w-full accent-blue-600 dark:accent-blue-500 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg cursor-pointer"
-                              />
-                            </div>
-                            <div className="flex justify-between text-[8px] text-slate-550 pl-0.5">
-                              <span>Precise</span>
-                              <span>Creative</span>
                             </div>
                           </div>
                         </div>
@@ -1538,24 +1766,6 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div className="space-y-2.5 pt-3 border-t border-slate-200 dark:border-slate-800/80">
-                          <span className="font-bold text-slate-400 dark:text-slate-500 block uppercase tracking-wider text-[9px] font-mono">Support & Documentation</span>
-                          <div className="flex flex-col gap-2 font-semibold pl-1">
-                            <a href="#" className="text-slate-650 dark:text-slate-450 hover:text-emerald-600 dark:hover:text-emerald-450 transition-colors flex items-center gap-1.5 w-fit">
-                              <span>Privacy Sandbox Policy</span>
-                              <ArrowRight className="w-3 h-3 text-slate-400 dark:text-slate-600" />
-                            </a>
-                            <a href="#" className="text-slate-650 dark:text-slate-450 hover:text-emerald-600 dark:hover:text-emerald-450 transition-colors flex items-center gap-1.5 w-fit">
-                              <span>Section 139(1) Filing Guide</span>
-                              <ArrowRight className="w-3 h-3 text-slate-400 dark:text-slate-600" />
-                            </a>
-                            <a href="#" className="text-slate-650 dark:text-slate-450 hover:text-emerald-600 dark:hover:text-emerald-450 transition-colors flex items-center gap-1.5 w-fit">
-                              <span>Income Tax Department APIs documentation</span>
-                              <ArrowRight className="w-3 h-3 text-slate-400 dark:text-slate-600" />
-                            </a>
-                          </div>
-                        </div>
-
                         <div className="space-y-1.5 pt-3 border-t border-slate-200 dark:border-slate-800/80">
                           <span className="font-bold text-red-600 dark:text-red-400 block">Danger Zone</span>
                           <div className="flex gap-3">
@@ -1568,7 +1778,48 @@ export default function App() {
                             >
                               Clear archives history
                             </button>
+                            {authMode === 'GOOGLE' && !deleteTarget && (
+                              <>
+                                {([['data', 'Delete my saved data'], ['account', 'Delete my account']] as const).map(([target, label]) => (
+                                  <button
+                                    key={target}
+                                    type="button"
+                                    onClick={() => setDeleteTarget(target)}
+                                    className="flex-1 py-2 bg-red-50 hover:bg-red-100 dark:bg-red-950/20 dark:hover:bg-red-900/30 border border-red-200 dark:border-red-500/20 hover:border-red-300 dark:hover:border-red-500/40 text-red-600 dark:text-red-400 font-bold rounded-xl cursor-pointer text-center select-none active:scale-95 transition-all text-[11px]"
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </>
+                            )}
                           </div>
+                          {authMode === 'GOOGLE' && deleteTarget && (
+                            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-500/20 space-y-2.5">
+                              <p className="text-[11px] text-red-700 dark:text-red-300 font-medium leading-relaxed">
+                                {deleteTarget === 'account'
+                                  ? 'This deletes your account now: your name, email and saved tax data for every family member, and signs you out on every device. It cannot be undone.'
+                                  : 'This deletes your saved tax data from our servers and signs you out. It cannot be undone.'}
+                              </p>
+                              <div className="flex gap-2.5">
+                                <button
+                                  type="button"
+                                  disabled={isDeletingSavedData}
+                                  onClick={handleDeleteSavedData}
+                                  className="flex-1 py-2 bg-red-600 hover:bg-red-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold rounded-xl cursor-pointer text-center select-none active:scale-95 transition-all text-[11px]"
+                                >
+                                  {isDeletingSavedData ? 'Deleting...' : deleteTarget === 'account' ? 'Delete account' : 'Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeletingSavedData}
+                                  onClick={() => setDeleteTarget(null)}
+                                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed text-slate-700 dark:text-slate-300 font-bold rounded-xl cursor-pointer text-center select-none active:scale-95 transition-all text-[11px]"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </motion.div>
@@ -1587,6 +1838,10 @@ export default function App() {
                     className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 dark:bg-black/80 backdrop-blur-md select-none"
                   >
                     <motion.div
+                      ref={celebrationDialogRef}
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="celebration-dialog-title"
                       initial={{ opacity: 0, scale: 0.95 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.95 }}
@@ -1600,7 +1855,7 @@ export default function App() {
                       </div>
 
                       <div className="space-y-2 z-10 relative">
-                        <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">ITR Return Logged Successfully!</h2>
+                        <h2 id="celebration-dialog-title" className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">ITR Return Logged Successfully!</h2>
                         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed font-medium">
                           Your filing draft has been compiled, checked against AY 2026-27 rules, and saved to this browser database.
                         </p>
@@ -1662,6 +1917,10 @@ export default function App() {
             className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md"
           >
             <motion.div
+              ref={saveProgressDialogRef}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="save-progress-dialog-title"
               initial={{ opacity: 0, scale: 0.95, y: 10 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -1676,6 +1935,8 @@ export default function App() {
                   <ShieldCheck className="w-5.5 h-5.5" />
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close save progress dialog"
                   onClick={() => setShowSaveProgressModal(false)}
                   className="p-1 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer transition-colors"
                 >
@@ -1684,7 +1945,7 @@ export default function App() {
               </div>
 
               <div className="space-y-1.5">
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                <h3 id="save-progress-dialog-title" className="text-lg font-bold text-slate-900 dark:text-white tracking-tight">
                   Save Your Tax Filing Progress?
                 </h3>
                 <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
